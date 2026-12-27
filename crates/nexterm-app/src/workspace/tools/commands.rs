@@ -42,7 +42,7 @@ enum Delivery {
     Broadcast,
     Startup,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Choice {
     New,
     Hide,
@@ -67,6 +67,7 @@ enum Choice {
     Profile(ProfileId),
     Snippet(ProfileId),
     Pane(TabId),
+    Recall(std::rc::Weak<Zeroizing<String>>),
 }
 struct Suggestion {
     choice: Choice,
@@ -89,6 +90,7 @@ struct Target {
     label: String,
     production: bool,
     mode: Mode,
+    accepts_posix: bool,
 }
 impl Target {
     fn current(t: &Tab) -> Option<Self> {
@@ -103,6 +105,15 @@ impl Target {
             id: t.id,
             generation: t.generation,
             mode: frame.mode,
+            // The active shell of an SSH or WSL session is not known in
+            // advance. For local programs reject incompatible executables
+            // even if the Bash / zsh switch was left on.
+            accepts_posix: t.local.as_ref().is_none_or(|shell| {
+                shell.program.distribution.is_some()
+                    || shell.program.path.file_stem().is_some_and(|exe| {
+                        exe.eq_ignore_ascii_case("bash") || exe.eq_ignore_ascii_case("zsh")
+                    })
+            }),
             production: t.production,
             label: format!(
                 "#{}   {}   {}",
@@ -180,7 +191,7 @@ impl Editor {
             .and_then(|t| Target::current(t.read(cx)));
         let posix = d
             .active(cx)
-            .is_some_and(|t| t.read(cx).integration.is_some());
+            .is_some_and(|t| t.read(cx).integration.is_some() && t.read(cx).signal.is_some());
         Self {
             page: Page::Search,
             search: Field::search(cx, "搜索操作、会话、片段"),
@@ -208,6 +219,38 @@ impl Editor {
     fn suggestions(&mut self, d: &Workspace, cx: &App) {
         let query = self.search.read(cx).text().trim().to_lowercase();
         let mut rows = vec![];
+        if self.page == Page::History {
+            if let Some(target) = self.original.as_ref()
+                && let Some(tab) = d.tab(target.id, cx)
+                && tab.read(cx).generation == target.generation
+                && let Some(history) = &tab.read(cx).history
+            {
+                for body in history {
+                    if query.is_empty() || body.to_lowercase().contains(&query) {
+                        rows.push(Suggestion {
+                            choice: Choice::Recall(std::rc::Rc::downgrade(body)),
+                            kind: i18n::t("面板"),
+                            title: body
+                                .lines()
+                                .next()
+                                .unwrap_or_default()
+                                .chars()
+                                .take(180)
+                                .collect(),
+                            extra: if body.contains('\n') {
+                                i18n::t("多行").into()
+                            } else {
+                                String::new()
+                            },
+                        });
+                    }
+                }
+            }
+            self.rows = rows;
+            self.cursor = 0;
+            self.offset = Default::default();
+            return;
+        }
         let mut add = |choice, kind, title: String, extra: String| {
             let item = Suggestion {
                 choice,
@@ -431,6 +474,15 @@ impl Workspace {
             (true, e.broadcast, e.page == Page::Production)
         })
     }
+    #[cfg(feature = "ui-smoke")]
+    pub(crate) fn palette_text(&self, cx: &App) -> Option<String> {
+        let e = self.editor()?;
+        match e.page {
+            Page::Write => Some(string(&e.body, cx)),
+            Page::Preview => e.expanded.as_ref().map(|v| v.preview.clone()),
+            _ => None,
+        }
+    }
     fn editor(&self) -> Option<&Editor> {
         if let Some(Tool::Commands(e)) = &self.tool {
             Some(e)
@@ -470,6 +522,16 @@ impl Workspace {
         let Some(e) = self.palette() else { return };
         match choice {
             Choice::New => e.load(None, "", w, cx),
+            Choice::Recall(weak) => {
+                // A delayed acknowledgement can prepend a command between
+                // paint and click. Never look up by a moving row index.
+                if let Some(value) = weak.upgrade() {
+                    e.load(None, &value, w, cx);
+                    e.rows.clear();
+                } else {
+                    self.refresh_suggestions(cx);
+                }
+            }
             Choice::Snippet(id) => {
                 let saved = e.library.data.snippets.iter().find(|s| s.id == id).cloned();
                 e.load(saved.as_ref(), "", w, cx);
@@ -484,8 +546,12 @@ impl Workspace {
             Choice::Log => self.log_options(w, cx),
             Choice::History => {
                 e.page = Page::History;
-                e.search.update(cx, |f, cx| f.set("", cx));
+                e.search.update(cx, |f, cx| {
+                    f.set_hint(i18n::t("搜索当前窗格的命令历史"), cx);
+                    f.set("", cx);
+                });
                 focus(&e.search, w, cx);
+                self.refresh_suggestions(cx);
             }
             _ => {
                 self.close_tool(w, cx);
@@ -551,6 +617,10 @@ impl Workspace {
                 e.targets.clear();
                 e.broadcast = false;
                 e.page = Page::Search;
+                e.search.update(cx, |f, cx| {
+                    f.set_hint(i18n::t("搜索操作、会话、片段"), cx);
+                    f.set("", cx);
+                });
                 e.log = None;
                 e.startup = None;
                 focus(&e.search, w, cx);
@@ -579,7 +649,10 @@ impl Workspace {
             }
             return true;
         }
-        if e.page == Page::Search && !e.search.read(cx).composing() && !Button::has_focus(w, cx) {
+        if matches!(e.page, Page::Search | Page::History)
+            && !e.search.read(cx).composing()
+            && !Button::has_focus(w, cx)
+        {
             match key {
                 "up" | "down" if !e.rows.is_empty() => {
                     e.cursor = if key == "up" {
@@ -593,7 +666,7 @@ impl Workspace {
                 }
                 "enter" if !event.is_held => {
                     if let Some(row) = e.rows.get(e.cursor) {
-                        let choice = row.choice;
+                        let choice = row.choice.clone();
                         self.choose(choice, w, cx);
                     }
                     return true;

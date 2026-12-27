@@ -107,6 +107,10 @@ impl Field {
         }
     }
 
+    pub fn set_hint(&mut self, hint: &'static str, cx: &mut Context<Self>) {
+        self.hint = hint;
+        cx.notify();
+    }
     pub fn placeholder(&self) -> &'static str {
         i18n::t(self.cleared.unwrap_or(self.hint))
     }

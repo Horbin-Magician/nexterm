@@ -372,6 +372,8 @@ Host lab
                 assert len(logs) == 1 and b"m9-once" in logs[0].read_bytes()
                 assert b"m9-insert" not in logs[0].read_bytes()
                 assert b"m9-all" not in logs[0].read_bytes()
+                for candidate in logs + list(root.glob("*.toml")):
+                    assert b"M9-FIXTURE-VALUE" not in candidate.read_bytes(), candidate.name
                 assert b"m9-once" not in (root / "commands.toml").read_bytes()
                 assert (root / "secret").read_bytes() not in logs[0].read_bytes()
             if args.suite == "m8-pool":

@@ -38,7 +38,7 @@ fn code(text: String) -> Stateful<Div> {
 impl Workspace {
     fn command_item(&self, e: &Editor, i: usize, cx: &Context<Self>) -> Stateful<Div> {
         let item = &e.rows[i];
-        let choice = item.choice;
+        let choice = item.choice.clone();
         row()
             .id(("command-item", i))
             .map(smoke_target!(Command(i)))
@@ -67,7 +67,7 @@ impl Workspace {
             )
             .child(muted(item.extra.clone()).max_w(relative(0.5)).truncate())
             .child(icon("chevron", SUBTLE, 14.))
-            .on_click(cx.listener(move |d, _, w, cx| d.choose(choice, w, cx)))
+            .on_click(cx.listener(move |d, _, w, cx| d.choose(choice.clone(), w, cx)))
     }
     fn command_picker(&self, e: &Editor, cx: &Context<Self>) -> Div {
         content()
@@ -94,13 +94,19 @@ impl Workspace {
             .child(
                 row()
                     .gap_2()
-                    .child(muted(i18n::t("↑ ↓ 选择    Enter 打开    Esc 关闭")))
+                    .child(muted(if e.page == Page::History {
+                        i18n::t("↑ ↓ 选择    Enter 载入草稿    Esc 返回")
+                    } else {
+                        i18n::t("↑ ↓ 选择    Enter 打开    Esc 关闭")
+                    }))
                     .child(div().flex_1())
-                    .child(
-                        compact("command-new", i18n::t("新建片段"))
-                            .glyph("plus")
-                            .on_click(cx.listener(|d, _, w, cx| d.choose(Choice::New, w, cx))),
-                    ),
+                    .when(e.page == Page::Search, |s| {
+                        s.child(
+                            compact("command-new", i18n::t("新建片段"))
+                                .glyph("plus")
+                                .on_click(cx.listener(|d, _, w, cx| d.choose(Choice::New, w, cx))),
+                        )
+                    }),
             )
     }
     fn command_write(&self, e: &Editor, cx: &Context<Self>) -> Div {
@@ -265,33 +271,37 @@ impl Workspace {
                     ),
             )
     }
-    fn history_view(&self, cx: &Context<Self>) -> Div {
+    fn set_history(&mut self, enabled: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(tab) = self.command_owner(cx) {
+            tab.update(cx, |t, _| {
+                t.history_epoch += 1;
+                t.history = enabled.then(Default::default);
+            });
+        }
+        if let Some(e) = self.palette() {
+            e.search.update(cx, |f, cx| f.set("", cx));
+            if enabled {
+                focus(&e.search, w, cx);
+            } else {
+                self.tool_focus.focus(w, cx);
+            }
+        }
+        self.refresh_suggestions(cx);
+    }
+    fn history_view(&self, e: &Editor, cx: &Context<Self>) -> Div {
         let Some(tab) = self.command_owner(cx) else {
             return div().child(i18n::t("连接已更换"));
         };
-        let history = tab.read(cx).history.as_ref();
-        content().child(muted(i18n::t("仅记录本面板主动执行、未标记为敏感的命令。最多 200 条，仅存内存，关闭窗格或停用后清除。")))
+        let enabled = tab.read(cx).history.is_some();
+        content()
+            .child(muted(i18n::t("仅记录本面板主动执行、未标记为敏感的命令。最多 200 条，仅存内存，关闭窗格或停用后清除。")))
             .child(row().gap_2()
-                .child(compact("toggle-history",if history.is_some(){i18n::t("停用并清除")}else{i18n::t("在当前窗格启用")}).selected(history.is_some())
-                    .on_click(cx.listener(|d,_,_,cx|{
-                        if let Some(tab)=d.command_owner(cx){tab.update(cx,|t,_|t.history=if t.history.is_some(){None}else{Some(Default::default())});}
-                        cx.notify();
-                    })))
-                .when(history.is_some(),|s|s.child(compact("clear-history",i18n::t("清空")).on_click(cx.listener(|d,_,_,cx|{
-                    if let Some(tab)=d.command_owner(cx){tab.update(cx,|t,_|t.history=Some(Default::default()));}cx.notify();
-                })))))
-            .when_some(history,|s,history|{
-                let e=self.editor().unwrap();
-                let filter=e.search.read(cx).text().trim().to_lowercase();
-                s.child(e.search.clone()).child(self.tool_scroll.body("command-history").flex_1().children(history.iter().enumerate().filter(|(_,body)|body.to_lowercase().contains(&filter)).map(|(i,body)|{
-                    div().id(("reuse",i)).cursor_pointer().bg(rgb(BG)).rounded_md().p_2().hover(|s|s.bg(rgb(HOVER)))
-                        .child(div().truncate().child(body.lines().next().unwrap_or("").to_owned()))
-                        .on_click(cx.listener(move|d,_,w,cx|{
-                            let value=d.command_owner(cx).and_then(|tab|tab.read(cx).history.as_ref()?.get(i).cloned());
-                            if let (Some(value),Some(e))=(value,d.palette()){e.load(None,&value,w,cx);cx.notify();}
-                        }))
-                })))
-            })
+                .child(compact("toggle-history", if enabled { i18n::t("停用并清除") } else { i18n::t("在当前窗格启用") })
+                    .selected(enabled)
+                    .on_click(cx.listener(move |d, _, w, cx| d.set_history(!enabled, w, cx))))
+                .when(enabled, |s| s.child(compact("clear-history", i18n::t("清空"))
+                    .on_click(cx.listener(|d, _, w, cx| d.set_history(true, w, cx))))))
+            .when(enabled, |s| s.child(self.command_picker(e, cx)))
     }
     fn startup_view(&self, e: &Editor, cx: &Context<Self>) -> Div {
         let Some(setup) = e.startup.as_ref() else {
@@ -463,7 +473,7 @@ impl Workspace {
             Page::Write => self.command_write(e, cx),
             Page::Targets => self.command_targets(e, cx),
             Page::Values | Page::Preview | Page::Production => self.command_review(e, cx),
-            Page::History => self.history_view(cx),
+            Page::History => self.history_view(e, cx),
             Page::Log => self.log_view(e, cx),
             Page::Startup | Page::Enable => self.startup_view(e, cx),
             Page::Remove => content().child(muted(string(&e.name, cx))).child(

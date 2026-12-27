@@ -27,6 +27,10 @@ impl Workspace {
                 ];
             }
             ensure!(!e.targets.is_empty(), i18n::t("请选择目标窗格"));
+            ensure!(
+                parsed.parameters.is_empty() || e.targets.iter().all(|t| t.accepts_posix),
+                i18n::t("目标包含非 Bash 或 zsh 的本地终端，无法使用参数模板")
+            );
             e.sending = kind;
             e.arguments = parsed
                 .parameters
@@ -83,6 +87,14 @@ impl Workspace {
     }
     pub(super) fn expand_values(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.tool_error = self.preview_values(w, cx).err().map(|e| e.to_string());
+        if self.tool_error.is_some()
+            && let Some(e) = self.editor()
+            && let Some((_, input)) = e.arguments.iter().find(|(p, f)| {
+                f.read(cx).composing() || (p.default.is_none() && f.read(cx).text().is_empty())
+            })
+        {
+            focus(input, w, cx);
+        }
         cx.notify();
     }
     pub(super) fn broadcast_write(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -91,6 +103,9 @@ impl Workspace {
             self.tool_error = Some(i18n::t("请勾选至少一个在线目标").into());
         } else {
             e.broadcast = true;
+            // The original pane's shell selection says nothing about the
+            // other recipients. Confirm it again after a target change.
+            e.posix = false;
             e.page = Page::Write;
             focus(&e.body, w, cx);
             self.tool_error = None;
@@ -157,6 +172,7 @@ impl Workspace {
                 }
                 let result = session.submit(expanded.command.clone(), target.mode, execute)?;
                 let generation = t.generation;
+                let history_epoch = t.history_epoch;
                 let history = (execute && !sensitive && t.history.is_some())
                     .then(|| expanded.command.clone());
                 cx.spawn(async move |weak, cx| {
@@ -170,9 +186,11 @@ impl Workspace {
                         }
                         match ack {
                             Ok(()) => {
-                                if let (Some(body), Some(store)) = (history, &mut t.history) {
-                                    if store.front() != Some(&body) {
-                                        store.push_front(body);
+                                if t.history_epoch == history_epoch
+                                    && let (Some(body), Some(store)) = (history, &mut t.history)
+                                {
+                                    if store.front().map(|v| v.as_ref()) != Some(&body) {
+                                        store.push_front(std::rc::Rc::new(body));
                                     }
                                     store.truncate(200);
                                 }

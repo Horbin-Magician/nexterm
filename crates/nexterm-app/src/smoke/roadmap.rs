@@ -430,6 +430,20 @@ pub(super) async fn local(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Re
         && !t.has_files_toggle()
         && t.files.directory.is_none())?);
     capture(cx, out, "local.png").await?;
+    if cfg!(windows) {
+        use targets::{Target::Button, click};
+        press(cx, "ctrl-shift-p").await?;
+        text(cx, "新建命令").await?;
+        press(cx, "enter").await?;
+        text(cx, "echo {{word}}").await?;
+        click(cx, Button("posix-template")).await?;
+        click(cx, Button("preview-run")).await?;
+        ensure!(ui.read_with(cx, |d, _| {
+            d.tool_status().1.is_some_and(|e| e.contains("本地终端"))
+        })?);
+        press(cx, "escape").await?;
+        press(cx, "escape").await?;
+    }
     text(cx, "exit").await?;
     press(cx, "enter").await?;
     until(&tab, cx, "local exit", |t| {
@@ -1075,7 +1089,39 @@ pub(super) async fn commands(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) ->
                 .is_some_and(|f| f.text().contains("reply=m9-once"))
     })
     .await?;
+    pick(cx, "新建命令").await?;
+    text(cx, "echo {{!value}}").await?;
+    click(cx, Button("preview-run")).await?;
+    ensure!(ui.read_with(cx, |d, _| d.tool_status().1.is_some())?);
+    click(cx, Button("posix-template")).await?;
+    click(cx, Button("preview-run")).await?;
+    click(cx, Button("resolve-parameters")).await?;
+    ensure!(ui.read_with(cx, |d, _| d.tool_status().1.is_some())?);
+    text(cx, "M9-FIXTURE-VALUE")
+        .await
+        .map_err(|e| e.context("required value after error"))?;
+    click(cx, Button("resolve-parameters")).await?;
+    ensure!(ui.read_with(cx, |d, cx| d.palette_text(cx).as_deref()
+        == Some("echo '••••••'"))?);
+    click(cx, Button("submit-command")).await?;
+    until(
+        tab,
+        cx,
+        "sensitive result bypasses logging and history",
+        |t| {
+            t.history.as_ref().is_some_and(|h| h.len() == 1)
+                && t.output_log.as_ref().is_some_and(|l| l.paused())
+                && t.frame
+                    .as_ref()
+                    .is_some_and(|f| f.text().contains("reply='M9-FIXTURE-VALUE'"))
+        },
+    )
+    .await?;
     pick(cx, "输出日志").await?;
+    click(cx, Button("pause-log")).await?;
+    ensure!(tab.read_with(cx, |t, _| {
+        t.output_log.as_ref().is_some_and(|l| !l.paused())
+    })?);
     click(cx, Button("pause-log")).await?;
     press(cx, "escape")
         .await
@@ -1131,6 +1177,24 @@ pub(super) async fn commands(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) ->
             .is_some_and(|h| h.front().is_some_and(|s| s.as_str() == r"echo 'a '\'' b'"))
     })
     .await?;
+    pick(cx, "命令历史").await?;
+    text(cx, "ONCE")
+        .await
+        .map_err(|e| e.context("search in history"))?;
+    press(cx, "down").await?;
+    capture(cx, out, "recall.png").await?;
+    press(cx, "enter").await?;
+    ensure!(ui.read_with(cx, |d, cx| d.palette_text(cx).as_deref()
+        == Some("echo m9-once"))?);
+    press(cx, "escape").await?;
+    press(cx, "escape").await?;
+    pick(cx, "命令历史").await?;
+    click(cx, Button("clear-history")).await?;
+    ensure!(tab.read_with(cx, |t, _| t.history.as_ref().is_some_and(|h| h.is_empty()))?);
+    click(cx, Button("toggle-history")).await?;
+    ensure!(tab.read_with(cx, |t, _| t.history.is_none())?);
+    press(cx, "escape").await?;
+    press(cx, "escape").await?;
     press(cx, if MAC { "cmd-shift-d" } else { "ctrl-shift-d" }).await?;
     until_root(ui, cx, "split", |d| d.tabs.len() == 2).await?;
     let b = active(ui, cx)?;
