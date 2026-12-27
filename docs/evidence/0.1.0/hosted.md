@@ -21,3 +21,16 @@ f6ae92c 的两个托管机均在约 60 秒内输入 120,000 行，末行编号�
 | [macOS](https://github.com/Horbin-Magician/nexterm/actions/runs/52157382582/job/161290696155) | 92,479,488 / 105,463,808 | **+14.040%** | [原始记录](macos-arm64/7e771da/q09/) |
 
 RSS 受系统内存回收策略影响。Mac 上第 9 到第 10 轮单次增长 9,830,400 字节。第 10 到第 72 轮合计增长 1,654,784 字节。主要增长和 [Windows 11 上首次分配历史缓冲](windows-x64/a900654/README.md)发生在相同轮次。7e771da 未逐窗记录缓存大小，仍需对照，不能据此排除持续增长。4290b6c 增加了终端退出和主动淘汰历史时回收缓存的处理，活动连接保留缓存以免重复分配。
+
+## 87ccea2 的首次历史分配
+
+两组都在第 10 轮首次向上滚动出 2 行，四个持续连接的窗格在第 72 轮各保留 126 行。所有 73 个采样点（含预热）都有 5 个连接、20 个 Tokio 任务，结束后均回到零。时间间隔为 20 秒，不能替代按小时采集。
+
+| 平台与工作流 | 桌面用例 | 第 9 至 10 轮 RSS 增量（字节） | 前六轮 / 末六轮中位值（字节） | 增幅与样本 |
+| --- | --- | ---: | ---: | --- |
+| [Windows Server](https://github.com/Horbin-Magician/nexterm/actions/runs/52164274971/job/161313221313) | [32 / 32](windows-server/87ccea2/results.tsv) | 4,317,184 | 46,106,624 / 19,451,904 | [−57.811%](windows-server/87ccea2/q09/cold/) |
+| [macOS](https://github.com/Horbin-Magician/nexterm/actions/runs/52164274971/job/161313221230) | [30 / 32](macos-arm64/87ccea2/results.tsv) | 9,912,320 | 91,865,088 / 103,874,560 | [**+13.073%**](macos-arm64/87ccea2/q09/cold/) |
+
+Windows [Q08](windows-server/87ccea2/q08/summary.txt) 的 10 GiB 和 1 GiB 峰值相差 −8.449 MiB。Mac [10 GiB 通过](macos-arm64/87ccea2/q08/10GiB/file-large.txt)，1 GiB 在回显索引 93 时已结束，M1 的连续按键也未通过。该构建早于 f0133ea 和 24abf3e。Mac 的 30 秒滚动共投递 672 个事件，绘制 654 次。成功投递的事件生成间隔 P95 为 73.580 ms，生成到投递的等待 P95 为 0.191 ms，实际平均 21.80 FPS。
+
+另见 [Windows 11 首屏尺寸对照](windows-x64/6c2c8bf/README.md)和[正式 ZIP 的独立复测](../../verification.md#使用-zip-中的正式程序登录和传输)。此表的分母只统计桌面套件，未计入单独的打包和安装作业。
