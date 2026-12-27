@@ -41,6 +41,9 @@ def executable(root, packaged):
         verify(dist)
         label = "windows-x64" if WIN else "macos-arm64"
         archive = dist / f"Nexterm-{VERSION}-{label}.zip"
+        # Exercise argument quoting and resource lookup on common user paths.
+        root = root / "解压 目录"
+        root.mkdir()
         if WIN:
             with zipfile.ZipFile(archive) as z:
                 z.extractall(root)
