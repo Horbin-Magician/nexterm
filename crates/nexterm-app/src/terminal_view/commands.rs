@@ -163,7 +163,7 @@ impl Tab {
             .inset_0()
             .items_center()
             .justify_center()
-            .bg(rgba(0x080b1080))
+            .bg(rgba(PASTE_SCRIM))
             .occlude()
             .cursor_default()
             .child(
@@ -185,13 +185,12 @@ impl Tab {
                         ),
                     )
                     .child(div().text_color(rgb(SUBTLE)).child(warning))
-                    .child(div().text_size(px(12.)).text_color(rgb(SUBTLE)).child(
-                        if cfg!(target_os = "macos") {
-                            "Esc 取消    ⌘ Enter 确认"
-                        } else {
-                            "Esc 取消    Ctrl + Enter 确认"
-                        },
-                    ))
+                    .child(
+                        div()
+                            .text_size(px(metrics::META))
+                            .text_color(rgb(SUBTLE))
+                            .child(shortcut::PASTE_CONFIRM),
+                    )
                     .child(
                         row()
                             .justify_end()

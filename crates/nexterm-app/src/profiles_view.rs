@@ -3,7 +3,6 @@ use nexterm_session::profile::{Method, Profile};
 
 use crate::{
     field::Field,
-    files::hint,
     profiles::{Navigation, ProfileRow},
     tab::Phase,
     ui::*,
@@ -115,7 +114,7 @@ impl Workspace {
             .child(div().flex_1().min_w_0().child(p.search.clone()))
             .when(!search.is_empty(), |s| {
                 s.child(
-                    small_button("close")
+                    small_button("clear-search", "close")
                         .on_click(cx.listener(|ui, _, _, cx| ui.profiles.clear_search(cx))),
                 )
             });
@@ -128,7 +127,7 @@ impl Workspace {
                 div()
                     .flex_1()
                     .text_color(rgb(SUBTLE))
-                    .text_size(px(12.))
+                    .text_size(px(metrics::META))
                     .child(if search.is_empty() {
                         format!("已保存的会话   {total}")
                     } else {
@@ -136,9 +135,11 @@ impl Workspace {
                     }),
             )
             .child(
-                small_button("refresh").on_click(cx.listener(|ui, _, window, cx| {
-                    ui.navigate(Navigation::Reload, window, cx);
-                })),
+                small_button("reload-profiles", "refresh").on_click(cx.listener(
+                    |ui, _, window, cx| {
+                        ui.navigate(Navigation::Reload, window, cx);
+                    },
+                )),
             );
 
         let mut list = col()
@@ -189,7 +190,7 @@ impl Workspace {
                         s.child(
                             div()
                                 .text_color(rgb(MUTED))
-                                .text_size(px(12.))
+                                .text_size(px(metrics::META))
                                 .child("填写右侧信息后点击「保存」"),
                         )
                     }),
@@ -231,7 +232,7 @@ impl Workspace {
                             .child(
                                 div()
                                     .text_color(rgb(SUBTLE))
-                                    .text_size(px(12.))
+                                    .text_size(px(metrics::META))
                                     .child(format!("#{}  {}", tab.id.0, tab.status())),
                             )
                             .child(div().flex_1().truncate().child(last.profile.name.clone())),
@@ -270,13 +271,9 @@ impl Workspace {
                     .border_t_1()
                     .border_color(rgb(RULE))
                     .text_color(rgb(MUTED))
-                    .text_size(px(12.))
+                    .text_size(px(metrics::META))
                     .child(icon("search", MUTED, 14.))
-                    .child(if cfg!(target_os = "macos") {
-                        "⌘F 搜索      ⌘S 保存"
-                    } else {
-                        "Ctrl+F 搜索      Ctrl+S 保存"
-                    }),
+                    .child(shortcut::PROFILES),
             );
         }
         rail
@@ -320,7 +317,7 @@ impl Workspace {
             .cursor_pointer()
             .when_else(
                 selected,
-                |s| s.bg(rgb(0x203839)),
+                |s| s.bg(rgb(PROFILE_SELECTED)),
                 |s| s.hover(|s| s.bg(rgb(RAISED))),
             )
             .when(self.profiles.highlighted == Some(id), |s| {
@@ -362,7 +359,7 @@ impl Workspace {
             .child(if !active.is_empty() {
                 row()
                     .gap(px(5.))
-                    .text_size(px(12.))
+                    .text_size(px(metrics::META))
                     .text_color(rgb(ACCENT))
                     .child(div().size(px(7.)).rounded_full().bg(rgb(ACCENT)))
                     .child(active.len().to_string())
@@ -452,7 +449,7 @@ impl Workspace {
             .child(
                 div()
                     .flex_1()
-                    .text_size(px(12.))
+                    .text_size(px(metrics::META))
                     .text_color(rgb(if dirty { SUBTLE } else { ACCENT }))
                     .child(if dirty {
                         "未保存"
@@ -472,8 +469,10 @@ impl Workspace {
                         ),
                 )
                 .child(
-                    button("remove-profile", "trash", "删除", false)
-                        .text_color(rgb(RED))
+                    Button::new("remove-profile", "删除")
+                        .glyph("trash")
+                        .danger()
+                        .build()
                         .px(px(9.))
                         .h(px(30.))
                         .on_click(
@@ -528,9 +527,8 @@ impl Workspace {
                     )),
                 )
                 .child(
-                    button(
+                    Button::new(
                         "confirm-change",
-                        if deleting { "trash" } else { "check" },
                         if deleting {
                             "确认删除"
                         } else if quitting {
@@ -538,42 +536,45 @@ impl Workspace {
                         } else {
                             "放弃更改"
                         },
-                        false,
                     )
-                    .text_color(rgb(RED))
+                    .glyph(if deleting { "trash" } else { "check" })
+                    .danger()
                     .on_click(cx.listener(|ui, _, w, cx| ui.confirm_navigation(w, cx))),
                 )
         } else {
             row()
                 .gap(px(11.))
                 .child(
-                    button("save-profile", "save", "保存", false)
-                        .flex_1()
-                        .h(px(40.))
-                        .when_else(
+                    Button::new("save-profile", "保存")
+                        .glyph("save")
+                        .disabled_when(
                             disabled,
-                            |s| s.opacity(0.45).cursor_default(),
-                            |s| s.on_click(cx.listener(|ui, _, w, cx| ui.save_profile(w, cx))),
-                        ),
+                            if p.busy {
+                                "正在处理会话，请稍候"
+                            } else {
+                                "会话列表读取失败，已停用保存"
+                            },
+                            0.45,
+                        )
+                        .on_click(cx.listener(|ui, _, w, cx| ui.save_profile(w, cx)))
+                        .flex_1()
+                        .h(px(40.)),
                 )
                 .child(
-                    button(
+                    Button::new(
                         "connect",
-                        "arrow",
-                        if !self.tabs.is_empty() {
-                            "在新标签中连接"
-                        } else {
+                        if self.tabs.is_empty() {
                             "连接"
+                        } else {
+                            "在新标签中连接"
                         },
-                        true,
                     )
+                    .glyph("arrow")
+                    .primary(true)
+                    .disabled_when(p.busy, "正在处理会话，请稍候", 0.5)
+                    .on_click(cx.listener(|ui, _, w, cx| ui.submit(w, cx)))
                     .flex_1()
-                    .h(px(40.))
-                    .when_else(
-                        p.busy,
-                        |s| s.opacity(0.5).cursor_default(),
-                        |s| s.on_click(cx.listener(|ui, _, w, cx| ui.submit(w, cx))),
-                    ),
+                    .h(px(40.)),
                 )
         };
         col()
@@ -643,7 +644,7 @@ impl Workspace {
                 },
                 &editor.secret,
             ))
-            .child(feedback.text_size(px(12.)))
+            .child(feedback.text_size(px(metrics::META)))
             .child(actions)
     }
 }

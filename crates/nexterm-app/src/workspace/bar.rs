@@ -1,6 +1,5 @@
 use super::{Pane, Workspace};
 use crate::{
-    files::hint,
     tab::{Phase, Tab},
     ui::*,
 };
@@ -129,15 +128,7 @@ impl Workspace {
             tab.status()
         );
         if position < 9 {
-            tip.push_str(&format!(
-                "    {}{}",
-                if cfg!(target_os = "macos") {
-                    "⌘"
-                } else {
-                    "Ctrl+"
-                },
-                position + 1
-            ));
+            tip.push_str(&format!("    {}{}", shortcut::POSITION, position + 1));
         }
         row()
             .id(("session-tab", id.0))
@@ -153,9 +144,9 @@ impl Workspace {
             .when_else(
                 selected,
                 |s| {
-                    s.bg(rgb(0x203b3c))
+                    s.bg(rgb(SELECTED))
                         .border_1()
-                        .border_color(rgb(0x36615d))
+                        .border_color(rgb(SELECTED_RULE))
                         .text_color(rgb(ACCENT))
                 },
                 |s| s.text_color(rgb(SUBTLE)).hover(|s| s.bg(rgb(RAISED))),
@@ -200,13 +191,9 @@ impl Workspace {
                     .flex_shrink_0()
                     .rounded(px(4.))
                     .justify_center()
-                    .hover(|s| s.bg(rgb(0x414d5d)))
+                    .hover(|s| s.bg(rgb(CLOSE_HOVER)))
                     .child(icon("close", SUBTLE, 14.))
-                    .tooltip(hint(if cfg!(target_os = "macos") {
-                        "关闭标签  ⌘W"
-                    } else {
-                        "关闭标签  Ctrl+Shift+W"
-                    }))
+                    .tooltip(hint(shortcut::CLOSE_TAB))
                     .on_click(cx.listener(move |ui, _, w, cx| {
                         cx.stop_propagation();
                         ui.request_close(Some(id), w, cx);
@@ -245,7 +232,7 @@ impl Workspace {
         let mut group = row().flex_1().min_w_0().gap(px(4.));
         if overflow {
             group = group.child(
-                small_button("back")
+                small_button("tab-prev", "back")
                     .tooltip(hint("上一组标签"))
                     .on_click(cx.listener(move |ui, _, w, cx| ui.select_index(prev, w, cx))),
             );
@@ -255,19 +242,18 @@ impl Workspace {
         }
         if overflow {
             group = group.child(
-                small_button("arrow")
+                small_button("tab-next", "arrow")
                     .tooltip(hint("下一组标签"))
                     .on_click(cx.listener(move |ui, _, w, cx| ui.select_index(next, w, cx))),
             );
         }
-        let mac = cfg!(target_os = "macos");
         row()
             .w_full()
             .flex_shrink_0()
             .h(px(46.))
             .px(px(11.))
             .gap(px(8.))
-            .bg(rgb(0x10161e))
+            .bg(rgb(TAB_STRIP))
             .border_b_1()
             .border_color(rgb(RULE))
             .child(
@@ -278,12 +264,8 @@ impl Workspace {
             )
             .child(
                 group.child(
-                    small_button("plus")
-                        .tooltip(hint(if mac {
-                            "新标签  ⌘T"
-                        } else {
-                            "新标签  Ctrl+Shift+T"
-                        }))
+                    small_button("new-tab", "plus")
+                        .tooltip(hint(shortcut::NEW_TAB))
                         .on_click(cx.listener(|ui, _, w, cx| ui.show_profiles(w, cx))),
                 ),
             )
@@ -296,13 +278,13 @@ impl Workspace {
                 )
                 .px(px(10.))
                 .h(px(31.))
-                .tooltip(hint(if mac {
-                    "传输队列  ⇧⌘J"
-                } else {
-                    "传输队列  Ctrl+Shift+J"
-                }))
+                .tooltip(hint(shortcut::QUEUE))
                 .when(pending > 0, |s| {
-                    s.child(div().text_size(px(12.)).child(pending.to_string()))
+                    s.child(
+                        div()
+                            .text_size(px(metrics::META))
+                            .child(pending.to_string()),
+                    )
                 })
                 .when(attention, |s| {
                     s.child(

@@ -7,7 +7,6 @@ mod transfer;
 pub(crate) use queue::{Row, Stage};
 pub(crate) use transfer::{JobId, destination, name, readable};
 mod view;
-pub(crate) use view::hint;
 
 use std::{
     path::PathBuf,

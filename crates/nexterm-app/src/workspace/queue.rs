@@ -2,7 +2,7 @@
 //! job ID. Labels, file paths and list positions never route an action.
 use super::Workspace;
 use crate::{
-    files::{self, JobId, Row, Stage, Status, hint},
+    files::{self, JobId, Row, Stage, Status},
     tab::{Page, Phase, TabId},
     ui::*,
 };
@@ -121,7 +121,7 @@ impl Workspace {
             .gap(px(if compact { 10. } else { 18. }))
             .border_b_1()
             .border_color(rgb(RULE))
-            .hover(|s| s.bg(rgb(0x19212d)));
+            .hover(|s| s.bg(rgb(ROW_HOVER)));
         let Some(t) = self.tab(key.tab, cx).map(|tab| tab.read(cx)) else {
             return item;
         };
@@ -174,11 +174,11 @@ impl Workspace {
                     .size(px(32.))
                     .rounded(px(8.))
                     .flex_shrink_0()
-                    .bg(rgb(0x202e3d))
+                    .bg(rgb(JOB_BG))
                     .justify_center()
                     .child(icon(
                         symbol,
-                        if symbol == "upload" { 0x91bdf9 } else { ACCENT },
+                        if symbol == "upload" { UPLOAD } else { ACCENT },
                         17.,
                     )),
             )
@@ -196,7 +196,7 @@ impl Workspace {
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(12.))
+                            .text_size(px(metrics::META))
                             .text_color(rgb(SUBTLE))
                             .child(remote_label),
                     ),
@@ -220,7 +220,7 @@ impl Workspace {
                     .child(
                         div()
                             .text_color(rgb(ACCENT))
-                            .text_size(px(12.))
+                            .text_size(px(metrics::META))
                             .child(format!("#{}", t.id.0)),
                     )
                     .child(div().truncate().flex_1().child(profile.name.clone()))
@@ -230,7 +230,7 @@ impl Workspace {
                 div()
                     .truncate()
                     .text_color(rgb(SUBTLE))
-                    .text_size(px(12.))
+                    .text_size(px(metrics::META))
                     .child(profile.address()),
             )
             .on_click(cx.listener(move |ui, _, w, cx| ui.queue_action(key, Action::Visit, w, cx)));
@@ -246,7 +246,7 @@ impl Workspace {
                     .when_some(r.percent, |s, n| {
                         s.child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(px(metrics::META))
                                 .text_color(rgb(color))
                                 .child(format!("{n}%")),
                         )
@@ -274,18 +274,11 @@ impl Workspace {
             action.filter(|_| !t.blocked()),
             |s, (act, text, glyph)| {
                 s.child(
-                    row()
-                        .id(("queue-action", key.job.0))
+                    Button::new("queue-action", text)
+                        .glyph(glyph)
+                        .queue(key.job.0)
+                        .build()
                         .map(smoke_target!(QueueAction(key, act)))
-                        .gap(px(5.))
-                        .h(px(30.))
-                        .px(px(10.))
-                        .rounded(px(6.))
-                        .bg(rgb(RAISED))
-                        .hover(|s| s.bg(rgb(0x334155)))
-                        .cursor_pointer()
-                        .child(icon(glyph, TEXT, 14.))
-                        .child(text)
                         .on_click(
                             cx.listener(move |ui, _, w, cx| ui.queue_action(key, act, w, cx)),
                         ),
@@ -369,7 +362,7 @@ impl Workspace {
             .child(
                 div()
                     .flex_1()
-                    .text_size(px(12.))
+                    .text_size(px(metrics::META))
                     .text_color(rgb(SUBTLE))
                     .child(format!("{} 个标签", self.tabs.len())),
             )
@@ -419,11 +412,11 @@ impl Workspace {
                     .text_color(rgb(SUBTLE))
                     .when_else(
                         self.filter == kind,
-                        |s| s.bg(rgb(0x203b3c)).text_color(rgb(ACCENT)),
+                        |s| s.bg(rgb(SELECTED)).text_color(rgb(ACCENT)),
                         |s| s.hover(|s| s.bg(rgb(RAISED))),
                     )
                     .child(name)
-                    .child(div().text_size(px(12.)).child(n.to_string()))
+                    .child(div().text_size(px(metrics::META)).child(n.to_string()))
                     .on_click(cx.listener(move |ui, _, _, cx| {
                         ui.filter = kind;
                         ui.queue_scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -437,8 +430,8 @@ impl Workspace {
             .h(px(38.))
             .flex_shrink_0()
             .text_color(rgb(SUBTLE))
-            .text_size(px(12.))
-            .bg(rgb(0x1b2430))
+            .text_size(px(metrics::META))
+            .bg(rgb(COLUMN_BG))
             .child(div().flex_1().child("文件与远程路径"))
             .child(
                 div()
@@ -501,7 +494,7 @@ impl Workspace {
             .child(body)
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(px(metrics::META))
                     .text_color(rgb(MUTED))
                     .child("点击主机返回所属标签    ·    同一标签内依次传输    ·    Esc 返回"),
             )

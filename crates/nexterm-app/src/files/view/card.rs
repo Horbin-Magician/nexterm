@@ -1,7 +1,6 @@
 use gpui::{prelude::*, *};
 use nexterm_session::{Collision, Operation};
 
-use super::hint;
 use crate::{
     files::{
         Status,
@@ -13,19 +12,7 @@ use crate::{
 };
 
 fn action(id: &'static str, label: &'static str, primary: bool) -> Stateful<Div> {
-    row()
-        .id(id)
-        .map(smoke_target!(Button(id)))
-        .h(px(29.))
-        .px(px(11.))
-        .rounded(px(6.))
-        .justify_center()
-        .text_color(rgb(if primary { INK } else { TEXT }))
-        .bg(rgb(if primary { ACCENT } else { RAISED }))
-        .cursor_pointer()
-        .font_weight(FontWeight::MEDIUM)
-        .hover(move |s| s.bg(rgb(if primary { 0x9af3db } else { 0x303d4f })))
-        .child(label)
+    Button::new(id, label).compact().primary(primary).build()
 }
 
 fn heading(op: &Operation, title: &'static str, color: u32) -> Div {
@@ -50,7 +37,7 @@ fn heading(op: &Operation, title: &'static str, color: u32) -> Div {
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_size(px(13.))
+                .text_size(px(metrics::BODY))
                 .tooltip(hint(destination(op)))
                 .child(name(op).to_owned()),
         )
@@ -160,7 +147,7 @@ impl Tab {
         let close = !report.needs_decision();
         let head = heading(&report.operation, label, color).when(close, |s| {
             s.child(
-                small_button("close")
+                small_button("dismiss-report", "close")
                     .tooltip(hint("关闭提示"))
                     .on_click(cx.listener(|ui, _, _, cx| {
                         ui.dismiss_report();
@@ -221,11 +208,13 @@ impl Tab {
                             .tooltip(hint(&path))
                             .child(format!("请核对  {path}")),
                     )
-                    .child(small_button("copy").tooltip(hint("复制临时路径")).on_click(
-                        cx.listener(move |_, _, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
-                        }),
-                    )),
+                    .child(
+                        small_button("copy-cleanup", "copy")
+                            .tooltip(hint("复制临时路径"))
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
+                            })),
+                    ),
             );
         }
         if let Some(editor) = self
@@ -349,7 +338,7 @@ impl Tab {
             .gap(px(8.))
             .border_t_1()
             .border_color(rgb(RULE))
-            .text_size(px(12.));
+            .text_size(px(metrics::META));
         if let Some(job) = &self.files.active {
             self.active_card(card, job, cx)
         } else if let Some(report) = &self.files.report {

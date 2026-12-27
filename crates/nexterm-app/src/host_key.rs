@@ -54,7 +54,7 @@ impl Tab {
             .child(
                 div()
                     .font_family(MONO)
-                    .text_size(px(14.))
+                    .text_size(px(metrics::FIELD))
                     .text_color(rgb(ACCENT))
                     .child(fingerprint),
             );

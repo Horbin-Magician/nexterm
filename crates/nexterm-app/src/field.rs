@@ -270,7 +270,7 @@ impl Field {
             if x1 != x2 {
                 window.paint_quad(fill(
                     Bounds::new(point(x1, top), size(x2 - x1, px(20.))),
-                    rgb(0x295455),
+                    rgb(TEXT_SELECTION),
                 ));
             }
             window.paint_quad(fill(
@@ -304,11 +304,11 @@ impl Render for Field {
             .px(px(11.))
             .border_1()
             .border_color(rgb(if self.focus.is_focused(window) {
-                ACCENT
+                FOCUS
             } else {
                 RULE
             }))
-            .rounded(px(7.))
+            .rounded(px(metrics::CONTROL_RADIUS))
             .bg(rgb(BG))
             .cursor(CursorStyle::IBeam)
             .on_key_down(cx.listener(Self::key_down))

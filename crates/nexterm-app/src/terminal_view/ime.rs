@@ -127,7 +127,7 @@ impl Composition {
                         gpui::point(origin.x + x1, point.y),
                         size(x2 - x1, grid.height),
                     ),
-                    rgb(0x295455),
+                    rgb(TEXT_SELECTION),
                 ));
             }
             let _ = shaped.paint(origin, grid.height, TextAlign::Left, None, window, cx);

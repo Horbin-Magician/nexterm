@@ -17,22 +17,16 @@ macro_rules! smoke_target {
 }
 pub(crate) use smoke_target;
 
-pub const BG: u32 = nexterm_session::BACKGROUND;
-pub const PANEL: u32 = 0x161c25;
-pub const RAISED: u32 = 0x202937;
-pub const RULE: u32 = 0x2b3544;
-pub const TEXT: u32 = 0xe5ecf5;
-pub const SUBTLE: u32 = 0xa3b2c7;
-pub const MUTED: u32 = 0x8495ad;
-pub const ACCENT: u32 = 0x72e2c3;
-pub const INK: u32 = 0x102723;
-pub const RED: u32 = 0xff9298;
-pub const AMBER: u32 = 0xffc77f;
+mod button;
+mod hint;
+pub mod metrics;
+pub mod shortcut;
+mod theme;
 
-#[cfg(target_os = "windows")]
-pub const MONO: &str = "Consolas";
-#[cfg(not(target_os = "windows"))]
-pub const MONO: &str = "Menlo";
+pub use button::{Button, button, small_button};
+pub use hint::hint;
+pub use metrics::MONO;
+pub use theme::*;
 
 pub struct Icons;
 
@@ -112,42 +106,6 @@ pub fn brand() -> Div {
                 .text_size(px(17.))
                 .child("Nexterm"),
         )
-}
-
-pub fn button(
-    id: &'static str,
-    glyph: &'static str,
-    label: &'static str,
-    primary: bool,
-) -> Stateful<Div> {
-    let fg = if primary { INK } else { TEXT };
-    row()
-        .id(id)
-        .map(smoke_target!(Button(id)))
-        .justify_center()
-        .gap(px(7.))
-        .h(px(34.))
-        .px(px(12.))
-        .rounded(px(7.))
-        .cursor_pointer()
-        .text_size(px(13.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(fg))
-        .bg(rgb(if primary { ACCENT } else { RAISED }))
-        .hover(move |s| s.bg(rgb(if primary { 0x9af3db } else { 0x303d4f })))
-        .child(icon(glyph, fg, 16.))
-        .child(label)
-}
-
-pub fn small_button(name: &'static str) -> Stateful<Div> {
-    row()
-        .id(name)
-        .justify_center()
-        .rounded(px(5.))
-        .size(px(29.))
-        .cursor_pointer()
-        .hover(|s| s.bg(rgb(RAISED)))
-        .child(icon(name, SUBTLE, 16.))
 }
 
 pub fn line(

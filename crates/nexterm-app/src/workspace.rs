@@ -396,7 +396,7 @@ impl Render for Workspace {
             .track_focus(&self.root_focus)
             .bg(rgb(BG))
             .text_color(rgb(TEXT))
-            .text_size(px(13.))
+            .text_size(px(metrics::BODY))
             .capture_key_down(cx.listener(Self::shortcut))
             .on_key_down(cx.listener(Self::profile_key))
             .when(!self.tabs.is_empty(), |s| s.child(self.tab_bar(window, cx)));
@@ -416,7 +416,7 @@ impl Render for Workspace {
                         .absolute()
                         .inset_0()
                         .occlude()
-                        .bg(rgba(0x0b111bd9))
+                        .bg(rgba(EXIT_SCRIM))
                         .items_center()
                         .justify_center()
                         .child("正在清理临时文件并关闭连接…"),

@@ -9,29 +9,6 @@ use crate::{tab::Tab, ui::*};
 use gpui::{prelude::*, *};
 use nexterm_session::{EntryKind, remote_child};
 
-struct Hint(String);
-
-impl Render for Hint {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .px(px(10.))
-            .py(px(6.))
-            .max_w(px(430.))
-            .rounded(px(6.))
-            .bg(rgb(RAISED))
-            .border_1()
-            .border_color(rgb(RULE))
-            .text_color(rgb(TEXT))
-            .text_size(px(12.))
-            .child(self.0.clone())
-    }
-}
-
-pub(crate) fn hint(text: impl Into<String>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    let text = text.into();
-    move |_, cx| cx.new(|_| Hint(text.clone())).into()
-}
-
 impl Tab {
     fn file_row(&self, index: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let dir = self.files.directory.as_ref().unwrap();
@@ -62,11 +39,13 @@ impl Tab {
             .px(px(9.))
             .gap(px(9.))
             .rounded(px(6.))
-            .when(highlight, |s| s.bg(rgb(0x1c3335)).text_color(rgb(ACCENT)))
+            .when(highlight, |s| {
+                s.bg(rgb(FILE_HIGHLIGHT)).text_color(rgb(ACCENT))
+            })
             .tooltip(hint(tip))
             .child(icon(
                 if folder { "folder" } else { "file" },
-                if folder { 0x8ebaf8 } else { SUBTLE },
+                if folder { FOLDER } else { SUBTLE },
                 16.,
             ))
             .child(div().flex_1().min_w_0().truncate().child(name.clone()))
@@ -104,23 +83,38 @@ impl Tab {
 
     fn nav_button(
         &self,
+        id: &'static str,
         glyph: &'static str,
         title: &'static str,
         route: Option<Route>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let button = small_button(glyph)
-            .map(smoke_target!(Navigation(glyph)))
-            .tooltip(hint(title));
+        let button = Button::icon(id, glyph);
         if self.browse_available()
             && let Some(route) = route
         {
-            button.on_click(cx.listener(move |ui, _, _, cx| {
-                ui.browse_route(route.clone());
-                cx.notify();
-            }))
+            button
+                .on_click(cx.listener(move |ui, _, _, cx| {
+                    ui.browse_route(route.clone());
+                    cx.notify();
+                }))
+                .tooltip(hint(title))
+                .map(smoke_target!(Navigation(glyph)))
         } else {
-            button.opacity(0.35).cursor_default()
+            button
+                .disabled_when(
+                    true,
+                    if !self.browse_available() {
+                        "远程目录暂不可用"
+                    } else if id == "directory-up" {
+                        "已在根目录"
+                    } else {
+                        "没有可访问的历史记录"
+                    },
+                    0.35,
+                )
+                .build()
+                .map(smoke_target!(Navigation(glyph)))
         }
     }
 
@@ -128,30 +122,37 @@ impl Tab {
         let history = &self.files.history;
         let path = self.files.path();
         let up = (path != "." && path != "/").then(|| Route::visit(parent(path)));
-        let shortcut = if cfg!(target_os = "macos") {
-            "编辑路径  ⇧⌘L"
-        } else {
-            "编辑路径  Ctrl+Shift+L"
-        };
         row()
             .mx(px(13.))
             .h(px(34.))
             .gap(px(4.))
             .flex_shrink_0()
-            .child(self.nav_button("back", "后退", history.offset(-1), cx))
-            .child(self.nav_button("arrow", "前进", history.offset(1), cx))
-            .child(self.nav_button("parent", "上一级", up, cx))
+            .child(self.nav_button("history-back", "back", "后退", history.offset(-1), cx))
+            .child(self.nav_button("history-forward", "arrow", "前进", history.offset(1), cx))
+            .child(self.nav_button("directory-up", "parent", "上一级", up, cx))
             .child(div().mx(px(4.)).w(px(1.)).h(px(15.)).bg(rgb(RULE)))
-            .child(self.nav_button("home", "主目录", Some(Route::visit(".")), cx))
-            .child(self.nav_button("refresh", "刷新目录", Some(Route::visit(path)), cx))
+            .child(self.nav_button(
+                "directory-home",
+                "home",
+                "主目录",
+                Some(Route::visit(".")),
+                cx,
+            ))
+            .child(self.nav_button(
+                "directory-refresh",
+                "refresh",
+                "刷新目录",
+                Some(Route::visit(path)),
+                cx,
+            ))
             .child(div().flex_1())
             .child(
-                small_button("edit")
-                    .tooltip(hint(shortcut))
-                    .when(!self.browse_available(), |s| {
-                        s.opacity(0.35).cursor_default()
-                    })
-                    .on_click(cx.listener(|ui, _, w, cx| ui.open_editor(Edit::Path, w, cx))),
+                Button::icon("edit-path", "edit")
+                    .disabled_when(!self.browse_available(), "当前无法编辑目录路径", 0.35)
+                    .on_click(cx.listener(|ui, _, w, cx| ui.open_editor(Edit::Path, w, cx)))
+                    .when(self.browse_available(), |s| {
+                        s.tooltip(hint(shortcut::EDIT_PATH))
+                    }),
             )
     }
 
@@ -166,18 +167,23 @@ impl Tab {
                         .gap(px(3.))
                         .child(div().flex_1().min_w_0().child(editor.field.clone()))
                         .child(
-                            small_button("check")
+                            small_button("submit-path", "check")
                                 .tooltip(hint("前往  Enter"))
                                 .on_click(cx.listener(|ui, _, w, cx| ui.submit_file_edit(w, cx))),
                         )
                         .child(
-                            small_button("close")
+                            small_button("cancel-path", "close")
                                 .tooltip(hint("取消  Esc"))
                                 .on_click(cx.listener(|ui, _, w, cx| ui.close_editor(w, cx))),
                         ),
                 )
                 .when_some(editor.error.clone(), |s, error| {
-                    s.child(div().text_size(px(12.)).text_color(rgb(RED)).child(error))
+                    s.child(
+                        div()
+                            .text_size(px(metrics::META))
+                            .text_color(rgb(RED))
+                            .child(error),
+                    )
                 });
         }
         let path = self.files.path();
@@ -250,7 +256,7 @@ impl Tab {
             .h(px(35.))
             .flex_shrink_0()
             .gap(px(6.))
-            .bg(rgb(0x33242e))
+            .bg(rgb(ERROR_BG))
             .child(icon("alert", RED, 14.))
             .child(
                 div()
@@ -258,14 +264,14 @@ impl Tab {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(px(12.))
+                    .text_size(px(metrics::META))
                     .text_color(rgb(RED))
                     .tooltip(hint(message))
                     .child(message.to_owned()),
             )
             .when_some(retry, |s, route| {
                 s.child(
-                    small_button("refresh")
+                    small_button("retry-browse", "refresh")
                         .tooltip(hint(format!("重试 {}", route.path)))
                         .on_click(cx.listener(move |ui, _, _, cx| {
                             ui.browse_route(route.clone());
@@ -273,11 +279,15 @@ impl Tab {
                         })),
                 )
             })
-            .child(small_button("close").on_click(cx.listener(|ui, _, _, cx| {
-                ui.files.error = None;
-                ui.files.history.failed = None;
-                cx.notify();
-            })))
+            .child(
+                small_button("dismiss-file-error", "close").on_click(cx.listener(
+                    |ui, _, _, cx| {
+                        ui.files.error = None;
+                        ui.files.history.failed = None;
+                        cx.notify();
+                    },
+                )),
+            )
     }
 
     pub(crate) fn files_view(&self, cx: &mut Context<Self>) -> Div {
@@ -287,16 +297,18 @@ impl Tab {
         let available = self.files_available() && dir.is_some();
         let loading = self.files.history.loading();
         let waiting = self.files.waiting_count();
-        let upload = button(
-            "upload",
+        let upload = Button::new(
             "upload",
             if self.files.busy() {
                 "加入队列"
             } else {
                 "上传"
             },
-            true,
         )
+        .glyph("upload")
+        .primary(true)
+        .disabled_when(!available, "当前目录不可用，无法上传", 0.4)
+        .on_click(cx.listener(|this, _, window, cx| this.pick_file(None, window, cx)))
         .h(px(30.))
         .px(px(10.));
         let count_label = if loading {
@@ -356,7 +368,7 @@ impl Tab {
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_size(px(15.))
+                            .text_size(px(metrics::TITLE))
                             .child("远程文件"),
                     )
                     .child(
@@ -370,13 +382,7 @@ impl Tab {
                                 "SFTP".into()
                             }),
                     )
-                    .child(if available {
-                        upload.on_click(
-                            cx.listener(|this, _, window, cx| this.pick_file(None, window, cx)),
-                        )
-                    } else {
-                        upload.opacity(0.4).cursor_default()
-                    }),
+                    .child(upload),
             )
             .child(self.toolbar(cx))
             .child(div().h(px(6.)).flex_shrink_0())
@@ -387,7 +393,7 @@ impl Tab {
                     .h(px(36.))
                     .flex_shrink_0()
                     .text_color(rgb(MUTED))
-                    .text_size(px(12.))
+                    .text_size(px(metrics::META))
                     .child(div().flex_1().child("名称"))
                     .child(count_label),
             )

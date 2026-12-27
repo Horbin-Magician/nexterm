@@ -81,7 +81,7 @@ impl Render for Tab {
             .track_focus(&self.focus)
             .bg(rgb(BG))
             .text_color(rgb(TEXT))
-            .text_size(px(13.))
+            .text_size(px(metrics::BODY))
             .on_key_down(cx.listener(Self::key_down));
         match self.page {
             Page::Reconnect => return root.child(self.retry_view(cx)),
@@ -111,7 +111,7 @@ impl Render for Tab {
                     .px(px(16.))
                     .gap(px(15.))
                     .text_color(rgb(SUBTLE))
-                    .text_size(px(12.))
+                    .text_size(px(metrics::META))
                     .child(icon("terminal", ACCENT, 15.))
                     .child(if alt { "备用屏" } else { "xterm-256color" })
                     .when_some(review, |s, frame| {
@@ -154,15 +154,9 @@ impl Render for Tab {
                         ),
                     )
                     .child(if window.viewport_size().width < px(960.) {
-                        if cfg!(target_os = "macos") {
-                            "⌘C / ⌘V"
-                        } else {
-                            "Ctrl+Shift+C / V"
-                        }
-                    } else if cfg!(target_os = "macos") {
-                        "⌘C 复制    ⌘V 粘贴    ⇧⌘R 重连"
+                        shortcut::TERMINAL_COMPACT
                     } else {
-                        "Ctrl+Shift+C 复制    Ctrl+Shift+V 粘贴    Ctrl+Shift+R 重连"
+                        shortcut::TERMINAL
                     })
                     .child("UTF-8")
                     .child(dims);

@@ -13,12 +13,11 @@ enum Item {
 
 impl Item {
     fn label(self) -> (&'static str, &'static str) {
-        let mac = cfg!(target_os = "macos");
         match self {
-            Self::Copy => ("复制", if mac { "⌘C" } else { "Ctrl+Shift+C" }),
-            Self::Paste => ("粘贴", if mac { "⌘V" } else { "Ctrl+Shift+V" }),
-            Self::All => ("全选", if mac { "⌘A" } else { "Ctrl+Shift+A" }),
-            Self::Bottom => ("回到底部", "Shift+End"),
+            Self::Copy => ("复制", shortcut::COPY),
+            Self::Paste => ("粘贴", shortcut::PASTE),
+            Self::All => ("全选", shortcut::SELECT_ALL),
+            Self::Bottom => ("回到底部", shortcut::BOTTOM),
         }
     }
 }
@@ -59,7 +58,12 @@ impl Menu {
                     .hover(|s| s.bg(rgb(RAISED)))
                     .cursor_pointer()
                     .child(label)
-                    .child(div().text_color(rgb(SUBTLE)).text_size(px(12.)).child(key))
+                    .child(
+                        div()
+                            .text_color(rgb(SUBTLE))
+                            .text_size(px(metrics::META))
+                            .child(key),
+                    )
                     .on_click(cx.listener(move |ui, _, _, cx| ui.choose_menu_item(Some(item), cx))),
             );
         }

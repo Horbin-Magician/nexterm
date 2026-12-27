@@ -170,7 +170,7 @@ impl Workspace {
             .items_center()
             .justify_center()
             .occlude()
-            .bg(rgba(0x070a10a8))
+            .bg(rgba(CLOSE_SCRIM))
             .cursor_default()
             .child(
                 col()
@@ -224,8 +224,9 @@ impl Workspace {
                                 cx.listener(|ui, _, w, cx| ui.answer_close(false, w, cx)),
                             ))
                             .child(
-                                button("approve-close", "close", label, false)
-                                    .text_color(rgb(RED))
+                                Button::new("approve-close", label)
+                                    .glyph("close")
+                                    .danger()
                                     .on_click(
                                         cx.listener(|ui, _, w, cx| ui.answer_close(true, w, cx)),
                                     ),

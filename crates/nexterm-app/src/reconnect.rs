@@ -124,7 +124,7 @@ impl Tab {
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(px(metrics::META))
                             .text_color(rgb(if self.files.busy() { RED } else { SUBTLE }))
                             .child(message),
                     )

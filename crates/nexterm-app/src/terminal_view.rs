@@ -124,7 +124,7 @@ impl Tab {
             .relative()
             .flex_1()
             .min_w_0()
-            .bg(rgb(BG))
+            .bg(rgb(nexterm_session::BACKGROUND))
             .px(px(18.))
             .py(px(15.))
             .overflow_hidden()
@@ -230,7 +230,7 @@ impl Tab {
         if let Some(bar) = grid.thumb(frame) {
             let active = frame.offset > 0 || matches!(self.surface.drag, Some(Drag::Scrollbar(_)));
             window.paint_quad(
-                fill(bar, if active { rgb(ACCENT) } else { rgb(0x435062) }).corner_radii(px(3.)),
+                fill(bar, if active { rgb(ACCENT) } else { rgb(SCROLLBAR) }).corner_radii(px(3.)),
             );
         }
         #[cfg(feature = "ui-smoke")]
@@ -263,7 +263,7 @@ fn paint_cells(
             let origin = grid.point(span.column, y);
             let width = grid.cell * span.width as f32;
             let style = span.style;
-            if style.background != BG {
+            if style.background != nexterm_session::BACKGROUND {
                 window.paint_quad(fill(
                     Bounds::new(origin, size(width, grid.height)),
                     rgb(style.background),
@@ -298,7 +298,7 @@ fn paint_cells(
                     grid.point(range.start, y),
                     size(grid.cell * range.len() as f32, grid.height),
                 ),
-                rgba(0x68add96e),
+                rgba(TERMINAL_SELECTION),
             ));
         }
     }
@@ -312,7 +312,7 @@ fn paint_cursor(bounds: Bounds<Pixels>, shape: CursorShape, window: &mut Window)
     }
     match shape {
         CursorShape::Block => {
-            window.paint_quad(fill(bounds, rgba(0x72e2c38a)));
+            window.paint_quad(fill(bounds, rgba(TERMINAL_CURSOR)));
             window.paint_quad(outline(bounds, rgb(ACCENT), BorderStyle::Solid));
             return;
         }

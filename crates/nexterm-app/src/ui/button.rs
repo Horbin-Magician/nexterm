@@ -1,0 +1,179 @@
+//! Buttons are presentation only. Keep routing and eligibility with the caller.
+use super::*;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Variant {
+    Secondary,
+    Primary,
+    Ghost,
+    Danger,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Size {
+    Default,
+    Compact,
+    Icon,
+    Queue,
+}
+
+pub struct Button {
+    id: &'static str,
+    index: Option<u64>,
+    label: Option<&'static str>,
+    glyph: Option<&'static str>,
+    variant: Variant,
+    size: Size,
+    disabled: Option<(&'static str, f32)>,
+}
+
+impl Button {
+    pub fn new(id: &'static str, label: &'static str) -> Self {
+        Self {
+            id,
+            index: None,
+            label: Some(label),
+            glyph: None,
+            variant: Variant::Secondary,
+            size: Size::Default,
+            disabled: None,
+        }
+    }
+
+    pub fn icon(id: &'static str, glyph: &'static str) -> Self {
+        Self {
+            label: None,
+            glyph: Some(glyph),
+            variant: Variant::Ghost,
+            size: Size::Icon,
+            ..Self::new(id, "")
+        }
+    }
+
+    pub fn glyph(mut self, glyph: &'static str) -> Self {
+        self.glyph = Some(glyph);
+        self
+    }
+
+    pub fn primary(mut self, primary: bool) -> Self {
+        if primary {
+            self.variant = Variant::Primary;
+        }
+        self
+    }
+
+    pub fn danger(mut self) -> Self {
+        self.variant = Variant::Danger;
+        self
+    }
+
+    pub fn compact(mut self) -> Self {
+        self.size = Size::Compact;
+        self
+    }
+
+    pub fn queue(mut self, index: u64) -> Self {
+        self.index = Some(index);
+        self.size = Size::Queue;
+        self
+    }
+
+    pub fn disabled_when(mut self, disabled: bool, reason: &'static str, opacity: f32) -> Self {
+        self.disabled = disabled.then_some((reason, opacity));
+        self
+    }
+
+    pub fn on_click(
+        self,
+        listener: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Stateful<Div> {
+        let enabled = self.disabled.is_none();
+        self.build().when(enabled, |el| el.on_click(listener))
+    }
+
+    pub fn build(self) -> Stateful<Div> {
+        use metrics::*;
+        let (bg, fg, hover) = match self.variant {
+            Variant::Primary => (Some(ACCENT), INK, PRIMARY_HOVER),
+            Variant::Secondary => (Some(RAISED), TEXT, SECONDARY_HOVER),
+            Variant::Danger => (Some(RAISED), RED, SECONDARY_HOVER),
+            Variant::Ghost => (None, SUBTLE, RAISED),
+        };
+        let id = self
+            .index
+            .map_or_else(|| ElementId::from(self.id), |index| (self.id, index).into());
+        let mut base = row().id(id).justify_center().when(
+            matches!(self.size, Size::Default | Size::Compact),
+            smoke_target!(Button(self.id)),
+        );
+        let radius = match self.size {
+            Size::Default => CONTROL_RADIUS,
+            Size::Compact | Size::Queue => COMPACT_RADIUS,
+            Size::Icon => ICON_RADIUS,
+        };
+        base = match self.size {
+            Size::Default => base
+                .gap(px(GAP))
+                .h(px(CONTROL))
+                .px(px(INSET))
+                .text_size(px(BODY))
+                .font_weight(FontWeight::MEDIUM),
+            Size::Compact => base
+                .h(px(COMPACT))
+                .px(px(11.))
+                .font_weight(FontWeight::MEDIUM),
+            Size::Icon => base.size(px(COMPACT)),
+            Size::Queue => base.gap(px(5.)).h(px(30.)).px(px(10.)),
+        };
+        let hover = if self.size == Size::Queue {
+            ACTION_HOVER
+        } else {
+            hover
+        };
+        let icon_size = if self.size == Size::Queue {
+            SMALL_ICON
+        } else {
+            ICON
+        };
+        base.rounded(px(radius))
+            .text_color(rgb(fg))
+            .when_some(bg, |s, color| s.bg(rgb(color)))
+            .when_else(
+                self.disabled.is_none(),
+                |s| {
+                    s.cursor_pointer()
+                        .hover(move |s| s.bg(rgb(hover)))
+                        .focus_visible(|s| s.border_2().border_color(rgb(FOCUS)))
+                },
+                |s| {
+                    let (reason, opacity) = self.disabled.unwrap();
+                    s.opacity(opacity).cursor_default().tooltip(hint(reason))
+                },
+            )
+            .when_some(self.glyph, |s, glyph| {
+                s.child(icon(
+                    glyph,
+                    if self.variant == Variant::Danger {
+                        TEXT
+                    } else {
+                        fg
+                    },
+                    icon_size,
+                ))
+            })
+            .when_some(self.label, |s, label| s.child(label))
+    }
+}
+
+pub fn button(
+    id: &'static str,
+    glyph: &'static str,
+    label: &'static str,
+    primary: bool,
+) -> Stateful<Div> {
+    Button::new(id, label).glyph(glyph).primary(primary).build()
+}
+
+pub fn small_button(id: &'static str, glyph: &'static str) -> Stateful<Div> {
+    Button::icon(id, glyph).build()
+}
