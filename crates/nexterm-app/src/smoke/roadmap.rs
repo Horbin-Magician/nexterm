@@ -2026,6 +2026,10 @@ async fn check_links(tab: &super::Ui, cx: &mut Cx) -> Result<()> {
             let row = (0..frame.rows.len())
                 .find(|i| frame.line(*i).trim() == line)
                 .ok_or_else(|| anyhow::anyhow!("sample link not visible {line}"))?;
+            if line.starts_with("https://") {
+                ensure!(frame.wrap_columns[row] == Some(frame.size.cols()));
+                ensure!(frame.line(row + 1).trim() == "next");
+            }
             Ok::<_, anyhow::Error>(t.surface.grid.unwrap().point(3, row) + point(px(1.), px(2.)))
         })??;
         super::terminal::drag_with(cx, p, p, 1, modifiers)?;
