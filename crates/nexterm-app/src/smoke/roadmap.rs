@@ -544,6 +544,103 @@ pub(super) async fn retry(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Re
     Ok(())
 }
 
+pub(super) async fn outage(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    use nexterm_session::network::Policy;
+    use std::time::{Duration, Instant};
+    super::until_root(ui, cx, "load", |d| !d.profiles.busy).await?;
+    ui.update_in(cx, |d, _, _| {
+        d.profiles.book.network.default = Policy {
+            timeout: Some(2),
+            keepalive: Some(1),
+            max_misses: Some(2),
+            retries: Some(3),
+            backoff: Some(1),
+        };
+    })?;
+    run(ui, cx, root, out, true, false).await?;
+    let tab = &active(ui, cx)?;
+    until(tab, cx, "live at start", |t| {
+        t.phase == Phase::Live && t.frame.is_some() && t.files.directory.is_some()
+    })
+    .await?;
+    text(cx, "echo m1-only-once").await?;
+    press(cx, "enter").await?;
+    until(tab, cx, "before loss", |t| {
+        t.frame
+            .as_ref()
+            .is_some_and(|f| f.text().contains("reply=m1-only-once"))
+    })
+    .await?;
+    let lost = Instant::now();
+    fs::write(root.join("stall"), "")?;
+    for (index, delay) in [1u64, 2, 4].into_iter().enumerate() {
+        until(tab, cx, "bounded heartbeat recovery", |t| {
+            t.retry_delay == Some(delay) && t.retry_count == index as u8 + 1
+        })
+        .await?;
+        let start = Instant::now();
+        if index == 0 {
+            ensure!(
+                lost.elapsed() >= Duration::from_millis(950),
+                "did not wait for missed heartbeats"
+            );
+            ensure!(root.join("dropped-reply").is_file(), "no heartbeat seen");
+        }
+        if index == 2 {
+            capture(cx, out, "last-retry.png").await?;
+        }
+        until(tab, cx, "start after backoff", |t| {
+            t.generation == index as u64 + 2
+        })
+        .await?;
+        ensure!(
+            start.elapsed() + Duration::from_millis(250) >= Duration::from_secs(delay),
+            "retry before backoff"
+        );
+    }
+    until(tab, cx, "exhausted", |t| {
+        t.phase == Phase::Closed
+            && t.retry_delay.is_none()
+            && t.generation == 4
+            && t.retry_error.is_some()
+    })
+    .await?;
+    fs::remove_file(root.join("stall"))?;
+    fs::write(root.join("reject-key"), "")?;
+    targets::click(cx, targets::Target::Button("confirm-retry")).await?;
+    until(tab, cx, "rejection without retry", |t| {
+        t.phase == Phase::Closed
+            && t.generation == 5
+            && t.retry_error.is_some()
+            && t.retry_delay.is_none()
+    })
+    .await?;
+    cx.background_executor()
+        .timer(Duration::from_millis(1200))
+        .await;
+    fs::remove_file(root.join("reject-key"))?;
+    targets::click(cx, targets::Target::Button("confirm-retry")).await?;
+    until(tab, cx, "manual recovery", |t| {
+        t.phase == Phase::Live && t.generation == 6 && t.frame.is_some()
+    })
+    .await?;
+    text(cx, "exit").await?;
+    press(cx, "enter").await?;
+    until(tab, cx, "normal exit", |t| {
+        t.phase == Phase::Closed && t.retry_delay.is_none()
+    })
+    .await?;
+    cx.background_executor()
+        .timer(Duration::from_millis(1200))
+        .await;
+    ensure!(tab.read_with(cx, |t, _| t.generation == 6 && t.session.is_none())?);
+    fs::write(
+        root.join("m7-outage.passed"),
+        "M7 missing heartbeats over live TCP, 3 silent handshakes with 1/2/4 s backoff, no retry on rejection or normal exit, manual recovery",
+    )?;
+    Ok(())
+}
+
 pub(super) async fn config(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
     use super::until_root;
     use targets::{Target::Button, click};

@@ -1,6 +1,6 @@
 """Desktop tests for milestones after M4, using only disposable local servers."""
 import argparse
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, asynccontextmanager
 import asyncio
 from pathlib import Path
 import os
@@ -12,6 +12,62 @@ import tempfile
 import tomllib
 
 from m0 import CARGO, PROJECT, fixture, smoke_output
+
+
+@asynccontextmanager
+async def silent_peer(root):
+    """Stop responding without closing TCP, then accept three silent handshakes."""
+    peer = int((root / "port").read_text())
+    stall = root / "stall"
+    writers = set()
+    tasks = set()
+
+    async def client(reader, writer):
+        tasks.add(asyncio.current_task())
+        writers.add(writer)
+        upstream = None
+        try:
+            if stall.exists():
+                with (root / "attempts").open("a") as log:
+                    print("stalled", file=log)
+                await asyncio.wait_for(reader.read(), 10)
+                return
+            replies, upstream = await asyncio.open_connection("127.0.0.1", peer)
+            writers.add(upstream)
+
+            async def pump(source, sink, incoming):
+                try:
+                    while data := await source.read(65536):
+                        if incoming and stall.exists():
+                            (root / "dropped-reply").touch()
+                            continue
+                        sink.write(data)
+                        await sink.drain()
+                finally:
+                    sink.close()
+
+            await asyncio.gather(pump(reader, upstream, False), pump(replies, writer, True))
+        except (ConnectionError, TimeoutError):
+            pass
+        finally:
+            for stream in (writer, upstream):
+                if stream:
+                    stream.close()
+                    writers.discard(stream)
+            tasks.discard(asyncio.current_task())
+
+    server = await asyncio.start_server(client, "127.0.0.1", 0)
+    async with server:
+        (root / "port").write_text(str(server.sockets[0].getsockname()[1]))
+        try:
+            yield
+        finally:
+            server.close()
+            for writer in tuple(writers):
+                writer.close()
+            for task in tuple(tasks):
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
 
 async def interrupt_and_recover(binary, root, output):
@@ -132,6 +188,8 @@ async def check(args):
                 (root / "本地 目录").mkdir()
             if args.suite == "m7-mfa":
                 (root / "mfa").touch()
+            if args.suite == "m7-outage":
+                await stack.enter_async_context(silent_peer(root))
             if args.suite == "m7-config":
                 (root / "known_hosts").write_text("demo.example " + (root / "server_key.pub").read_text())
                 known_hosts = (root / "known_hosts").read_bytes()
@@ -250,6 +308,14 @@ Host lab
                 for log in [root / "events", *root.glob("*.toml")]:
                     for value in (b"demo-team", b"cancel-me", (root / "secret").read_bytes()):
                         assert value not in log.read_bytes()
+            if args.suite == "m7-outage":
+                events = (root / "events").read_text().splitlines()
+                assert (root / "dropped-reply").exists()
+                assert (root / "attempts").read_text().splitlines() == ["stalled"] * 3
+                assert events.count("connection") == events.count("begin_auth") == 3, events
+                assert events.count("shell") == events.count("authenticated") == 2, events
+                assert "key-denied" in events and events.count("single-command") == 1, events
+                assert "unexpected-input" not in events
             if args.suite == "m7-retry":
                 events = (root / "events").read_text().splitlines()
                 assert events.count("transient-reset") == 1, events
@@ -312,6 +378,7 @@ if __name__ == "__main__":
         "m11-tray",
         "m11-language",
         "m6-organize",
+        "m7-outage",
     ])
     parser.add_argument("--release", action="store_true")
     options = parser.parse_args()

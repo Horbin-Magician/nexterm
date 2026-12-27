@@ -108,6 +108,9 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
             return username == "demo" and candidate == password
 
         def validate_public_key(self, username, key):
+            if (root / "reject-key").exists():
+                record("key-denied")
+                return False
             return username == "demo" and key == user_key.convert_to_public()
 
         def kbdint_auth_supported(self):
