@@ -9,6 +9,7 @@ enum Item {
     Paste,
     All,
     Bottom,
+    Tools,
 }
 
 impl Item {
@@ -18,6 +19,7 @@ impl Item {
             Self::Paste => ("粘贴", shortcut::PASTE),
             Self::All => ("全选", shortcut::SELECT_ALL),
             Self::Bottom => ("回到底部", shortcut::BOTTOM),
+            Self::Tools => ("聚焦工作区工具栏", ""),
         }
     }
 }
@@ -33,11 +35,10 @@ impl Menu {
         let mut menu = col()
             .w(px(208.))
             .p(px(5.))
-            .rounded(px(9.))
+            .rounded(px(8.))
             .border_1()
-            .border_color(rgb(RULE))
+            .border_color(rgb(CONTROL_LINE))
             .bg(rgb(PANEL))
-            .shadow_md()
             .occlude()
             .cursor_default()
             .on_mouse_down_out(cx.listener(|ui, _, _, cx| {
@@ -46,16 +47,22 @@ impl Menu {
             }));
         for (i, &item) in self.items.iter().enumerate() {
             let (label, key) = item.label();
+            if item == Item::Tools {
+                menu = menu.child(div().h(px(1.)).mx(px(6.)).my(px(4.)).bg(rgb(RULE)));
+            }
             menu = menu.child(
                 row()
                     .id(("term-menu", i))
                     .when(item == Item::Copy, smoke_target!(CopyMenuItem))
-                    .h(px(33.))
+                    .h(px(metrics::CONTROL))
                     .px(px(10.))
-                    .rounded(px(5.))
+                    .rounded(px(metrics::COMPACT_RADIUS))
                     .justify_between()
-                    .when(self.selected == Some(i), |s| s.bg(rgb(RAISED)))
-                    .hover(|s| s.bg(rgb(RAISED)))
+                    .when(self.selected == Some(i), |s| {
+                        s.bg(rgb(SELECTED))
+                            .child(decision::ring(metrics::COMPACT_RADIUS, false))
+                    })
+                    .hover(|s| s.bg(rgb(HOVER)))
                     .cursor_pointer()
                     .child(label)
                     .child(
@@ -64,7 +71,9 @@ impl Menu {
                             .text_size(px(metrics::META))
                             .child(key),
                     )
-                    .on_click(cx.listener(move |ui, _, _, cx| ui.choose_menu_item(Some(item), cx))),
+                    .on_click(
+                        cx.listener(move |ui, _, w, cx| ui.choose_menu_item(Some(item), w, cx)),
+                    ),
             );
         }
         deferred(
@@ -86,6 +95,7 @@ impl Tab {
         if self.frame.as_ref().is_some_and(|f| f.offset > 0) {
             items.push(Item::Bottom);
         }
+        items.push(Item::Tools);
         self.surface.menu = Some(Menu {
             at,
             items,
@@ -94,7 +104,13 @@ impl Tab {
         cx.notify();
     }
 
-    pub(super) fn menu_key(&mut self, key: &str, shortcut: bool, cx: &mut Context<Self>) {
+    pub(super) fn menu_key(
+        &mut self,
+        key: &str,
+        shortcut: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(menu) = &mut self.surface.menu else {
             return;
         };
@@ -115,10 +131,10 @@ impl Tab {
             "a" if shortcut => Some(Item::All),
             _ => None,
         };
-        self.choose_menu_item(item, cx);
+        self.choose_menu_item(item, w, cx);
     }
 
-    fn choose_menu_item(&mut self, item: Option<Item>, cx: &mut Context<Self>) {
+    fn choose_menu_item(&mut self, item: Option<Item>, w: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = self.surface.menu.take() else {
             return;
         };
@@ -127,6 +143,7 @@ impl Tab {
             Some(Item::Copy) => self.copy_selection(cx),
             Some(Item::Paste) => self.paste_clipboard(cx),
             Some(Item::All) => self.view_action(ViewAction::SelectAll, cx),
+            Some(Item::Tools) => self.focus_tools(None, w, cx),
             Some(Item::Bottom) => self.view_action(ViewAction::Bottom, cx),
             None => {}
         }

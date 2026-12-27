@@ -60,6 +60,10 @@ pub struct Surface {
 }
 
 impl Surface {
+    pub(crate) fn has_local_input(&self) -> bool {
+        self.pending_paste.is_some() || self.ime.active() || self.menu.is_some()
+    }
+
     #[cfg(feature = "ui-smoke")]
     pub(crate) fn waiting_for_paste(&self) -> bool {
         self.pending_paste.is_some()

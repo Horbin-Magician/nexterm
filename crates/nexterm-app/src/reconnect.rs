@@ -22,6 +22,7 @@ impl Tab {
         {
             return;
         }
+        self.files.leave_tools();
         self.files.dismiss_editor();
         self.clear_retry(cx);
         // An open shell is never disconnected by a shortcut alone.

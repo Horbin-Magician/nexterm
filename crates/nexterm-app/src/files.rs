@@ -1,5 +1,7 @@
 //! The remote browser and the transfer card have independent lifetimes.
 //! A transfer keeps its original endpoints even if the user navigates away.
+mod controls;
+pub(crate) use controls::Tool;
 mod detail;
 mod editor;
 mod navigation;
@@ -34,9 +36,11 @@ use transfer::{Job, Report, remote_dir};
 pub struct Explorer {
     pub hidden: bool,
     dialog: Option<detail::Dialog>,
+    controls: Option<controls::Controls>,
     pub directory: Option<Directory>,
     history: History,
     scroll: UniformListScrollHandle,
+    review_scroll: ScrollHandle,
     locate: Option<(u64, String)>,
     refresh_after_listing: Option<String>,
     review_after: u64,

@@ -15,7 +15,10 @@ use super::{
     targets::{self, Target, click},
     terminal, text, until,
 };
-use crate::{files::Status, tab::Phase};
+use crate::{
+    files::{Status, Tool},
+    tab::Phase,
+};
 
 const FILE: &str = "部署 包.bin";
 const FOLDER: &str = "/docs/项目 资料";
@@ -174,8 +177,38 @@ async fn navigation(ui: &Ui, cx: &mut Cx, out: &Path) -> Result<()> {
     pick(ui, cx, None, None).await?;
     ensure!(ui.read_with(cx, |app, _| !app.files.transferring()
         && app.files.report.is_none())?);
-    open_folder(ui, cx, "docs").await?;
+    for key in ["menu", "up", "enter"] {
+        press(cx, key).await?;
+    }
+    ensure!(
+        ui.read_with(cx, |t, _| t.files.tool_focused(Tool::Endpoint))?,
+        "Menu did not focus tools"
+    );
+    press(cx, "right").await?;
+    super::activate(cx).await?;
+    ensure!(ui.read_with(cx, |t, _| t.files.hidden)?);
+    super::activate(cx).await?;
+    press(cx, "tab").await?;
+    ensure!(ui.read_with(cx, |t, _| t.files.tool_focused(Tool::Upload))?);
+    // The picker fixture cancels without touching the host or local disk.
+    ui.update_in(cx, |t, _, _| t.files.test_picker = Some(None))?;
+    super::activate(cx).await?;
+    until(ui, cx, "keyboard picker", |t| t.files.test_picker.is_none()).await?;
+    settle(cx).await;
+    press(cx, "tab").await?;
+    capture(cx, out, "file-focus.png").await?;
+    ensure!(ui.read_with(cx, |t, _| t.files.tool_focused(Tool::Entry(0)))?);
+    ui.update_in(cx, |t, _, _| t.surface.test_clipboard = Some(String::new()))?;
+    press(cx, "right").await?;
+    press(cx, "tab").await?;
+    super::activate(cx).await?;
+    ensure!(ui.read_with(cx, |t, _| t.surface.test_clipboard.as_deref()
+        == Some("/docs")
+        && t.files.tool_focused(Tool::Entry(0)))?);
+    press(cx, "enter").await?;
     directory(ui, cx, "/docs").await?;
+    press(cx, "escape").await?;
+    ensure!(ui.read_with(cx, |t, _| !t.files.navigating())?);
     enter_path(cx, "项目 资料").await?;
     directory(ui, cx, FOLDER).await?;
     click(cx, Target::Navigation("back")).await?;
@@ -229,6 +262,16 @@ async fn navigation(ui: &Ui, cx: &mut Cx, out: &Path) -> Result<()> {
     capture(cx, out, "browser.png").await?;
     open_folder(ui, cx, "历史版本").await?;
     directory(ui, cx, "/docs/项目 资料/历史版本").await?;
+    settle(cx).await;
+    for key in ["menu", "up", "enter", "tab", "tab", "end"] {
+        press(cx, key).await?;
+    }
+    capture(cx, out, "file-last.png").await?;
+    let last = file_target(ui, cx, "build-159.json")?;
+    targets::center(cx, last)?;
+    ensure!(ui.read_with(cx, |t, _| t.files.tool_focused(Tool::Entry(159)))?);
+    press(cx, "home").await?;
+    press(cx, "escape").await?;
     settle(cx).await;
     let first = file_target(ui, cx, "build-000.json")?;
     let at = targets::center(cx, first)?;
@@ -456,8 +499,36 @@ async fn local(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> 
         "unsafe blind retry"
     );
     capture(cx, out, "review.png").await?;
-    open_folder(ui, cx, "docs").await?;
+    // Review blocks new transfers. Tab must skip Upload, but both copy
+    // actions stay reachable, even when the panel has to scroll.
+    for key in ["menu", "up", "enter", "tab"] {
+        press(cx, key).await?;
+    }
+    ensure!(ui.read_with(cx, |t, _| !t.files.tool_focused(Tool::Upload))?);
+    for key in ["shift-tab", "shift-tab", "right"] {
+        press(cx, key).await?;
+    }
+    ensure!(ui.read_with(cx, |t, _| t.files.tool_focused(Tool::CopyDestination))?);
+    super::activate(cx).await?;
+    ensure!(ui.read_with(cx, |t, _| t.surface.test_clipboard.as_deref()
+        == Some("/commit.txt"))?);
+    press(cx, "right").await?;
+    ensure!(ui.read_with(cx, |t, _| t.files.tool_focused(Tool::CopyCleanup))?);
+    super::activate(cx).await?;
+    ensure!(ui.read_with(cx, |t, _| {
+        t.files
+            .report
+            .as_ref()
+            .is_some_and(|r| r.cleanup.is_some() && r.cleanup == t.surface.test_clipboard)
+    })?);
+    press(cx, "tab").await?;
+    press(cx, "tab").await?;
+    press(cx, "tab").await?;
+    ensure!(ui.read_with(cx, |t, _| t.files.tool_focused(Tool::Entry(0)))?);
+    press(cx, "enter").await?;
     directory(ui, cx, "/docs").await?;
+    press(cx, "escape").await?;
+    ensure!(ui.read_with(cx, |t, _| !t.files.navigating())?);
     click(cx, Target::Button("skip-file")).await?;
     press(cx, "tab").await?;
     press(cx, "enter").await?;

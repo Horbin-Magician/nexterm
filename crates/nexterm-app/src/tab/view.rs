@@ -1,6 +1,6 @@
 use super::{Page, Phase, Tab};
 use crate::{
-    files::{Detail, Stage, Status},
+    files::{Detail, Stage, Status, Tool},
     ui::*,
 };
 use gpui::{prelude::*, *};
@@ -11,7 +11,7 @@ impl Tab {
         if !self.foreground || self.blocked() {
             return;
         }
-        if self.detail_up(e, w, cx) {
+        if self.detail_up(e, w, cx) || self.tool_up(e, w, cx) {
             w.prevent_default();
             cx.stop_propagation();
         } else if let Some(key) = &mut self.pending_host {
@@ -67,6 +67,9 @@ impl Tab {
                     .font_weight(FontWeight::MEDIUM)
                     .child(icon("server", SUBTLE, 14.))
                     .child(endpoint::inline(profile, false))
+                    .when(self.files.tool_focused(Tool::Endpoint), |s| {
+                        s.child(decision::ring(metrics::COMPACT_RADIUS, false))
+                    })
                     .on_click(
                         cx.listener(|ui, _, w, cx| ui.open_detail(Detail::Connection, w, cx)),
                     ),
@@ -81,37 +84,35 @@ impl Tab {
                     .child(status),
             )
             .child(div().flex_1())
-            .when(
-                live || (closed && (self.files.directory.is_some() || self.files.report.is_some())),
-                |s| {
-                    let hidden = self.files.hidden;
-                    s.child(
-                        Button::new("toggle-files", "文件")
-                            .glyph("panel")
-                            .compact()
-                            .ghost()
-                            .selected(!hidden)
-                            .on_click(cx.listener(|ui, _, w, cx| ui.toggle_files(w, cx)))
-                            .tooltip(hint(if hidden {
-                                "显示文件面板"
-                            } else {
-                                "收起文件面板"
-                            }))
-                            .when_some(self.files.badge(), |s, label| {
-                                s.child(
-                                    div()
-                                        .text_size(px(metrics::META))
-                                        .text_color(rgb(if self.files.attention() {
-                                            AMBER
-                                        } else {
-                                            INFO
-                                        }))
-                                        .child(label),
-                                )
-                            }),
-                    )
-                },
-            )
+            .when(self.has_files_toggle(), |s| {
+                let hidden = self.files.hidden;
+                s.child(
+                    Button::new("toggle-files", "文件")
+                        .glyph("panel")
+                        .compact()
+                        .ghost()
+                        .selected(!hidden)
+                        .focused(self.files.tool_focused(Tool::Toggle))
+                        .on_click(cx.listener(|ui, _, w, cx| ui.toggle_files(w, cx)))
+                        .tooltip(hint(if hidden {
+                            "显示文件面板"
+                        } else {
+                            "收起文件面板"
+                        }))
+                        .when_some(self.files.badge(), |s, label| {
+                            s.child(
+                                div()
+                                    .text_size(px(metrics::META))
+                                    .text_color(rgb(if self.files.attention() {
+                                        AMBER
+                                    } else {
+                                        INFO
+                                    }))
+                                    .child(label),
+                            )
+                        }),
+                )
+            })
             .when(live || closed, |s| {
                 s.child(
                     Button::new("reconnect", "重连")
@@ -119,6 +120,7 @@ impl Tab {
                         .compact()
                         .ghost()
                         .primary(closed)
+                        .focused(self.files.tool_focused(Tool::Reconnect))
                         .on_click(cx.listener(|ui, _, w, cx| ui.reconnect(w, cx))),
                 )
             })
@@ -133,6 +135,7 @@ impl Tab {
                         },
                     )
                     .glyph("disconnect")
+                    .focused(self.files.tool_focused(Tool::Disconnect))
                     .compact()
                     .ghost()
                     .on_click(cx.listener(|ui, _, w, cx| ui.disconnect(w, cx))),
@@ -165,6 +168,7 @@ impl Tab {
             self.phase == Phase::Live && frame.is_some_and(|f| f.mode.mouse != Tracking::Off);
         let alt = frame.is_some_and(|f| f.mode.alternate);
         let compact = window.viewport_size().width < px(metrics::NARROW);
+        let keys = self.files.tool_hint();
         let note = self.files.attention_label();
         let (message, color) = if let Some(risk) = note {
             (risk, AMBER)
@@ -210,7 +214,7 @@ impl Tab {
                         "普通屏"
                     }),
             )
-            .when_some(review, |s, frame| {
+            .when_some(review.filter(|_| keys.is_none()), |s, frame| {
                 s.child(
                     row()
                         .id("review-bottom")
@@ -232,22 +236,25 @@ impl Tab {
                     .min_w_0()
                     .flex_1()
                     .gap(px(10.))
-                    .when(!message.is_empty(), |s| {
-                        s.child(
-                            row()
-                                .id("status-details")
-                                .min_w_0()
-                                .gap(px(4.))
-                                .cursor_pointer()
-                                .tooltip(hint(message))
-                                .text_color(rgb(color))
-                                .when(color == AMBER || color == RED, |s| {
-                                    s.child(icon("alert", color, 14.))
-                                })
-                                .child(div().min_w_0().truncate().child(message.to_owned()))
-                                .on_click(cx.listener(|ui, _, w, cx| ui.status_details(w, cx))),
-                        )
-                    })
+                    .when(
+                        !message.is_empty() && (keys.is_none() || color == AMBER || color == RED),
+                        |s| {
+                            s.child(
+                                row()
+                                    .id("status-details")
+                                    .min_w_0()
+                                    .gap(px(4.))
+                                    .cursor_pointer()
+                                    .tooltip(hint(message))
+                                    .text_color(rgb(color))
+                                    .when(color == AMBER || color == RED, |s| {
+                                        s.child(icon("alert", color, 14.))
+                                    })
+                                    .child(div().min_w_0().truncate().child(message.to_owned()))
+                                    .on_click(cx.listener(|ui, _, w, cx| ui.status_details(w, cx))),
+                            )
+                        },
+                    )
                     .when_some(
                         self.surface
                             .notice
@@ -264,15 +271,22 @@ impl Tab {
                         },
                     ),
             )
-            .when(!compact, |s| s.child("UTF-8"))
+            .when(!compact && keys.is_none(), |s| s.child("UTF-8"))
+            .when_some(keys, |s, keys| {
+                s.child(div().text_color(rgb(FOCUS)).flex_shrink_0().child(keys))
+            })
             .child(div().flex_shrink_0().font_family(MONO).child(dims))
     }
 }
 
 impl Render for Tab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.reconcile_tools();
         let root = col()
             .size_full()
+            .when(self.files.navigating() && !self.files.in_dialog(), |s| {
+                s.capture_any_mouse_down(cx.listener(|t, _, w, cx| t.exit_tools(w, cx)))
+            })
             .track_focus(&self.focus)
             .bg(rgb(BG))
             .text_color(rgb(TEXT))

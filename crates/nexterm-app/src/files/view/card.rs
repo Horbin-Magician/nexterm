@@ -1,9 +1,9 @@
 use gpui::{prelude::*, *};
-use nexterm_session::{Collision, Operation};
+use nexterm_session::Operation;
 
 use crate::{
     files::{
-        Detail, JobId, Stage, Status,
+        Stage, Status, Tool,
         editor::Edit,
         transfer::{Job, Report, destination, name, readable, remote_dir},
     },
@@ -44,19 +44,27 @@ fn heading(op: &Operation, title: &'static str, color: u32) -> Div {
 }
 
 impl Tab {
-    fn details_button(&self, id: JobId, cx: &mut Context<Self>) -> Stateful<Div> {
-        let generation = self.generation;
-        action("file-details", "详情", false)
+    fn transfer_action(
+        &self,
+        tool: Tool,
+        id: &'static str,
+        label: &'static str,
+        primary: bool,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        Button::new(id, label)
+            .compact()
+            .primary(primary)
+            .focused(self.files.tool_focused(tool))
+            .on_click(self.tool_click(tool, cx))
+    }
+
+    fn details_button(&self, cx: &Context<Self>) -> Stateful<Div> {
+        self.transfer_action(Tool::Inspect, "file-details", "详情", false, cx)
             .tooltip(hint("查看来源、目标与临时文件路径"))
-            .on_click(cx.listener(move |ui, _, w, cx| {
-                if ui.generation == generation && ui.files.rows().any(|r| r.id == id) {
-                    ui.open_detail(Detail::Transfer(id), w, cx);
-                }
-            }))
     }
 
     fn active_card(&self, card: Div, job: &Job, cx: &mut Context<Self>) -> Div {
-        let id = job.id;
         let stage = job.stage();
         let cancelling = stage == Stage::Cancelling;
         let state = stage.present(&job.operation, job.total, false);
@@ -110,14 +118,15 @@ impl Tab {
                             job.speed()
                         },
                     ))
-                    .child(self.details_button(id, cx))
+                    .child(self.details_button(cx))
                     .when(stage == Stage::Running, |s| {
-                        s.child(action("cancel-file", "取消", false).on_click(cx.listener(
-                            move |ui, _, _, cx| {
-                                ui.files.cancel_job(id);
-                                cx.notify();
-                            },
-                        )))
+                        s.child(self.transfer_action(
+                            Tool::Cancel,
+                            "cancel-file",
+                            "取消",
+                            false,
+                            cx,
+                        ))
                     }),
             )
     }
@@ -126,28 +135,15 @@ impl Tab {
         let upload = matches!(report.operation, Operation::Upload { .. });
         let state =
             Stage::Done(report.status).present(&report.operation, None, report.cleanup.is_some());
-        let close = !report.needs_decision();
         let id = report.id;
-        let generation = self.generation;
-        let observation = self.files.observed_target();
-        let current = move |t: &Tab| {
-            t.foreground
-                && t.generation == generation
-                && t.files.report.as_ref().is_some_and(|r| r.id == id)
-        };
         let head = heading(&report.operation, state.title, state.color)
-            .child(self.details_button(id, cx))
-            .when(close, |s| {
+            .child(self.details_button(cx))
+            .when(self.tool_enabled(Tool::Dismiss), |s| {
                 s.child(
-                    small_button("dismiss-report", "close")
-                        .tooltip(hint("关闭提示"))
-                        .on_click(cx.listener(move |ui, _, _, cx| {
-                            if !current(ui) || ui.files.needs_decision() {
-                                return;
-                            }
-                            ui.dismiss_report();
-                            cx.notify();
-                        })),
+                    Button::icon("dismiss-report", "close")
+                        .focused(self.files.tool_focused(Tool::Dismiss))
+                        .on_click(self.tool_click(Tool::Dismiss, cx))
+                        .tooltip(hint("关闭提示")),
                 )
             });
         let dest = destination(&report.operation);
@@ -186,8 +182,9 @@ impl Tab {
                 .child(info),
         );
         if report.status == Status::Review || report.cleanup.is_some() {
-            let copy = |id, label, value: String, tip: &'static str| {
+            let copy = |tool, id, label, value: String, tip: &'static str| {
                 row()
+                    .items_start()
                     .gap(px(6.))
                     .flex_shrink_0()
                     .child(
@@ -199,22 +196,21 @@ impl Tab {
                             .child(div().font_family(MONO).child(value.clone())),
                     )
                     .child(
-                        small_button(id, "copy")
-                            .tooltip(hint(tip))
-                            .on_click(cx.listener(move |ui, _, _, cx| {
-                                if current(ui) {
-                                    ui.copy_local(value.clone(), "已复制路径", cx);
-                                }
-                            })),
+                        Button::icon(id, "copy")
+                            .focused(self.files.tool_focused(tool))
+                            .on_click(self.tool_click(tool, cx))
+                            .tooltip(hint(tip)),
                     )
             };
             card = card.child(
                 col()
                     .id(("review-paths", id.0))
+                    .track_scroll(&self.files.review_scroll)
                     .max_h(px(116.))
                     .overflow_y_scroll()
                     .gap(px(6.))
                     .child(copy(
+                        Tool::CopyDestination,
                         "copy-destination",
                         if upload {
                             "远程目标"
@@ -226,6 +222,7 @@ impl Tab {
                     ))
                     .when_some(report.cleanup.as_ref(), |s, path| {
                         s.child(copy(
+                            Tool::CopyCleanup,
                             "copy-cleanup",
                             if upload {
                                 "远程临时文件"
@@ -272,17 +269,14 @@ impl Tab {
                         ),
                 );
         }
-        if report.status == Status::Success
-            && report.cleanup.is_none()
-            && let Operation::Download { local, .. } = &report.operation
-        {
-            let file = local.clone();
-            return card.child(
-                row().justify_end().child(
-                    action("reveal-download", "在文件夹中显示", false)
-                        .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&file))),
-                ),
-            );
+        if self.tool_enabled(Tool::Reveal) {
+            return card.child(row().justify_end().child(self.transfer_action(
+                Tool::Reveal,
+                "reveal-download",
+                "在文件夹中显示",
+                false,
+                cx,
+            )));
         }
         if !self.browse_available() {
             return card.when(report.needs_decision(), |s| {
@@ -294,9 +288,8 @@ impl Tab {
             });
         }
         let check = report.status == Status::Review || report.cleanup.is_some();
-        let conflict = report.status == Status::Conflict && !check;
-        let dir = remote_dir(&report.operation).to_owned();
-        let visit = upload && !conflict && (self.files.path() != dir || check);
+        let conflict = self.tool_enabled(Tool::Rename);
+        let visit = self.tool_enabled(Tool::Locate);
         let dismiss = if !check {
             "跳过"
         } else if report.status == Status::Review && self.files.observed_target().is_none() {
@@ -304,7 +297,7 @@ impl Tab {
         } else {
             "已核对"
         };
-        let retry = report.can_retry();
+        let retry = self.tool_enabled(Tool::Retry);
         if visit || check || conflict || retry {
             card = card.child(
                 row()
@@ -312,7 +305,8 @@ impl Tab {
                     .justify_end()
                     .when(visit, |s| {
                         s.child(
-                            action(
+                            self.transfer_action(
+                                Tool::Locate,
                                 "locate-file",
                                 if check {
                                     "刷新核对"
@@ -320,57 +314,40 @@ impl Tab {
                                     "查看目录"
                                 },
                                 false,
+                                cx,
                             )
-                            .tooltip(hint(dir.clone()))
-                            .on_click(cx.listener(
-                                move |ui, _, _, cx| {
-                                    if !current(ui) {
-                                        return;
-                                    }
-                                    ui.locate_upload();
-                                    cx.notify();
-                                },
-                            )),
+                            .tooltip(hint(remote_dir(&report.operation))),
                         )
                     })
-                    .when(check || conflict, |s| {
-                        s.child(action("skip-file", dismiss, false).on_click(cx.listener(
-                            move |ui, _, w, cx| {
-                                ui.resolve_report(id, generation, observation, w, cx)
-                            },
-                        )))
+                    .when(self.tool_enabled(Tool::Resolve), |s| {
+                        s.child(self.transfer_action(
+                            Tool::Resolve,
+                            "skip-file",
+                            dismiss,
+                            false,
+                            cx,
+                        ))
                     })
                     .when(conflict, |s| {
-                        s.child(action("rename-file", "另存为", false).on_click(cx.listener(
-                            move |ui, _, w, cx| {
-                                if current(ui) {
-                                    ui.open_editor(Edit::Rename, w, cx)
-                                }
-                            },
-                        )))
-                        .child(
-                            action("keep-both", "保留两份", true).on_click(cx.listener(
-                                move |ui, _, _, cx| {
-                                    if !current(ui) {
-                                        return;
-                                    }
-                                    ui.retry_file(Collision::KeepBoth);
-                                    cx.notify();
-                                },
-                            )),
-                        )
+                        s.child(self.transfer_action(
+                            Tool::Rename,
+                            "rename-file",
+                            "另存为",
+                            false,
+                            cx,
+                        ))
+                        .child(self.transfer_action(
+                            Tool::KeepBoth,
+                            "keep-both",
+                            "保留两份",
+                            true,
+                            cx,
+                        ))
                     })
                     .when(retry, |s| {
                         s.child(
-                            action("retry-file", "重试", true)
-                                .tooltip(hint("从头重新传输"))
-                                .on_click(cx.listener(move |ui, _, _, cx| {
-                                    if !current(ui) {
-                                        return;
-                                    }
-                                    ui.retry_file(Collision::Ask);
-                                    cx.notify();
-                                })),
+                            self.transfer_action(Tool::Retry, "retry-file", "重试", true, cx)
+                                .tooltip(hint("从头重新传输")),
                         )
                     }),
             );

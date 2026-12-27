@@ -11,6 +11,7 @@ use gpui::{prelude::*, *};
 pub(crate) enum Detail {
     Connection,
     Directory,
+    Entry(u64, usize),
     Transfer(JobId),
     Abandon(JobId),
 }
@@ -22,6 +23,10 @@ pub(super) struct Dialog {
 }
 
 impl Explorer {
+    fn entry_path(&self, id: u64, index: usize) -> Option<String> {
+        let dir = self.directory.as_ref().filter(|d| d.id == id)?;
+        nexterm_session::remote_child(&dir.path, &dir.entries.get(index)?.name).ok()
+    }
     pub(crate) fn in_dialog(&self) -> bool {
         self.dialog.is_some()
     }
@@ -104,6 +109,7 @@ impl Tab {
                 Detail::Transfer(id) => {
                     copied = self.files.rows().find(|r| r.id == id).map(|r| r.paths())
                 }
+                Detail::Entry(id, index) => copied = self.files.entry_path(id, index),
                 Detail::Directory => {
                     copied =
                         Some(self.files.history.failed.as_ref().map_or_else(
@@ -125,7 +131,10 @@ impl Tab {
                 cx,
             );
         }
-        if let Some(field) = self.files.editor_focus(cx) {
+        if !self.files.navigating()
+            && !self.files.hidden
+            && let Some(field) = self.files.editor_focus(cx)
+        {
             field.focus(w, cx);
         } else {
             self.focus.focus(w, cx);
@@ -201,6 +210,12 @@ impl Tab {
                         s.child(div().text_color(rgb(RED)).child(error))
                     });
                 ("远程目录", "复制路径", true)
+            }
+            Detail::Entry(id, index) => {
+                let path = self.files.entry_path(id, index);
+                let enabled = path.is_some();
+                details = details.children(path.map(|path| div().font_family(MONO).child(path)));
+                ("远程条目", "复制路径", enabled)
             }
             Detail::Transfer(id) | Detail::Abandon(id) => {
                 if let Some(row) = self.files.rows().find(|r| r.id == id) {

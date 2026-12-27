@@ -539,7 +539,16 @@ async fn transfers(
     press(cx, "enter").await?;
     ensure!(job(a, cx, "版本.txt", Stage::Done(Status::Conflict))? == conflict);
     selected(desk, cx, TabId(1))?;
-    click(cx, Target::Button("keep-both")).await?;
+    ensure!(a.read_with(cx, |t, _| t.files.tool_focused(crate::files::Tool::Inspect))?);
+    press(cx, "left").await?;
+    ensure!(a.read_with(cx, |t, _| {
+        t.files.tool_focused(crate::files::Tool::KeepBoth)
+    })?);
+    press(cx, "enter").await?;
+    ensure!(job(a, cx, "版本.txt", Stage::Done(Status::Conflict))? == conflict);
+    capture(cx, out, "conflict-focus.png").await?;
+    super::activate(cx).await?;
+    press(cx, "escape").await?;
     drain(a, cx).await?;
     entry(a, cx, "说明.txt").await?;
     ensure!(a.read_with(cx, |t, _| {

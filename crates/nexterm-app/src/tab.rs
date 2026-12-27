@@ -148,6 +148,7 @@ impl Tab {
                 field.take(cx);
             });
             self.files.close_details();
+            self.files.leave_tools();
             self.surface.reset_input();
         }
         self.terminal_activity(window, cx);
@@ -176,6 +177,7 @@ impl Tab {
             if !self.files.hidden
                 && let Some(field) = self.files.editor_focus(cx)
             {
+                self.exit_tools(window, cx);
                 self.surface.reset_input();
                 field.focus(window, cx);
             } else {

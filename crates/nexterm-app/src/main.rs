@@ -16,6 +16,8 @@ mod workspace;
 use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 use workspace::Workspace;
 
+gpui::actions!(nexterm, [FocusWorkspaceTools, QuitNexterm]);
+
 fn main() -> anyhow::Result<()> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(3)
@@ -25,6 +27,16 @@ fn main() -> anyhow::Result<()> {
     gpui_platform::application()
         .with_assets(ui::Icons)
         .run(move |cx: &mut App| {
+            // macOS keyboards need a path to local controls without
+            // binding a shortcut that applications inside the PTY rely on.
+            if cfg!(target_os = "macos") {
+                use gpui::{Menu, MenuItem};
+                cx.set_menus([
+                    Menu::new("Nexterm").items([MenuItem::action("退出 Nexterm", QuitNexterm)]),
+                    Menu::new("窗口")
+                        .items([MenuItem::action("聚焦工作区工具栏", FocusWorkspaceTools)]),
+                ]);
+            }
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();

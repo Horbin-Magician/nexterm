@@ -31,6 +31,7 @@ impl Tab {
         if !self.browse_available() || self.page != Page::Terminal {
             return;
         }
+        self.exit_tools(window, cx);
         if let Some(editor) = &self.files.editor
             && (editor.kind == kind || self.files.hidden)
         {

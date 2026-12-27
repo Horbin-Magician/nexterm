@@ -347,6 +347,7 @@ impl Tab {
     pub(crate) fn terminal_activity(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !window.is_window_active() {
             self.files.blur_details();
+            self.files.disarm();
         }
         if !window.is_window_active()
             && let Some(paste) = &mut self.surface.pending_paste
@@ -370,6 +371,7 @@ impl Tab {
         let active = visible
             && self.phase == Phase::Live
             && window.is_window_active()
+            && !self.files.navigating()
             && self.focus.is_focused(window);
         if self.surface.focused != active {
             self.surface.focused = active;
@@ -402,12 +404,13 @@ impl Tab {
         if self.detail_down(event, window, cx) {
             // Local decisions consume input before PTY shortcuts and text.
         } else if self.surface.menu.is_some() {
-            self.menu_key(name, shortcut, cx);
+            self.menu_key(name, shortcut, window, cx);
         } else if self.surface.pending_paste.is_some() && self.page == Page::Terminal {
             self.paste_key(event, command, cx);
         } else if self.file_editor_key(event, window, cx)
             || self.tab_key(event, window, cx)
             || self.surface.ime.active()
+            || self.tool_down(event, window, cx)
         {
             return;
         } else if shortcut && name == "a" {

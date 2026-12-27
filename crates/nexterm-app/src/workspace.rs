@@ -409,6 +409,19 @@ impl Render for Workspace {
             .bg(rgb(BG))
             .text_color(rgb(TEXT))
             .text_size(px(metrics::BODY))
+            .on_action(cx.listener(|d, _: &crate::FocusWorkspaceTools, w, cx| {
+                if d.pane == Pane::Terminal
+                    && !d.blocked()
+                    && let Some(tab) = d.active(cx)
+                {
+                    tab.update(cx, |t, cx| t.focus_tools(None, w, cx));
+                }
+            }))
+            .on_action(cx.listener(|d, _: &crate::QuitNexterm, w, cx| {
+                if d.profiles.pending.is_none() && d.window_close(w, cx) {
+                    w.remove_window();
+                }
+            }))
             .capture_key_down(cx.listener(Self::shortcut))
             .capture_key_up(cx.listener(Self::decision_key_up))
             .on_key_down(cx.listener(Self::profile_key))

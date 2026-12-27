@@ -197,6 +197,16 @@ impl QueueView {
 }
 
 impl Workspace {
+    fn visit_from_keyboard(&mut self, key: Key, w: &mut Window, cx: &mut Context<Self>) {
+        self.queue_action(key, Action::Visit, w, cx);
+        if self.pane == Pane::Terminal
+            && self.selected == Some(key.tab)
+            && let Some(tab) = self.active(cx)
+        {
+            tab.update(cx, |t, cx| t.focus_tools(Some(key.job), w, cx));
+        }
+    }
+
     pub(in crate::workspace) fn queue_key(
         &mut self,
         e: &KeyDownEvent,
@@ -210,7 +220,7 @@ impl Workspace {
         } else {
             let projection = Projection::read(self, cx);
             if let Some(key) = self.queue.key(e, &projection) {
-                self.queue_action(key, Action::Visit, w, cx);
+                self.visit_from_keyboard(key, w, cx);
             }
         }
         cx.notify();
@@ -230,6 +240,7 @@ impl Workspace {
         } else if self.queue.pressed.is_some() {
             let projection = Projection::read(self, cx);
             match self.queue.release(e, &projection) {
+                Some(Press::Task(key, Action::Visit)) => self.visit_from_keyboard(key, w, cx),
                 Some(Press::Task(key, action)) => self.queue_action(key, action, w, cx),
                 Some(Press::Clear(expected)) => self.clear_queue(&expected, cx),
                 Some(Press::Back) => self.toggle_queue(w, cx),

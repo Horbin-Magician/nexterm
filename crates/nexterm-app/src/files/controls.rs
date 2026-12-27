@@ -1,0 +1,553 @@
+//! Explicit local navigation. The terminal retains Tab, function keys and
+//! arrows until the user selects the toolbar in a menu or visits a queue job.
+use super::{
+    Detail, Explorer, JobId, Stage, Status,
+    editor::Edit,
+    navigation::{Route, parent},
+    transfer::{destination, remote_dir},
+};
+use crate::tab::{Page, Phase, Tab};
+use gpui::{prelude::*, *};
+use nexterm_session::{Collision, EntryKind, Operation, remote_child};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tool {
+    Endpoint,
+    Toggle,
+    Reconnect,
+    Disconnect,
+    Upload,
+    Back,
+    Forward,
+    Parent,
+    Home,
+    Refresh,
+    EditPath,
+    Directory,
+    BrowseError,
+    RetryBrowse,
+    DismissError,
+    Entry(usize),
+    Inspect,
+    Cancel,
+    Dismiss,
+    CopyDestination,
+    CopyCleanup,
+    Locate,
+    Resolve,
+    Rename,
+    KeepBoth,
+    Retry,
+    Reveal,
+}
+
+use Tool::*;
+
+const HEADER: &[Tool] = &[Endpoint, Toggle, Reconnect, Disconnect];
+const NAV: &[Tool] = &[
+    Upload,
+    Back,
+    Forward,
+    Parent,
+    Home,
+    Refresh,
+    EditPath,
+    Directory,
+    BrowseError,
+    RetryBrowse,
+    DismissError,
+];
+const CARD: &[Tool] = &[
+    Inspect,
+    Cancel,
+    Dismiss,
+    CopyDestination,
+    CopyCleanup,
+    Locate,
+    Resolve,
+    Rename,
+    KeepBoth,
+    Retry,
+    Reveal,
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Target {
+    tool: Tool,
+    generation: u64,
+    directory: Option<u64>,
+    job: Option<JobId>,
+    observation: Option<bool>,
+}
+
+pub(super) struct Controls {
+    current: Target,
+    pressed: Option<Target>,
+}
+
+impl Explorer {
+    pub(crate) fn navigating(&self) -> bool {
+        self.controls.is_some()
+    }
+    pub(crate) fn leave_tools(&mut self) {
+        self.controls = None;
+    }
+    pub(crate) fn disarm(&mut self) {
+        if let Some(control) = &mut self.controls {
+            control.pressed = None;
+        }
+    }
+
+    pub(crate) fn tool_focused(&self, tool: Tool) -> bool {
+        !self.in_dialog()
+            && self
+                .controls
+                .as_ref()
+                .is_some_and(|keys| keys.current.tool == tool)
+    }
+
+    fn front_id(&self) -> Option<JobId> {
+        self.active
+            .as_ref()
+            .map(|job| job.id)
+            .or_else(|| self.report.as_ref().map(|report| report.id))
+    }
+
+    fn route(&self, tool: Tool) -> Option<Route> {
+        match tool {
+            Back => self.history.offset(-1),
+            Forward => self.history.offset(1),
+            Parent if !matches!(self.path(), "." | "/") => Some(Route::visit(parent(self.path()))),
+            Home => Some(Route::visit(".")),
+            Refresh => Some(Route::visit(self.path())),
+            RetryBrowse => self.history.failed.clone(),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn tool_hint(&self) -> Option<String> {
+        let tool = self.controls.as_ref()?.current.tool;
+        let label = match tool {
+            Endpoint => "连接详情",
+            Toggle if self.hidden => "显示文件",
+            Toggle => "收起文件",
+            Reconnect => "重连",
+            Disconnect => "断开",
+            Upload => "上传",
+            Back => "后退",
+            Forward => "前进",
+            Parent => "上一级",
+            Home => "主目录",
+            Refresh => "刷新",
+            EditPath => "编辑路径",
+            Directory => "目录详情",
+            BrowseError => "错误详情",
+            RetryBrowse => "重试目录",
+            DismissError => "关闭错误",
+            Entry(_) => {
+                return Some(
+                    "↑ ↓ 选择文件    Enter 打开或下载    → 详情    Tab 切组    Esc 返回终端".into(),
+                );
+            }
+            Inspect => "传输详情",
+            Cancel => "取消传输",
+            Dismiss => "关闭提示",
+            CopyDestination => "复制目标",
+            CopyCleanup => "复制临时路径",
+            Locate => "查看目录",
+            Resolve => "处理结果",
+            Rename => "另存为",
+            KeepBoth => "保留两份",
+            Retry => "重试",
+            Reveal => "在文件夹中显示",
+        };
+        Some(format!(
+            "{label}    ← → 选择    Tab 切组    空格 执行    Esc 返回终端"
+        ))
+    }
+}
+
+impl Tab {
+    pub(crate) fn has_files_toggle(&self) -> bool {
+        self.phase == Phase::Live
+            || (self.phase == Phase::Closed
+                && (self.files.directory.is_some() || self.files.report.is_some()))
+    }
+
+    // The view and both input methods share the same eligibility checks.
+    pub(super) fn tool_enabled(&self, tool: Tool) -> bool {
+        let f = &self.files;
+        if f.hidden && !HEADER.contains(&tool) {
+            return false;
+        }
+        match tool {
+            Endpoint => true,
+            Toggle => self.has_files_toggle(),
+            Reconnect => matches!(self.phase, Phase::Live | Phase::Closed),
+            Disconnect => self.phase != Phase::Closed,
+            Upload => self.files_available() && f.directory.is_some(),
+            Back | Forward | Parent | Home | Refresh | RetryBrowse => {
+                self.browse_available() && f.route(tool).is_some()
+            }
+            EditPath => self.browse_available(),
+            Directory => f.editor.as_ref().is_none_or(|edit| edit.kind != Edit::Path),
+            BrowseError | DismissError => f.error.is_some(),
+            Entry(i) => f.directory.as_ref().is_some_and(|d| i < d.entries.len()),
+            Inspect => f.front_id().is_some(),
+            Cancel => f
+                .active
+                .as_ref()
+                .is_some_and(|j| j.stage() == Stage::Running),
+            _ => {
+                let Some(r) = &f.report else { return false };
+                if f.active.is_some() {
+                    return false;
+                }
+                let check = r.status == Status::Review || r.cleanup.is_some();
+                let conflict = r.status == Status::Conflict && !check;
+                let upload = matches!(r.operation, Operation::Upload { .. });
+                match tool {
+                    Dismiss => !r.needs_decision(),
+                    CopyCleanup => r.cleanup.is_some(),
+                    CopyDestination => check,
+                    Reveal => !upload && r.status == Status::Success && !check,
+                    _ if !self.browse_available()
+                        || f.editor.as_ref().is_some_and(|e| e.kind == Edit::Rename) =>
+                    {
+                        false
+                    }
+                    Locate => {
+                        upload && !conflict && (check || f.path() != remote_dir(&r.operation))
+                    }
+                    Resolve => check || conflict,
+                    Rename | KeepBoth => conflict,
+                    Retry => r.can_retry(),
+                    _ => false,
+                }
+            }
+        }
+    }
+
+    fn bind_tool(&self, tool: Tool) -> Target {
+        let files = &self.files;
+        Target {
+            tool,
+            generation: self.generation,
+            directory: match tool {
+                Entry(_) | Upload => files.directory.as_ref().map(|dir| dir.id),
+                _ if NAV.contains(&tool) => Some(files.history.latest_request),
+                _ => None,
+            },
+            job: if CARD.contains(&tool) {
+                files.front_id()
+            } else {
+                None
+            },
+            observation: if tool == Resolve {
+                files.observed_target()
+            } else {
+                None
+            },
+        }
+    }
+
+    fn choose_tool(&mut self, tool: Tool) {
+        self.files.controls = Some(Controls {
+            current: self.bind_tool(tool),
+            pressed: None,
+        });
+        match tool {
+            Entry(index) => self
+                .files
+                .scroll
+                .scroll_to_item(index, ScrollStrategy::Nearest),
+            CopyDestination => self.files.review_scroll.scroll_to_top_of_item(0),
+            CopyCleanup => self.files.review_scroll.scroll_to_top_of_item(1),
+            _ => {}
+        }
+    }
+
+    pub(crate) fn focus_tools(
+        &mut self,
+        job: Option<JobId>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.foreground
+            || self.blocked()
+            || self.page != Page::Terminal
+            || !matches!(self.phase, Phase::Live | Phase::Closed)
+            || self.files.in_dialog()
+            || self.pending_host.is_some()
+            || self.surface.has_local_input()
+            || self.files.editor_focus(cx).is_some_and(|f| f.is_focused(w))
+        {
+            return;
+        }
+        self.surface.reset_input();
+        let first = if job.is_some() && !self.files.hidden && self.files.front_id() == job {
+            Inspect
+        } else if job.is_some() && !self.files.hidden && self.tool_enabled(Entry(0)) {
+            Entry(0)
+        } else {
+            Endpoint
+        };
+        self.choose_tool(first);
+        self.focus.focus(w, cx);
+        self.terminal_activity(w, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn exit_tools(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.files.controls.take().is_some() {
+            self.terminal_activity(w, cx);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn reconcile_tools(&mut self) {
+        let Some(keys) = &self.files.controls else {
+            return;
+        };
+        if self.page != Page::Terminal || self.phase == Phase::Connecting {
+            self.files.leave_tools();
+            return;
+        }
+        let current = keys.current;
+        if self.bind_tool(current.tool) != current || !self.tool_enabled(current.tool) {
+            self.choose_tool(
+                if matches!(current.tool, Entry(_)) && self.tool_enabled(Entry(0)) {
+                    Entry(0)
+                } else if current.job.is_some() && self.tool_enabled(Inspect) {
+                    Inspect
+                } else {
+                    Endpoint
+                },
+            );
+        }
+    }
+
+    fn move_tool(&mut self, tool: Tool, key: &str, backwards: bool) {
+        if let Entry(i) = tool
+            && key != "tab"
+        {
+            let Some(directory) = &self.files.directory else {
+                return;
+            };
+            let last = directory.entries.len().saturating_sub(1);
+            let index = match key {
+                "up" => i.saturating_sub(1),
+                "down" => (i + 1).min(last),
+                "home" => 0,
+                "end" => last,
+                "pageup" => i.saturating_sub(6),
+                "pagedown" => (i + 6).min(last),
+                _ => return,
+            };
+            self.choose_tool(Entry(index));
+            return;
+        }
+        let groups = [HEADER, NAV, &[Entry(0)], CARD];
+        let current = if matches!(tool, Entry(_)) {
+            2
+        } else {
+            groups.iter().position(|g| g.contains(&tool)).unwrap_or(0)
+        };
+        if key == "tab" {
+            for step in 1..=groups.len() {
+                let index = if backwards {
+                    (current + groups.len() - step) % groups.len()
+                } else {
+                    (current + step) % groups.len()
+                };
+                if let Some(first) = groups[index].iter().find(|t| self.tool_enabled(**t)) {
+                    self.choose_tool(*first);
+                    return;
+                }
+            }
+        } else if matches!(key, "left" | "right" | "up" | "down") {
+            let group = groups[current];
+            let at = group.iter().position(|i| *i == tool).unwrap_or(0);
+            for step in 1..=group.len() {
+                let index = if matches!(key, "left" | "up") {
+                    (at + group.len() - step) % group.len()
+                } else {
+                    (at + step) % group.len()
+                };
+                if self.tool_enabled(group[index]) {
+                    self.choose_tool(group[index]);
+                    return;
+                }
+            }
+        }
+    }
+}
+
+impl Tab {
+    pub(crate) fn tool_down(
+        &mut self,
+        event: &KeyDownEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.files.navigating() {
+            return false;
+        }
+        self.reconcile_tools();
+        let blocked = self.blocked();
+        let Some(keys) = &mut self.files.controls else {
+            return false;
+        };
+        keys.pressed = None;
+        let current = keys.current;
+        let m = event.keystroke.modifiers;
+        let key = event.keystroke.key.as_str();
+        if !blocked && !event.prefer_character_input && !m.control && !m.alt && !m.platform {
+            match key {
+                "escape" => self.exit_tools(w, cx),
+                "right" if matches!(current.tool, Entry(_)) && !event.is_held => {
+                    if let Entry(index) = current.tool
+                        && let Some(id) = current.directory
+                    {
+                        self.open_detail(Detail::Entry(id, index), w, cx);
+                    }
+                }
+                "left" if matches!(current.tool, Entry(_)) && !event.is_held => {
+                    if self.tool_enabled(Parent) {
+                        self.run_tool(self.bind_tool(Parent), w, cx)
+                    }
+                }
+                "tab" | "left" | "right" | "up" | "down" | "home" | "end" | "pageup"
+                | "pagedown" => self.move_tool(current.tool, key, m.shift),
+                "enter" if !event.is_held && !m.shift && matches!(current.tool, Entry(_)) => {
+                    self.run_tool(current, w, cx)
+                }
+                "space" if !event.is_held && !m.shift => keys.pressed = Some(current),
+                _ => {}
+            }
+            cx.notify();
+        }
+        w.prevent_default();
+        cx.stop_propagation();
+        true
+    }
+
+    pub(crate) fn tool_up(
+        &mut self,
+        e: &KeyUpEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(control) = &mut self.files.controls else {
+            return false;
+        };
+        if let Some(pressed) = control.pressed.take()
+            && pressed == control.current
+            && e.keystroke.key == "space"
+            && e.keystroke.modifiers == Modifiers::default()
+        {
+            self.run_tool(pressed, w, cx);
+        }
+        true
+    }
+
+    pub(super) fn tool_click(
+        &self,
+        tool: Tool,
+        cx: &Context<Self>,
+    ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        let target = self.bind_tool(tool);
+        cx.listener(move |ui, _, w, cx| ui.run_tool(target, w, cx))
+    }
+
+    fn run_tool(&mut self, target: Target, w: &mut Window, cx: &mut Context<Self>) {
+        let tool = target.tool;
+        if self.blocked()
+            || !self.foreground
+            || self.page != Page::Terminal
+            || self.pending_host.is_some()
+            || self.files.in_dialog()
+            || target != self.bind_tool(tool)
+            || !self.tool_enabled(tool)
+        {
+            return;
+        }
+        match tool {
+            Endpoint => self.open_detail(Detail::Connection, w, cx),
+            Toggle => self.toggle_files(w, cx),
+            Reconnect => self.reconnect(w, cx),
+            Disconnect => self.disconnect(w, cx),
+            Upload => self.pick_file(None, w, cx),
+            Back | Forward | Parent | Home | Refresh | RetryBrowse => {
+                if let Some(route) = self.files.route(tool) {
+                    self.browse_route(route);
+                }
+            }
+            EditPath => self.open_editor(Edit::Path, w, cx),
+            Directory | BrowseError => self.open_detail(Detail::Directory, w, cx),
+            DismissError => {
+                self.files.error = None;
+                self.files.history.failed = None;
+            }
+            Entry(i) => {
+                let Some(dir) = &self.files.directory else {
+                    return;
+                };
+                let Some(entry) = dir.entries.get(i) else {
+                    return;
+                };
+                match entry.kind {
+                    EntryKind::Folder if self.browse_available() => {
+                        if let Ok(path) = remote_child(&dir.path, &entry.name) {
+                            self.list_directory(path);
+                        }
+                    }
+                    EntryKind::File if self.files_available() => {
+                        self.pick_file(Some(entry.name.clone()), w, cx)
+                    }
+                    _ => self.open_detail(Detail::Entry(dir.id, i), w, cx),
+                }
+            }
+            Inspect => {
+                if let Some(id) = target.job {
+                    self.open_detail(Detail::Transfer(id), w, cx)
+                }
+            }
+            Cancel => {
+                if let Some(id) = target.job {
+                    self.files.cancel_job(id);
+                }
+            }
+            Dismiss => self.dismiss_report(),
+            Locate => self.locate_upload(),
+            Resolve => {
+                if let Some(id) = target.job {
+                    self.resolve_report(id, target.generation, target.observation, w, cx)
+                }
+            }
+            Rename => self.open_editor(Edit::Rename, w, cx),
+            KeepBoth => self.retry_file(Collision::KeepBoth),
+            Retry => self.retry_file(Collision::Ask),
+            Reveal => {
+                if let Some(report) = &self.files.report
+                    && let Operation::Download { local, .. } = &report.operation
+                {
+                    cx.reveal_path(local)
+                }
+            }
+            CopyDestination | CopyCleanup => {
+                if let Some(r) = &self.files.report {
+                    let value = if tool == CopyDestination {
+                        Some(destination(&r.operation))
+                    } else {
+                        r.cleanup.clone()
+                    };
+                    if let Some(path) = value {
+                        self.copy_local(path, "已复制路径", cx);
+                    }
+                }
+            }
+        }
+        cx.notify();
+    }
+}

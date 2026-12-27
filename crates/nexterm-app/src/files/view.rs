@@ -1,6 +1,7 @@
 mod card;
 
 use super::{
+    Tool,
     editor::Edit,
     navigation::{Route, crumbs, parent},
     transfer::readable,
@@ -10,7 +11,7 @@ use crate::{
     ui::*,
 };
 use gpui::{prelude::*, *};
-use nexterm_session::{EntryKind, remote_child};
+use nexterm_session::EntryKind;
 
 impl Tab {
     fn file_row(&self, index: usize, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -43,6 +44,10 @@ impl Tab {
             .gap(px(6.))
             .rounded(px(4.))
             .when(highlight, |s| s.bg(rgb(SELECTED)).text_color(rgb(ACCENT)))
+            .when(self.files.tool_focused(Tool::Entry(index)), |s| {
+                s.bg(rgb(SELECTED))
+                    .child(decision::ring(metrics::COMPACT_RADIUS, false))
+            })
             .tooltip(hint(tip))
             .child(icon(
                 if folder { "folder" } else { "file" },
@@ -53,19 +58,7 @@ impl Tab {
             .when(enabled, |s| {
                 s.cursor_pointer()
                     .hover(|s| s.bg(rgb(HOVER)))
-                    .on_click(cx.listener(move |ui, _, window, cx| {
-                        let Some(dir) = ui.files.directory.as_ref().filter(|d| d.id == id) else {
-                            return;
-                        };
-                        if folder {
-                            if let Ok(path) = remote_child(&dir.path, &name) {
-                                ui.list_directory(path);
-                            }
-                        } else {
-                            ui.pick_file(Some(name.clone()), window, cx);
-                        }
-                        cx.notify();
-                    }))
+                    .on_click(self.tool_click(Tool::Entry(index), cx))
             })
             .when(kind == EntryKind::File, |s| {
                 s.child(
@@ -87,73 +80,45 @@ impl Tab {
         id: &'static str,
         glyph: &'static str,
         title: &'static str,
-        route: Option<Route>,
-        cx: &mut Context<Self>,
+        tool: Tool,
+        cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let button = Button::icon(id, glyph);
-        if self.browse_available()
-            && let Some(route) = route
-        {
-            button
-                .on_click(cx.listener(move |ui, _, _, cx| {
-                    ui.browse_route(route.clone());
-                    cx.notify();
-                }))
-                .tooltip(hint(title))
-                .map(smoke_target!(Navigation(glyph)))
+        let enabled = self.tool_enabled(tool);
+        let reason = if !self.browse_available() {
+            "远程目录暂不可用"
+        } else if tool == Tool::Parent {
+            "已在根目录"
         } else {
-            button
-                .disabled_when(
-                    true,
-                    if !self.browse_available() {
-                        "远程目录暂不可用"
-                    } else if id == "directory-up" {
-                        "已在根目录"
-                    } else {
-                        "没有可访问的历史记录"
-                    },
-                )
-                .build()
-                .map(smoke_target!(Navigation(glyph)))
-        }
+            "没有可访问的历史记录"
+        };
+        Button::icon(id, glyph)
+            .focused(self.files.tool_focused(tool))
+            .disabled_when(!enabled, reason)
+            .on_click(self.tool_click(tool, cx))
+            .when(enabled, |s| s.tooltip(hint(title)))
+            .map(smoke_target!(Navigation(glyph)))
     }
 
     fn toolbar(&self, cx: &mut Context<Self>) -> Div {
-        let history = &self.files.history;
-        let path = self.files.path();
-        let up = (path != "." && path != "/").then(|| Route::visit(parent(path)));
         row()
             .mx(px(12.))
             .h(px(32.))
             .gap(px(4.))
             .flex_shrink_0()
-            .child(self.nav_button("history-back", "back", "后退", history.offset(-1), cx))
-            .child(self.nav_button("history-forward", "arrow", "前进", history.offset(1), cx))
-            .child(self.nav_button("directory-up", "parent", "上一级", up, cx))
-            .child(div().mx(px(4.)).w(px(1.)).h(px(15.)).bg(rgb(RULE)))
-            .child(self.nav_button(
-                "directory-home",
-                "home",
-                "主目录",
-                Some(Route::visit(".")),
-                cx,
-            ))
+            .child(self.nav_button("history-back", "back", "后退", Tool::Back, cx))
+            .child(self.nav_button("history-forward", "arrow", "前进", Tool::Forward, cx))
+            .child(self.nav_button("directory-up", "parent", "上一级", Tool::Parent, cx))
+            .child(status::divider().mx(px(4.)))
+            .child(self.nav_button("directory-home", "home", "主目录", Tool::Home, cx))
             .child(self.nav_button(
                 "directory-refresh",
                 "refresh",
                 "刷新目录",
-                Some(Route::visit(path)),
+                Tool::Refresh,
                 cx,
             ))
             .child(div().flex_1())
-            .child(
-                Button::icon("edit-path", "edit")
-                    .disabled_when(!self.browse_available(), "当前无法编辑目录路径")
-                    .on_click(cx.listener(|ui, _, w, cx| ui.open_editor(Edit::Path, w, cx)))
-                    .when(self.browse_available(), |s| {
-                        s.tooltip(hint(shortcut::EDIT_PATH))
-                    }),
-            )
+            .child(self.nav_button("edit-path", "edit", shortcut::EDIT_PATH, Tool::EditPath, cx))
     }
 
     fn address_bar(&self, cx: &mut Context<Self>) -> Div {
@@ -197,8 +162,20 @@ impl Tab {
             .bg(rgb(BG))
             .rounded(px(4.))
             .overflow_hidden();
+        let info = Button::icon("current-directory", "info")
+            .focused(self.files.tool_focused(Tool::Directory))
+            .on_click(self.tool_click(Tool::Directory, cx))
+            .tooltip(hint("查看或复制完整目录路径"));
         if path == "." {
-            return bar.child(div().pl(px(7.)).text_color(rgb(MUTED)).child("主目录"));
+            return bar
+                .child(
+                    div()
+                        .flex_1()
+                        .pl(px(7.))
+                        .text_color(rgb(MUTED))
+                        .child("主目录"),
+                )
+                .child(info);
         }
         let parts = crumbs(path);
         let last = parts.len() - 1;
@@ -242,10 +219,13 @@ impl Tab {
                 .id("edit-address")
                 .h_full()
                 .flex_1()
-                .cursor(CursorStyle::IBeam)
                 .tooltip(hint(path))
-                .on_click(cx.listener(|ui, _, w, cx| ui.open_editor(Edit::Path, w, cx))),
+                .when(self.tool_enabled(Tool::EditPath), |s| {
+                    s.cursor(CursorStyle::IBeam)
+                        .on_click(self.tool_click(Tool::EditPath, cx))
+                }),
         )
+        .child(info)
     }
 
     fn file_error(&self, message: &str, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -267,9 +247,10 @@ impl Tab {
                     .id("file-error")
                     .map(smoke_target!(Button("directory-details")))
                     .cursor_pointer()
-                    .on_click(
-                        cx.listener(|ui, _, w, cx| ui.open_detail(super::Detail::Directory, w, cx)),
-                    )
+                    .when(self.files.tool_focused(Tool::BrowseError), |s| {
+                        s.child(decision::ring(metrics::COMPACT_RADIUS, false))
+                    })
+                    .on_click(self.tool_click(Tool::BrowseError, cx))
                     .flex_1()
                     .min_w_0()
                     .truncate()
@@ -280,22 +261,20 @@ impl Tab {
             )
             .when_some(retry, |s, route| {
                 s.child(
-                    small_button("retry-browse", "refresh")
-                        .tooltip(hint(format!("重试 {}", route.path)))
-                        .on_click(cx.listener(move |ui, _, _, cx| {
-                            ui.browse_route(route.clone());
-                            cx.notify();
-                        })),
+                    Button::icon("retry-browse", "refresh")
+                        .focused(self.files.tool_focused(Tool::RetryBrowse))
+                        .disabled_when(!self.tool_enabled(Tool::RetryBrowse), "远程目录暂不可用")
+                        .on_click(self.tool_click(Tool::RetryBrowse, cx))
+                        .when(self.tool_enabled(Tool::RetryBrowse), |s| {
+                            s.tooltip(hint(format!("重试 {}", route.path)))
+                        }),
                 )
             })
             .child(
-                small_button("dismiss-file-error", "close").on_click(cx.listener(
-                    |ui, _, _, cx| {
-                        ui.files.error = None;
-                        ui.files.history.failed = None;
-                        cx.notify();
-                    },
-                )),
+                Button::icon("dismiss-file-error", "close")
+                    .focused(self.files.tool_focused(Tool::DismissError))
+                    .on_click(self.tool_click(Tool::DismissError, cx))
+                    .tooltip(hint("关闭目录错误")),
             )
     }
 
@@ -304,7 +283,7 @@ impl Tab {
         let dir = self.files.directory.as_ref();
         let count = dir.map_or(0, |d| d.entries.len());
         let skipped = dir.map_or(0, |d| d.skipped);
-        let available = self.files_available() && dir.is_some();
+        let available = self.tool_enabled(Tool::Upload);
         let loading = self.files.history.loading();
         let waiting = self.files.waiting_count();
         let upload = Button::new(
@@ -316,6 +295,7 @@ impl Tab {
             },
         )
         .glyph("upload")
+        .focused(self.files.tool_focused(Tool::Upload))
         .compact()
         .disabled_when(
             !available,
@@ -329,7 +309,7 @@ impl Tab {
                 "当前目录不可用，无法上传"
             },
         )
-        .on_click(cx.listener(|this, _, window, cx| this.pick_file(None, window, cx)));
+        .on_click(self.tool_click(Tool::Upload, cx));
         let count_label = if loading {
             "正在读取…".into()
         } else if skipped > 0 {
