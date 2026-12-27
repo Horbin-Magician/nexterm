@@ -408,18 +408,27 @@ pub(super) async fn run(route: Route, mut worker: Worker) -> Result<()> {
         .context("打开 Shell 超时")??;
         Ok::<_, anyhow::Error>((clients, channel, prefix, size))
     };
-    let (clients, channel, prefix, size) = tokio::select! {
+    let (mut clients, channel, prefix, size) = tokio::select! {
         value = init => value?,
         _ = stop.cancelled() => return Ok(()),
     };
-    let result = drive(
-        clients.last().context("路径为空")?,
-        worker,
-        channel,
-        prefix,
-        size,
-    )
-    .await;
+    let client = Arc::new(clients.pop().context("路径为空")?);
+    let lifetime = worker.stop.child_token();
+    worker.operations.attach(&client, lifetime.clone());
+    let result = drive(&client, worker, channel, prefix, size).await;
+    lifetime.cancel();
+    // An in-flight operation may hold a short-lived reference. Always shut
+    // the transport down before releasing the jump chain.
+    match Arc::try_unwrap(client) {
+        Ok(handle) => clients.push(handle),
+        Err(client) => {
+            let _ = timeout(
+                Duration::from_secs(2),
+                client.disconnect(Disconnect::ByApplication, "", "en"),
+            )
+            .await;
+        }
+    }
     finish(clients).await;
     result.context(Interrupted)
 }
@@ -468,6 +477,7 @@ async fn drive(
         }
     };
     done.cancel();
+    worker.operations.end();
     let history = Box::new(terminal.into_scrollback());
     let _ = worker.events.send(Event::Scrollback(history)).await;
     let Some(result) = result else { return Ok(()) };

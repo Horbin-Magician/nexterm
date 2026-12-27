@@ -2,3 +2,6 @@
 Cargo.lock text eol=lf
 *.ico binary
 *.png binary
+# These scripts are embedded in SSH exec requests.
+crates/nexterm-session/src/ops/metrics/*.sh text eol=lf
+crates/nexterm-session/src/ops/metrics/*.py text eol=lf

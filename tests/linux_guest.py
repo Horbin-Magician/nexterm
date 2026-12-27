@@ -27,9 +27,12 @@ URLS = {
 }
 
 
-def assets(cache: Path, fetch: bool):
+def assets(cache: Path, fetch: bool, python=False):
     cache.mkdir(parents=True, exist_ok=True)
     hashes = Path(__file__).with_name("linux-assets.sha256").read_text().splitlines()
+
+    if python:
+        hashes.append("0f107d0a2179138115b2c41537f381f642c1181d1f004d9e90898adcfb475d57  python3-3.12.16-r0.apk")
 
     def verify(entry):
         digest, name = entry.split()
@@ -131,6 +134,7 @@ def overlay(packages, server, user):
     put("etc/guest_key", server.export_private_key("openssh"), stat.S_IFREG | 0o600)
     put("etc/authorized_keys", user.export_public_key("openssh"))
     put("etc/profile", PROFILE)
+    put("etc/os-release", b'PRETTY_NAME="Alpine 3.23 (test guest)"\n')
     put("home/demo/notes.txt", "Nexterm\n".encode())
     text = "".join(f"row-{i:04d}  \u4e2d\u6587\u65e5\u5fd7  |  session {i:04d}\n" for i in range(1, 351))
     put("home/demo/history.log", text.encode())
@@ -139,11 +143,11 @@ def overlay(packages, server, user):
 
 
 @contextmanager
-def guest(root: Path, cache: Path, qemu=None, fetch=False):
+def guest(root: Path, cache: Path, qemu=None, fetch=False, *, python=False):
     qemu = qemu or shutil.which("qemu-system-x86_64") or cache / "qemu/qemu-system-x86_64.exe"
     if not Path(qemu).is_file():
         raise RuntimeError("Specify --qemu with the path to qemu-system-x86_64")
-    packages = assets(cache, fetch)
+    packages = assets(cache, fetch, python)
     with socket.socket() as local:
         local.bind(("127.0.0.1", 0))
         port = local.getsockname()[1]

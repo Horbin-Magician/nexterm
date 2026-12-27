@@ -205,7 +205,35 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
         def link(self, oldpath, newpath):
             raise asyncssh.SFTPPermissionDenied("links disabled")
 
+    async def separate(process):
+        # Deterministic exec channels. Treat the SSH command as a fixture
+        # selector only. Never pass its contents to a local shell or logger.
+        behavior = root / "batch-behavior"
+        mode = behavior.read_text() if behavior.is_file() else "ok"
+        record("exec")
+        if mode == "wait":
+            await asyncio.sleep(6)
+        elif mode == "hold":
+            while (root / "batch-behavior").exists() and not process.is_closing():
+                await asyncio.sleep(.025)
+        elif mode == "disconnect":
+            process.get_extra_info("connection").abort()
+            return
+        elif mode == "unknown":
+            process.close()
+            return
+        elif mode == "flood":
+            process.stdout.write("reply-contents" * 12000)
+            process.stderr.write("error-contents" * 12000)
+        if not process.is_closing():
+            process.stdout.write("reply-contents\n")
+            process.stderr.write("error-contents\n")
+            process.exit(19 if mode == "error" else 0)
+
     async def shell(process):
+        if process.command == "fixture batch" and not process.term_type:
+            await separate(process)
+            return
         if process.command or process.subsystem or process.term_type != "xterm-256color":
             process.exit(1)
             return

@@ -16,6 +16,8 @@ use tokio::{runtime::Handle, time::timeout};
 
 #[path = "loopback/manager.rs"]
 mod manager;
+#[path = "loopback/operations.rs"]
+mod operations;
 
 struct Peer {
     process: Child,

@@ -8,6 +8,7 @@ pub use local::{LocalProgram, LocalShell};
 pub mod import;
 pub mod manager;
 pub mod network;
+pub mod ops;
 pub mod profile;
 mod proxy;
 pub mod recording;
@@ -176,6 +177,7 @@ pub enum Input {
 /// Each handle owns one connection. A new connection gets fresh queues and
 /// a new Updates object, so late frames cannot leak into another session.
 pub struct Session {
+    operations: ops::Slot,
     management: mpsc::Sender<manager::Request>,
     peer: Arc<std::sync::OnceLock<transfer::resume::Peer>>,
     input: mpsc::Sender<Input>,
@@ -222,6 +224,7 @@ enum Backend {
 }
 
 struct Worker {
+    operations: ops::Slot,
     integration: watch::Sender<Option<shell::Signal>>,
     management: mpsc::Receiver<manager::Request>,
     peer: Arc<std::sync::OnceLock<transfer::resume::Peer>>,
@@ -294,7 +297,9 @@ impl Session {
         let stop = CancellationToken::new();
         let peer = Arc::default();
         let (integration, signals) = watch::channel(None);
+        let operations = ops::Slot::default();
         let worker = Worker {
+            operations: operations.clone(),
             integration,
             management: actions,
             peer: Arc::clone(&peer),
@@ -317,6 +322,7 @@ impl Session {
         });
         (
             Self {
+                operations,
                 peer,
                 management,
                 local,
