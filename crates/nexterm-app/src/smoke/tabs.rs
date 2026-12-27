@@ -439,7 +439,18 @@ async fn transfers(
     capture(cx, out, "queue.png").await?;
     // The first two rows have the very same remote path, on distinct hosts.
     // Cancel a queued item on #1, then the active transfer belonging to #2.
-    click(cx, Target::QueueAction(waiting, Action::Cancel)).await?;
+    // Select Waiting using local filters. A release on Details must not
+    // activate the command previously pressed on this row.
+    for key in ["right", "right", "down", "tab", "space", "right"] {
+        press(cx, key).await?;
+    }
+    super::release(cx, "space")?;
+    ensure!(job(a, cx, "排队取消.txt", Stage::Waiting)? == waiting);
+    press(cx, "left").await?;
+    capture(cx, out, "queue-action.png").await?;
+    super::activate(cx).await?;
+    press(cx, "left").await?;
+    press(cx, "left").await?;
     ensure!(job(a, cx, "排队取消.txt", Stage::Done(Status::Cancelled))? == waiting);
     click(cx, Target::QueueAction(second_attempt, Action::Cancel)).await?;
     report(b, cx, Status::Cancelled).await?;
@@ -456,7 +467,9 @@ async fn transfers(
         Action::Cancel,
     )?;
     ensure!(job(a, cx, FILE, Stage::Running)? == first);
-    click(cx, Target::QueueAction(second_attempt, Action::Retry)).await?;
+    // Pointer selection stays on the same attempt when Cancelled moves it.
+    press(cx, "tab").await?;
+    super::activate(cx).await?;
     progress(b, cx).await?;
     let retried = job(b, cx, FILE, Stage::Running)?;
     ensure!(retried.job != second_attempt.job);
@@ -521,7 +534,9 @@ async fn transfers(
             == 2
     })?);
     ensure!(!root.join("remote/docs/说明.txt").exists());
-    action(desk, cx, conflict, Action::Visit)?;
+    press(cx, "down").await?;
+    press(cx, "enter").await?;
+    ensure!(job(a, cx, "版本.txt", Stage::Done(Status::Conflict))? == conflict);
     selected(desk, cx, TabId(1))?;
     click(cx, Target::Button("keep-both")).await?;
     drain(a, cx).await?;
@@ -535,7 +550,19 @@ async fn transfers(
     })?);
     press(cx, QUEUE).await?;
     cx.update(|w, _| w.resize(size(px(760.), px(550.))))?;
+    for _ in 0..5 {
+        press(cx, "right").await?;
+    }
+    press(cx, "down").await?;
     capture(cx, out, "queue-small.png").await?;
+    super::targets::check_queue(cx)?;
+    press(cx, "tab").await?;
+    press(cx, "right").await?;
+    super::activate(cx).await?;
+    capture(cx, out, "queue-paths.png").await?;
+    super::targets::center(cx, Target::Button("queue-copy"))?;
+    press(cx, "escape").await?;
+    ensure!(desk.read_with(cx, |d, _| d.pane == Pane::Queue)?);
     cx.update(|w, _| w.resize(size(px(1120.), px(700.))))?;
     press(cx, "escape").await?;
     selected(desk, cx, TabId(1))?;

@@ -47,6 +47,7 @@ impl AssetSource for Icons {
             "back" => "M20 12H4M11 5l-7 7 7 7",
             "home" => "M3 10l9-7 9 7v10q0 1-1 1h-5v-7H9v7H4q-1 0-1-1z",
             "edit" => "M4 16L16 4a2 2 0 0 1 4 4L8 20l-5 1ZM14 6l4 4",
+            "info" => "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M12 11v6M12 7h.01",
             "alert" => "M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M12 7v6M12 17h0.1",
             "copy" => "M10 8h9q2 0 2 2v9q0 2-2 2h-9q-2 0-2-2v-9q0-2 2-2zM15 5V3H4q-1 0-1 1v11h2",
             "chevron" => "M9 5l7 7-7 7",

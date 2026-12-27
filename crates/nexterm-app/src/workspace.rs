@@ -34,8 +34,7 @@ pub struct Workspace {
     pub(crate) confirmation: Option<Confirmation>,
     pub(super) navigation_id: u64,
     queue_return: Pane,
-    queue_scroll: UniformListScrollHandle,
-    filter: queue::Filter,
+    queue: queue::QueueView,
     next_tab: u64,
     root_focus: FocusHandle,
     resume_search: bool,
@@ -57,8 +56,7 @@ impl Workspace {
             confirmation: None,
             navigation_id: 0,
             queue_return: Pane::Profiles,
-            queue_scroll: UniformListScrollHandle::default(),
-            filter: queue::Filter::All,
+            queue: Default::default(),
             next_tab: 1,
             root_focus: cx.focus_handle(),
             resume_search: false,
@@ -72,6 +70,7 @@ impl Workspace {
                     request.focus = DecisionFocus::default();
                 }
                 ui.profiles.decision = DecisionFocus::default();
+                ui.queue.blur();
                 if ui.confirmation.is_some() || ui.profiles.pending.is_some() {
                     cx.notify();
                 }
@@ -126,7 +125,7 @@ impl Workspace {
                 self.profiles.editor.clear_secret(cx);
                 self.profiles.pending = None;
             }
-            Pane::Queue => {}
+            Pane::Queue => self.queue.blur(),
         }
     }
 
@@ -205,7 +204,7 @@ impl Workspace {
             self.pane = self.queue_return;
         } else {
             self.queue_return = self.pane;
-            self.filter = queue::Filter::All;
+            self.queue = Default::default();
             self.pane = Pane::Queue;
         }
         self.restore(window, cx);
@@ -421,6 +420,9 @@ impl Render for Workspace {
             Pane::Terminal => body.children(self.active(cx).cloned()),
         };
         root.child(body)
+            .when(self.pane == Pane::Queue && self.queue.in_details(), |s| {
+                s.child(self.queue_details(cx))
+            })
             .when(self.in_profiles() && !self.blocked(), |s| {
                 s.when_some(self.profiles.pending, |s, action| {
                     s.child(self.navigation_dialog(action, cx))

@@ -39,6 +39,10 @@ pub const TERM_LEFT: f32 = 12.;
 pub const TERM_RIGHT: f32 = 16.;
 pub const TERM_VERTICAL: f32 = 10.;
 pub const FILE_ROW: f32 = 32.;
+pub const QUEUE_ROW: f32 = 64.;
+pub const QUEUE_HEADER: f32 = 48.;
+pub const QUEUE_FILTERS: f32 = 40.;
+pub const QUEUE_COLUMNS: f32 = 32.;
 pub const NARROW: f32 = 960.;
 
 /// A one-time preference for new tabs, never a resize policy.

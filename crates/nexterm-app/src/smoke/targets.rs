@@ -28,6 +28,7 @@ pub(crate) enum Target {
     Navigation(&'static str),
     Entry(TabId, u64, usize),
     Crumb(usize),
+    QueueRow(Key),
     QueueOwner(Key),
     QueueAction(Key, Action),
     AttentionFilter,
@@ -205,6 +206,20 @@ pub(super) fn check_workspace(cx: &mut Cx, files_visible: bool) -> Result<()> {
                 && (grid.size.height - (size.height - 120.)).abs() <= 1.,
             "grid {grid:?} did not respect viewport {size:?} or scrollbar gutter"
         );
+        Ok(())
+    })?
+}
+
+pub(super) fn check_queue(cx: &mut Cx) -> Result<()> {
+    cx.update(|_, cx| {
+        let hits = cx.global::<Frame>().hits.borrow();
+        let rows = hits
+            .iter()
+            .filter(|(target, bounds)| {
+                matches!(target, Target::QueueRow(_)) && bounds.size.height >= px(63.)
+            })
+            .count();
+        ensure!(rows >= 5, "only {rows} complete queue rows at minimum size");
         Ok(())
     })?
 }

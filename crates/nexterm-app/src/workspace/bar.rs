@@ -89,6 +89,8 @@ impl Workspace {
                 Some(false) => self.cancel_navigation(w, cx),
                 None => {}
             }
+        } else if self.pane == Pane::Queue && !self.quitting {
+            self.queue_release(e, w, cx);
         } else {
             return;
         }
@@ -117,6 +119,8 @@ impl Workspace {
                 self.cancel_navigation(w, cx);
             }
             cx.notify();
+        } else if self.pane == Pane::Queue && self.queue.in_details() {
+            self.queue_key(e, w, cx);
         } else if e.prefer_character_input || m.alt {
             return;
         } else if m.control && !m.platform && name == "tab" {
@@ -140,13 +144,17 @@ impl Workspace {
         } else if (command && m.shift && name == "j")
             || (self.pane == Pane::Queue && name == "escape")
         {
-            self.toggle_queue(w, cx);
+            if !e.is_held {
+                self.toggle_queue(w, cx);
+            }
         } else if command
             && !m.shift
             && matches!(name, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9")
         {
             self.select_index(usize::from(name.as_bytes()[0] - b'1'), w, cx);
-        } else if self.pane != Pane::Queue {
+        } else if self.pane == Pane::Queue {
+            self.queue_key(e, w, cx);
+        } else {
             return;
         }
         cx.stop_propagation();
