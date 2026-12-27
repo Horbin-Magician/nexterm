@@ -19,7 +19,8 @@ if action == "close" {
     exit(0)
 }
 
-func client() -> CGRect? {
+func clients() -> [CGRect] {
+    var found: [CGRect] = []
     let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                              kCGNullWindowID) as? [[String: Any]] ?? []
     for window in windows {
@@ -32,16 +33,20 @@ func client() -> CGRect? {
         let frame = CGRect(x: x, y: y, width: w, height: h)
         let rect = NSWindow.contentRect(forFrameRect: frame, styleMask: [.titled, .resizable, .closable, .miniaturizable])
         // CG uses a top-left screen origin, NSWindow a bottom-left origin.
-        return CGRect(x: x, y: y + h - rect.height, width: rect.width, height: rect.height)
+        found.append(CGRect(x: x, y: y + h - rect.height, width: rect.width, height: rect.height))
     }
-    return nil
+    return found
 }
 
 let deadline = Date().addingTimeInterval(20)
-while client() == nil && Date() < deadline {
+while clients().isEmpty && Date() < deadline {
     Thread.sleep(forTimeInterval: 0.15)
 }
-guard let view = client() else { stop("Nexterm window did not appear") }
+guard let view = clients().first else { stop("Nexterm window did not appear") }
+if action == "count" {
+    print(clients().count)
+    exit(0)
+}
 let canPost = CGPreflightPostEventAccess()
 if action == "inspect" {
     print(view.width, view.height, canPost)

@@ -49,7 +49,8 @@ class Window:
             raise ctypes.WinError(ctypes.get_last_error())
 
     def key(self, name):
-        code, scan = {"enter": (13, 28), "escape": (27, 1), "down": (40, 80)}[name]
+        code, scan = {"enter": (13, 28), "escape": (27, 1), "down": (40, 80),
+                      "tab": (9, 15), "space": (32, 57)}[name]
         param = 1 | scan << 16 | (int(name == "down") << 24)
         self.post(0x100, code, param)
         self.post(0x101, code, 0xC0000000 | param)
@@ -92,3 +93,36 @@ class Window:
 
     def close(self):
         self.post(0x10)
+
+
+def links(app, root, packaged, env, url):
+    """Use the exact --uri argument form checked in the MSI registry test."""
+    import subprocess
+
+    for accepted, uri in [(True, url), (False, url + "?command=fixture-invalid")]:
+        args = ["--uri", uri]
+        if not packaged:
+            (root / "request.argv").write_text("\n".join(args))
+            args = ["--native-window", root, root]
+        proc = subprocess.Popen([app, *args], cwd=app.parent, env=env)
+        try:
+            window = Window(proc, root)
+            window.close()
+            if accepted:
+                # Closing an externally filled form must prompt about its
+                # unsaved state, while a rejected URI leaves a clean form.
+                time.sleep(.6)
+                if proc.poll() is not None:
+                    raise RuntimeError("link did not open a pending profile")
+                window.key("escape")
+                window.close()
+                time.sleep(.4)
+                window.key("tab")
+                window.key("space")
+            if proc.wait(timeout=15):
+                raise RuntimeError("abnormal exit after link")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=10)
+    print("PASS --uri opens an unsaved draft, cancellation, discard and invalid query rejection", flush=True)

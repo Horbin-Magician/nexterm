@@ -105,7 +105,7 @@ def prepare(root, packaged):
     return cfg, args, profiles, downloads / token / file.name, sha256(payload).digest()
 
 
-def exercise(app, root, packaged, dialogs, clipboard):
+def exercise(app, root, packaged, dialogs, clipboard, links):
     if WIN:
         from native_win import Window
     else:
@@ -195,9 +195,15 @@ def exercise(app, root, packaged, dialogs, clipboard):
         window.text("exit")
         window.key("enter")
         wait("SSH closed", lambda: "disconnected" in trace(root))
+        url = f"ssh://demo@127.0.0.1:{int((root / 'port').read_text())}/"
+        if links and not WIN:
+            window.link(app, url, wait)
         window.close()
         if proc.wait(timeout=20):
             raise RuntimeError("abnormal exit")
+        if links and WIN:
+            import native_win
+            native_win.links(app, root, packaged, env, url)
         events = trace(root)
         for marker in ["connection", "authenticated", "shell", "single-command"]:
             assert events.count(marker) == 1, events
@@ -210,7 +216,9 @@ def exercise(app, root, packaged, dialogs, clipboard):
             proc.wait(timeout=15)
 
 
-async def main(packaged, dialogs, clipboard):
+async def main(packaged, dialogs, clipboard, links):
+    if links and not WIN and not clipboard:
+        raise RuntimeError("macOS links require --clipboard on the disposable runner")
     if clipboard and not (packaged and window_check.hosted()):
         raise RuntimeError("native clipboard requires a disposable packaged runner")
     if dialogs and not (WIN and packaged and window_check.hosted()):
@@ -221,7 +229,7 @@ async def main(packaged, dialogs, clipboard):
         root = Path(tmp).resolve()
         app = executable(root, packaged)
         async with fixture(root):
-            await asyncio.to_thread(exercise, app, root, packaged, dialogs, clipboard)
+            await asyncio.to_thread(exercise, app, root, packaged, dialogs, clipboard, links)
 
 
 if __name__ == "__main__":
@@ -229,6 +237,7 @@ if __name__ == "__main__":
     parser.add_argument("--packaged", action="store_true")
     parser.add_argument("--dialogs", action="store_true", help="also exercise native Windows file dialogs")
     parser.add_argument("--clipboard", action="store_true", help="verify cross-process text on a disposable runner")
+    parser.add_argument("--links", action="store_true", help="exercise SSH links without connecting")
     options = parser.parse_args()
     with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
-        runner.run(main(options.packaged, options.dialogs, options.clipboard))
+        runner.run(main(options.packaged, options.dialogs, options.clipboard, options.links))

@@ -45,3 +45,26 @@ class Window:
 
     def close(self):
         self.call("close")
+
+    def link(self, app, url, wait):
+        import window_check
+
+        # This job already has permission to use the disposable clipboard.
+        # Explicitly target the verified app, never the default SSH handler.
+        bundle = app.parents[2]
+        if not window_check.hosted() or bundle.name != "Nexterm.app":
+            raise RuntimeError("link test requires the hosted application bundle")
+        if self.call("count").strip() != "1":
+            raise RuntimeError("expected the original session window")
+        try:
+            subprocess.run(["/usr/bin/pbcopy"], input=b"", check=True, timeout=10)
+            subprocess.run(["/usr/bin/open", "-a", bundle, url], check=True, timeout=15)
+            wait("SSH link opened a second Nexterm window", lambda: self.call("count").strip() == "2")
+            time.sleep(.8)
+            self.clipboard("all")
+            self.clipboard("copy")
+            if subprocess.check_output(["/usr/bin/pbpaste"], timeout=10) != b"127.0.0.1":
+                raise AssertionError("expected link host in the focused field")
+            print("PASS macOS URL event opened a separate form with the expected host", flush=True)
+        finally:
+            subprocess.run(["/usr/bin/pbcopy"], input=b"", check=True, timeout=10)
