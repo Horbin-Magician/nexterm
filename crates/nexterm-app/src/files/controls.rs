@@ -334,6 +334,15 @@ impl Tab {
         }
     }
 
+    pub(crate) fn can_focus_tools(&self) -> bool {
+        !self.blocked()
+            && self.page == Page::Terminal
+            && matches!(self.phase, Phase::Live | Phase::Closed)
+            && !self.files.in_dialog()
+            && self.pending_host.is_none()
+            && !self.surface.has_local_input()
+    }
+
     pub(crate) fn focus_tools(
         &mut self,
         job: Option<JobId>,
@@ -341,12 +350,7 @@ impl Tab {
         cx: &mut Context<Self>,
     ) {
         if !self.foreground
-            || self.blocked()
-            || self.page != Page::Terminal
-            || !matches!(self.phase, Phase::Live | Phase::Closed)
-            || self.files.in_dialog()
-            || self.pending_host.is_some()
-            || self.surface.has_local_input()
+            || !self.can_focus_tools()
             || self.files.editor_focus(cx).is_some_and(|f| f.is_focused(w))
         {
             return;

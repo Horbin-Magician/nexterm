@@ -179,6 +179,15 @@ impl Workspace {
         self.tab(self.selected?, cx)
     }
 
+    fn focus_workspace_tools(&self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.pane == Pane::Terminal
+            && !self.blocked()
+            && let Some(tab) = self.active(cx)
+        {
+            tab.update(cx, |t, cx| t.focus_tools(None, w, cx));
+        }
+    }
+
     fn blocked(&self) -> bool {
         self.locked || self.confirmation.is_some() || self.quitting || self.tool.is_some()
     }
@@ -530,12 +539,7 @@ impl Render for Workspace {
             .text_color(rgb(TEXT))
             .text_size(px(metrics::BODY))
             .on_action(cx.listener(|d, _: &crate::FocusWorkspaceTools, w, cx| {
-                if d.pane == Pane::Terminal
-                    && !d.blocked()
-                    && let Some(tab) = d.active(cx)
-                {
-                    tab.update(cx, |t, cx| t.focus_tools(None, w, cx));
-                }
+                d.focus_workspace_tools(w, cx);
             }))
             .on_action(cx.listener(|_, _: &crate::QuitNexterm, _, cx| {
                 crate::desktop::request(crate::desktop::Command::Quit, cx);

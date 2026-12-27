@@ -1084,6 +1084,18 @@ pub(super) async fn commands(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) ->
     let tab = &active(ui, cx)?;
     until(tab, cx, "live", |t| t.files.directory.is_some()).await?;
     let all = if MAC { "cmd-a" } else { "ctrl-a" };
+    // A keyboard without a Menu key must have a path to local tools.
+    let hidden = tab.read_with(cx, |t, _| t.files.hidden)?;
+    pick(cx, "聚焦工作区工具栏").await?;
+    ensure!(tab.read_with(cx, |t, _| t.files.navigating())?);
+    press(cx, "right").await?;
+    super::activate(cx).await?;
+    until(tab, cx, "keyboard toggle", |t| t.files.hidden != hidden).await?;
+    ensure!(tab.read_with(cx, |t, _| t.files.navigating())?);
+    super::activate(cx).await?;
+    until(tab, cx, "restore file pane", |t| t.files.hidden == hidden).await?;
+    press(cx, "escape").await?;
+    ensure!(tab.update_in(cx, |t, w, _| !t.files.navigating() && t.focus.is_focused(w))?);
     pick(cx, "自定义快捷键").await?;
     press(cx, all).await?;
     text(cx, "d").await?;

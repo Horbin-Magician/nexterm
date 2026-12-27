@@ -59,6 +59,7 @@ enum Choice {
     Targets,
     Profiles,
     Files,
+    Toolbar,
     Layout,
     Network,
     Settings,
@@ -294,6 +295,7 @@ impl Editor {
                 i18n::t("监控 进程 隧道 批量执行 审计"),
             ),
             (Choice::Files, i18n::t("双栏文件管理"), ""),
+            (Choice::Toolbar, i18n::t("聚焦工作区工具栏"), ""),
             (Choice::Local, i18n::t("本地 Shell"), ""),
             (Choice::Network, i18n::t("连接与安全"), ""),
             (Choice::Layout, i18n::t("窗口与分屏"), ""),
@@ -335,6 +337,16 @@ impl Editor {
             if matches!(choice, Choice::Hide)
                 && !crate::desktop::available(cx)
                 && !cfg!(target_os = "macos")
+            {
+                continue;
+            }
+            if matches!(choice, Choice::Toolbar)
+                && (d.pane != Pane::Terminal
+                    || !d.active(cx).is_some_and(|tab| {
+                        let t = tab.read(cx);
+                        t.can_focus_tools()
+                            && (t.files.hidden || t.files.editor_focus(cx).is_none())
+                    }))
             {
                 continue;
             }
@@ -570,6 +582,7 @@ impl Workspace {
                     Choice::Local => self.open_local(w, cx),
                     Choice::Operations => self.open_ops(w, cx),
                     Choice::Files => self.open_manager(w, cx),
+                    Choice::Toolbar => self.focus_workspace_tools(w, cx),
                     Choice::Layout => self.open_layout_tools(w, cx),
                     Choice::Queue => self.toggle_queue(w, cx),
                     Choice::Shortcuts => self.open_bindings(w, cx),
