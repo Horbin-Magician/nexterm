@@ -1,0 +1,7 @@
+Q04 OpenSSH over the isolated virtual NIC (TCG), 64 MiB per direction
+idle n=100 p50=23.5ms p95=32.5ms max=43.9ms
+upload n=100 p50=32.1ms p95=54.8ms max=62.2ms
+upload 6.283s
+download n=100 p50=20.4ms p95=39.4ms max=46.4ms
+download 7.690s
+SHA-256 f83569360d3a608664174e7d5bcdd2234eab9612554acd5751343c1e752b8f6a
