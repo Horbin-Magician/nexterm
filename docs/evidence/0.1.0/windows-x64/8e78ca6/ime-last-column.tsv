@@ -1,0 +1,5 @@
+native_scale	gpui_scale	cols	rows	left	right	caret_x	caret_y	utf16
+2	1	95	26	12	800	797	240	300
+2	1.25	95	26	12	800	797	239.6	300
+2	1.5	95	26	12	800	797	240	300
+2	2	95	26	12	800	797	240	300
