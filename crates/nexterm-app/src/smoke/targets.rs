@@ -4,6 +4,7 @@ use std::{cell::RefCell, collections::HashMap, fmt::Write, rc::Rc};
 
 use anyhow::{Context as _, Result, ensure};
 use gpui::{prelude::*, *};
+use nexterm_session::profile::{Profile, ProfileId};
 
 use super::{Cx, settle, terminal};
 use crate::{
@@ -23,7 +24,7 @@ pub(crate) enum Target {
     Field { index: isize, focused: bool },
     Profile { selected: bool, candidate: bool },
     Error(&'static str),
-    ProfileId(nexterm_session::profile::ProfileId),
+    ProfileId(ProfileId),
     GroupLevel(usize),
     Tab(TabId),
     CloseTab(TabId),
@@ -141,16 +142,27 @@ impl Frame {
         Ok(*bounds)
     }
 
-    fn append_bounds(&self, report: &mut String) {
+    fn append_bounds(&self, report: &mut String, profiles: &[Profile]) -> Result<()> {
         for (target, bounds) in self.hits.borrow().iter() {
+            // Retain the identity and ordering of the fixture rows across
+            // captures, even when each run creates fresh random profile IDs.
+            if let Target::ProfileId(id) = target {
+                let index = profiles
+                    .iter()
+                    .position(|p| p.id == *id)
+                    .context("painted profile missing from the current book")?;
+                write!(report, "ProfileRow({index})")?;
+            } else {
+                write!(report, "{target:?}")?;
+            }
             let b = bounds.map(f32::from);
             writeln!(
                 report,
-                "{target:?}\t{}\t{}\t{}\t{}",
+                "\t{}\t{}\t{}\t{}",
                 b.origin.x, b.origin.y, b.size.width, b.size.height
-            )
-            .unwrap();
+            )?;
         }
+        Ok(())
     }
 }
 
@@ -192,7 +204,7 @@ pub(super) fn snapshot(window: &Window, cx: &App) -> Result<String> {
             writeln!(report, "grid\t{}\t{}", grid.cols(), grid.rows())?;
         }
     }
-    frame.append_bounds(&mut report);
+    frame.append_bounds(&mut report, desk.profiles.book.entries())?;
     Ok(report)
 }
 
@@ -300,6 +312,22 @@ pub(super) fn check_queue(cx: &mut Cx) -> Result<()> {
             })
             .count();
         ensure!(rows >= 5, "only {rows} complete queue rows at minimum size");
+        Ok(())
+    })?
+}
+
+pub(super) fn check_passphrase(cx: &mut Cx) -> Result<()> {
+    cx.update(|w, cx| {
+        let frame = Frame::current(w, cx);
+        let field = frame.find(Target::Field {
+            index: 6,
+            focused: true,
+        })?;
+        let save = frame.find(Target::Button("save-profile"))?;
+        ensure!(
+            field.size.height >= px(34.) && field.bottom() < save.top(),
+            "focused passphrase field clipped: {field:?}"
+        );
         Ok(())
     })?
 }
@@ -420,6 +448,37 @@ pub(super) async fn click_field(cx: &mut Cx, field: Entity<crate::field::Field>)
 #[cfg(test)]
 mod tests {
     use super::{Action, Bounds, Frame, Key, TabId, Target, point, px, size};
+
+    #[test]
+    fn profile_report_uses_book_position_even_when_row_order_changes() {
+        use nexterm_session::profile::{Method, Profile, ProfileId};
+        let profile = || Profile {
+            id: ProfileId::new_v4(),
+            name: "test".into(),
+            group: String::new(),
+            host: "127.0.0.1".into(),
+            port: 22,
+            user: "test".into(),
+            auth: Method::Agent,
+            key_path: None,
+        };
+        let rect = Bounds::new(point(px(4.), px(6.)), size(px(30.), px(20.)));
+        for _ in 0..2 {
+            let mut book = [profile(), profile()];
+            let frame = Frame::default();
+            let target = Target::ProfileId(book[1].id);
+            frame.hits.borrow_mut().push((target, rect));
+            let mut report = String::new();
+            frame.append_bounds(&mut report, &book).unwrap();
+            assert_eq!(report, "ProfileRow(1)\t4\t6\t30\t20\n");
+            book.swap(0, 1);
+            report.clear();
+            frame.append_bounds(&mut report, &book).unwrap();
+            assert_eq!(report, "ProfileRow(0)\t4\t6\t30\t20\n");
+            assert_eq!(frame.find(target).unwrap(), rect);
+            assert!(frame.append_bounds(&mut report, &book[1..]).is_err());
+        }
+    }
 
     #[test]
     fn missing_ambiguous_and_stale_targets_fail_closed() {

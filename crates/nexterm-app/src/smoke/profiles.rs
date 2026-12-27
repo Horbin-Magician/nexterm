@@ -917,6 +917,16 @@ async fn keyboard_form(ui: &Desk, cx: &mut Cx, port: &str, out: &Path) -> Result
             == Some(Area::Identity)
             && d.profiles.editor.identity.as_deref() == Some(Path::new(&fake)))?);
     }
+    // At minimum height a long identity pushes the passphrase below
+    // the scroll viewport. Keyboard focus must reveal the whole input.
+    press(cx, "shift-tab").await?;
+    press(cx, "shift-tab").await?;
+    settle(cx).await;
+    super::targets::check_passphrase(cx)?;
+    press(cx, "tab").await?;
+    press(cx, "tab").await?;
+    settle(cx).await;
+    super::targets::check_profile(cx, true)?;
     ui.update_in(cx, |d, _, cx| {
         d.profiles.editor.identity = None;
         cx.notify();

@@ -68,7 +68,7 @@ python tests/ui_regression.py compare target/design/d0 target/design/d1
 
 1. [smoke/targets.rs](../../crates/nexterm-app/src/smoke/targets.rs) 仅用于 `ui-smoke`。以最后绘制帧的实际可见边界派发鼠标事件。文件行使用 `Entry(TabId, directory_id, index)`，队列用带标签、代次和任务 ID 的 `QueueRow` 与 `QueueAction`，避免用行号代替身份。控件被裁掉、命中多次或帧过期均应失败。
 2. [终端](../../crates/nexterm-app/src/smoke/terminal.rs)以当前 Geometry 生成选择、滚动条和鼠标报告位置。菜单用实际菜单项，文件行高由 32 的布局决定。比较 PTY 与实测网格，历史页和 less 依据可见行数与目标行验证，不硬写原来的 93×24。
-3. [截图](../../crates/nexterm-app/src/smoke.rs)与同名 `.layout.tsv` 成对保存。`Frame` 为逻辑视口，`Field`、`Profile`、`Region`、`Error` 等记录已绘制边界、候选和焦点。真实选择器、跨屏候选窗和读屏需另行检查。仅允许测试配置、临时文件与合成剪贴板文本入图，归档时排除机器路径。
+3. [截图](../../crates/nexterm-app/src/smoke.rs)与同名 `.layout.tsv` 成对保存。`Frame` 为逻辑视口，`Field`、`Profile`、`Region`、`Error` 等记录已绘制边界、候选和焦点。`ProfileRow(n)` 使用当前配置文件中从零开始的序号，保留行顺序和可见位置，避免把每次测试新生成的 UUID 写入记录。只在同样的测试数据与保存顺序下直接比较。真实选择器、跨屏候选窗和读屏需另行检查。仅允许测试配置、临时文件与合成剪贴板文本入图，归档时排除机器路径。
 4. [采集器](../../tests/ui_regression.py)为每次采集保留独立目录，所有指定场景成功后才写完成标记。失败先查相应日志与状态，修复后换新目录重跑。发布构建不启用探针。完整截图与本机日志留在 `target`，仓库只收经复核的图片与数值样本。
 
 ## 性能判定
