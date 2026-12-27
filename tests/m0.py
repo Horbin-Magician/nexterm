@@ -164,6 +164,8 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
         # Integration tests enable individual faults with marker files in
         # the parent of the SFTP root. A demo client cannot create them.
         def open(self, path, pflags, attrs):
+            if self.native_input and not (pflags & asyncssh.FXF_WRITE):
+                record("read-sample" if path.endswith("欢迎.txt".encode()) else "read-other")
             if (root / "read-only").exists() and pflags & asyncssh.FXF_WRITE:
                 raise asyncssh.SFTPPermissionDenied("fixture is read-only")
             return super().open(path, pflags, attrs)

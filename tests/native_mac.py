@@ -26,6 +26,9 @@ class Window:
         self.call(name)
         time.sleep(.28)
 
+    def clipboard(self, action):
+        self.key(action)
+
     def text(self, value):
         self.key({"echo m1-only-once": "echo", "exit": "exit"}[value])
 

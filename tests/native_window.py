@@ -105,7 +105,7 @@ def prepare(root, packaged):
     return cfg, args, profiles, downloads / token / file.name, sha256(payload).digest()
 
 
-def exercise(app, root, packaged, dialogs):
+def exercise(app, root, packaged, dialogs, clipboard):
     if WIN:
         from native_win import Window
     else:
@@ -155,9 +155,12 @@ def exercise(app, root, packaged, dialogs):
         window.text("echo m1-only-once")
         window.key("enter")
         wait("Terminal input delivered", lambda: "single-command" in trace(root))
+        if clipboard:
+            import native_clipboard
+            native_clipboard.exercise(window, wait, lambda: trace(root))
         if dialogs:
             import native_dialogs
-            native_dialogs.exercise(window, root, wait)
+            native_dialogs.exercise(window, root, wait, lambda: trace(root))
         preview(window, upload=False)
         if target.parent.exists():
             raise AssertionError("download before confirmation")
@@ -207,7 +210,9 @@ def exercise(app, root, packaged, dialogs):
             proc.wait(timeout=15)
 
 
-async def main(packaged, dialogs):
+async def main(packaged, dialogs, clipboard):
+    if clipboard and not (packaged and window_check.hosted()):
+        raise RuntimeError("native clipboard requires a disposable packaged runner")
     if dialogs and not (WIN and packaged and window_check.hosted()):
         raise RuntimeError("native dialogs require a disposable packaged Windows runner")
     if not WIN and not (sys.platform == "darwin" and packaged and window_check.hosted()):
@@ -216,13 +221,14 @@ async def main(packaged, dialogs):
         root = Path(tmp).resolve()
         app = executable(root, packaged)
         async with fixture(root):
-            await asyncio.to_thread(exercise, app, root, packaged, dialogs)
+            await asyncio.to_thread(exercise, app, root, packaged, dialogs, clipboard)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--packaged", action="store_true")
     parser.add_argument("--dialogs", action="store_true", help="also exercise native Windows file dialogs")
+    parser.add_argument("--clipboard", action="store_true", help="verify cross-process text on a disposable runner")
     options = parser.parse_args()
     with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
-        runner.run(main(options.packaged, options.dialogs))
+        runner.run(main(options.packaged, options.dialogs, options.clipboard))

@@ -2,6 +2,7 @@
 import ctypes
 from ctypes import wintypes as win
 import os
+from pathlib import Path
 import time
 
 import window_check
@@ -52,7 +53,19 @@ class Dialogs:
         if not self.owned(hwnd) or not self.api.PostMessageW(hwnd, msg, 0, 0):
             raise RuntimeError("file dialog no longer belongs to the test window")
 
-    def choose(self, wait, paths=()):
+    def message(self, hwnd, msg, first, second):
+        reply = ctypes.c_size_t()
+        if not self.owned(hwnd) or not self.api.SendMessageTimeoutW(
+                hwnd, msg, first, second, 2, 3000, ctypes.byref(reply)):
+            raise RuntimeError("native file name control is unavailable")
+        return reply.value
+
+    def filename(self, hwnd):
+        value = ctypes.create_unicode_buffer(2048)
+        self.message(hwnd, 0xD, len(value), ctypes.addressof(value))  # WM_GETTEXT
+        return value.value
+
+    def choose(self, wait, paths=(), *, use_suggestion=False):
         found = []
 
         def opened():
@@ -62,7 +75,7 @@ class Dialogs:
         wait("Observed native file dialog", opened)
         dlg, = found
         time.sleep(.6)
-        if not paths:
+        if not paths and not use_suggestion:
             self.post(dlg, 0x10)  # WM_CLOSE, cancel without choosing anything
         else:
             children = self.children(dlg)
@@ -72,20 +85,26 @@ class Dialogs:
             if len(edits) != 1 or len(buttons) != 1:
                 roles = [(self.kind(h), self.api.GetDlgCtrlID(h)) for h in children]
                 raise RuntimeError(f"expected one file name input and OK button, got {roles}")
-            # FileOpenDialog accepts quoted absolute names for multi-select.
-            value = str(paths[0]) if len(paths) == 1 else " ".join(f'"{p}"' for p in paths)
-            data = ctypes.create_unicode_buffer(value)
-            reply = ctypes.c_size_t()
-            if not self.owned(edits[0]) or not self.api.SendMessageTimeoutW(
-                    edits[0], 0xC, 0, ctypes.addressof(data), 2, 3000, ctypes.byref(reply)) or not reply.value:
-                raise RuntimeError("failed to fill the native file name field")
-            time.sleep(.3)
+            field, = edits
+            if use_suggestion:
+                if self.filename(field) not in ("欢迎.txt", "欢迎"):
+                    raise AssertionError("unexpected suggested file name")
+            else:
+                value = str(paths[0]) if len(paths) == 1 else " ".join(f'"{p}"' for p in paths)
+                # EM_REPLACESEL sends the edit notification too. Changing the
+                # window text alone need not update the shell's file selection.
+                data = ctypes.create_unicode_buffer(value)
+                self.message(field, 0xB1, 0, -1)  # EM_SETSEL, select all
+                self.message(field, 0xC2, 1, ctypes.addressof(data))
+                time.sleep(.35)
+                if self.filename(field) != value:
+                    raise RuntimeError("native file name control rejected the chosen paths")
             self.post(buttons[0], 0xF5)  # BM_CLICK
         wait("File dialog closed", lambda: not self.owned(dlg))
         time.sleep(.6)
 
 
-def exercise(window, root, wait):
+def exercise(window, root, wait, events):
     dialogs = Dialogs(window)
     remote = root / "remote"
     before = set(remote.iterdir())
@@ -94,13 +113,25 @@ def exercise(window, root, wait):
     if {f for f in before if f.is_file()} != {source} or len(before) != 3 or dest.exists():
         raise RuntimeError("unexpected native picker fixture")
     # The temporary SFTP root contains two folders followed by one file.
-    for cancel in (True, False):
-        window.click(window.width - 110, 288)
-        dialogs.choose(wait, () if cancel else (dest,))
-        if cancel and dest.exists():
-            raise AssertionError("save dialog cancel wrote a file")
+    downloads = Path.home() / "Downloads"
+    suggested = downloads / source.name
+    if suggested.exists() or suggested.is_symlink() or downloads.resolve() != downloads:
+        raise RuntimeError("expected a fresh disposable download directory")
+    window.click(window.width - 110, 288)
+    dialogs.choose(wait)
+    if dest.exists() or suggested.exists() or "read-sample" in events():
+        raise AssertionError("save dialog cancel started a transfer")
+    window.click(window.width - 110, 288)
+    dialogs.choose(wait, use_suggestion=True)
+    wait("Suggested name downloaded", suggested.is_file)
+    assert suggested.read_bytes() == source.read_bytes()
+    # Keep the isolated download directory empty for the manager round trip.
+    suggested.unlink()
+    window.click(window.width - 110, 288)
+    dialogs.choose(wait, (dest,))
     wait("Native Save As completed", dest.is_file)
     assert dest.read_bytes() == source.read_bytes()
+    assert events().count("read-sample") == 2
     samples = root / "native-picker"
     samples.mkdir()
     paths = [samples / name for name in ("empty.txt", "中文 上传.bin", "space file.dat")]

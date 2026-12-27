@@ -34,7 +34,7 @@ cargo build --workspace --release --locked
 - 需要图形桌面时运行 `python tests/desktop.py`，或用 `python tests/desktop.py --only m5 m6 m8-manage` 选择一组。`NEXTERM_SMOKE_COMPACT=1` 可复测 1024 × 653 窗口。界面基线另见[设计回归](docs/design/validation.md)。使用受控桌面，避免测试期间操作测试窗口。
 - `python tests/desktop.py --large` 加入 1 和 10 GiB 往返。普通数据约需 31 GiB 临时空间。macOS 托管机加 `--paced`，使两种文件大小的 SFTP 测试服务均限速 64 MiB/s，给 100 次独立回显留出时间。默认不限速。可选 `--sparse` 降到约 12 GiB，仍会实际传输和校验全部字节。磁盘不足时检查 `results.tsv` 中的跳过记录。
 - Windows 外部输入回归先用 `cargo build --locked --features ui-smoke --bin nexterm`，再运行 `python tests/native_window.py`。脚本仅向自己的测试窗口投递按键和点击，临时目录作为会话配置与下载起点。设置 `NEXTERM_SMOKE_COMPACT=1` 可以在 1024 × 653 的客户区复测。实际发行 ZIP 的 `--packaged` 路径限单独的 GitHub 托管作业，使用一次性账户。macOS 先[检查事件权限](https://developer.apple.com/documentation/coregraphics/cgpreflightposteventaccess%28%29)再向[本次程序](https://developer.apple.com/documentation/coregraphics/cgevent/posttopid%28_%3A%29)投递。Mac 通过方向键选择目录、⌘↵ 预览、再次 ⌘↵ 确认，Windows 通过点击选择和确认。服务端分别记录打开目录和发起扫描，确认前检查目标尚未创建。权限缺失时只确认 CLI 启动没有自动登录、程序退出并保留配置，额外操作明确记录为跳过。
-- 向分支推送时，在最后一条提交信息里加 `[native-dialogs]` 可单独启用两个 ZIP 桌面作业，Windows 同时执行 `--dialogs`。它在本次测试进程拥有的系统对话框中先取消再确认另存，随后取消再多选上传，核对空文件、空格和中文名称、二进制内容及目标清单。只在一次性托管 Windows 上启用。
+- 向分支推送时，在最后一条提交信息里加 `[native-dialogs]` 可单独启用两个 ZIP 桌面作业，仅在一次性托管桌面启用。两端用 `--clipboard` 检查独立进程设置的中文文本、粘贴后手动回车、回显和复制，不读原剪贴板内容，测试结束清空。Windows 另用 `--dialogs` 在本次进程拥有的系统对话框中取消保存、按建议名称保存、指定新路径、取消上传后多选上传，核对空文件、空格和中文名称、二进制内容及目标清单。
 - 性能、稳定性、Windows Credential Manager 与 macOS Keychain、受限 QEMU Linux 来宾复测见[平台验证](docs/verification.md)。凭据库用例仅在可用的隔离账户中执行。`--fetch` 需要联网下载固定摘要的来宾资源。
 - 窗口脚本会重新构建启用 `ui-smoke` 的可执行文件。`--prebuilt` 只接受同版本的 Release 测试程序。`tests/quality.py` 还需要以相同参数构建 `--example key_echo`。发布前重新执行普通的 `cargo build --workspace --release --locked`。
 

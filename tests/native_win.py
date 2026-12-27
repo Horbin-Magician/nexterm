@@ -49,8 +49,8 @@ class Window:
             raise ctypes.WinError(ctypes.get_last_error())
 
     def key(self, name):
-        code, scan = {"enter": (13, 28), "escape": (27, 1)}[name]
-        param = 1 | scan << 16
+        code, scan = {"enter": (13, 28), "escape": (27, 1), "down": (40, 80)}[name]
+        param = 1 | scan << 16 | (int(name == "down") << 24)
         self.post(0x100, code, param)
         self.post(0x101, code, 0xC0000000 | param)
         time.sleep(.28)
@@ -60,13 +60,21 @@ class Window:
             self.post(0x102, ord(ch), 1)
         time.sleep(.3)
 
-    def click(self, x, y):
+    def clipboard(self, action):
+        # No global modifier state. Reach Copy, Paste and Select All from
+        # the terminal context menu using only this window's event queue.
+        self.click(160, 162, right=True)
+        for _ in range({"copy": 1, "paste": 2, "all": 3}[action]):
+            self.key("down")
+        self.key("enter")
+
+    def click(self, x, y, *, right=False):
         if not (0 <= x < self.width and 0 <= y < self.height):
             raise ValueError("point outside test window")
         at = round(x * self.scale) | round(y * self.scale) << 16
         self.post(0x200, 0, at)
-        self.post(0x201, 1, at)
-        self.post(0x202, 0, at)
+        self.post(0x204 if right else 0x201, 2 if right else 1, at)
+        self.post(0x205 if right else 0x202, 0, at)
         time.sleep(.45)
 
     def files(self):

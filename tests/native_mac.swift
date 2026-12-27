@@ -67,6 +67,9 @@ switch action {
 case "enter": key(36)
 case "escape": key(53)
 case "files": key(5, [.maskCommand, .maskShift])
+case "all": key(0, [.maskCommand])
+case "copy": key(8, [.maskCommand])
+case "paste": key(9, [.maskCommand])
 case "echo":
     for code: CGKeyCode in [14, 8, 4, 31, 49, 46, 18, 27, 31, 45, 37, 16, 27, 31, 45, 8, 14] {
         key(code)
