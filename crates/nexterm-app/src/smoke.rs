@@ -35,6 +35,8 @@ pub(super) fn test_directory() -> Option<std::path::PathBuf> {
     matches!(
         mode.to_str()?,
         "--demo"
+            | "--quality-echo"
+            | "--quality-output"
             | "--quality-start"
             | "--quality-idle"
             | "--bench"
@@ -112,6 +114,10 @@ pub fn start(window: &Window, cx: &mut Context<Workspace>) {
     cx.spawn_in(window, async move |ui, cx| {
         let result = if matches!(mode.as_str(), "--quality-start" | "--quality-idle") {
             quality::startup(&ui, cx, &root, mode == "--quality-idle").await
+        } else if mode == "--quality-echo" {
+            quality::echo(&ui, cx, &root, &output).await
+        } else if mode == "--quality-output" {
+            quality::output(&ui, cx, &root, &output).await
         } else if mode == "--m5" {
             roadmap::terminal(&ui, cx, &root, &output).await
         } else if mode == "--m7-retry" {
@@ -161,7 +167,7 @@ pub fn start(window: &Window, cx: &mut Context<Workspace>) {
         };
         if let Err(err) = &result {
             eprintln!("GUI smoke failure: {err:#}");
-            if mode == "--tabs-soak" {
+            if mode == "--tabs-soak" || mode.starts_with("--quality-") {
                 let _ = fs::write(output.join("failure.txt"), format!("{err:#}"));
             }
         }

@@ -62,6 +62,8 @@ pub struct Surface {
     focused: bool,
     #[cfg(feature = "ui-smoke")]
     pub painted: Option<(Arc<Frame>, std::time::Instant)>,
+    #[cfg(feature = "ui-smoke")]
+    pub scroll_trace: Option<Vec<(usize, std::time::Instant)>>,
     // Only the M2 test driver opts in. Automated checks never read from or
     // replace the user's system clipboard.
     #[cfg(feature = "ui-smoke")]
@@ -302,7 +304,13 @@ impl Tab {
             .as_ref()
             .is_none_or(|(old, _)| !Arc::ptr_eq(old, frame))
         {
-            self.surface.painted = Some((frame.clone(), std::time::Instant::now()));
+            let painted = std::time::Instant::now();
+            if let Some(trace) = self.surface.scroll_trace.as_mut()
+                && trace.last().is_none_or(|&(at, _)| at != frame.offset)
+            {
+                trace.push((frame.offset, painted));
+            }
+            self.surface.painted = Some((frame.clone(), painted));
         }
     }
 }

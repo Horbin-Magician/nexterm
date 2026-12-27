@@ -335,6 +335,18 @@ PAGE 4096
             elif command == "m2-history":
                 for i in range(180):
                     out.write(f"\033[36mrow-{i:03d}\033[0m  中文日志  |  session {i:03d}\n")
+            elif command == "q05-stream" and (root / "quality").exists():
+                loop = asyncio.get_running_loop()
+                begin = loop.time()
+                # 20 numbered lines every 10 ms without accumulating timer drift.
+                for batch in range(6000):
+                    await asyncio.sleep(max(0, begin + batch / 100 - loop.time()))
+                    out.write("".join(f"q05-{i:06} {i:069}\n"
+                                      for i in range(batch * 20, batch * 20 + 20)))
+                    await out.drain()
+                await asyncio.sleep(max(0, begin + 60 - loop.time()))
+                (root / "stream-seconds").write_text(f"{loop.time() - begin:.5f}")
+                out.write("q05-complete\n")
             elif command == "m5-sample":
                 for n, level in enumerate(("Error", "ERROR", "error")):
                     out.write(f"{level}  {n:03d}  " + "中文测试" * 38 + "日志结尾\n")

@@ -1,8 +1,10 @@
-"""Native Release probes for Q01 and Q02. No sampling in the measured process.
+"""Native Release probes for Q01–Q03 and Q05. CPU and RSS are measured externally.
 
 Each cold start has a fresh configuration directory and process. The OS page
 cache is not flushed. The idle probe has the native tray enabled and no tabs.
 """
+import argparse
+import asyncio
 from datetime import datetime, timezone
 from hashlib import sha256
 import os
@@ -14,7 +16,7 @@ import subprocess
 import tempfile
 import time
 
-from m0 import CARGO, PROJECT
+from m0 import CARGO, PROJECT, fixture
 from soak import measure
 
 
@@ -94,12 +96,14 @@ def launch(binary, output, sample_idle=False):
 
 def prepare():
     target = Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve()
-    subprocess.run([CARGO, "build", "--locked", "--release", "--features", "ui-smoke"],
-                   cwd=PROJECT, check=True)
+    subprocess.run([CARGO, "build", "--locked", "--release", "--features", "ui-smoke",
+                    "--bin", "nexterm", "--example", "key_echo"], cwd=PROJECT, check=True)
     output = target / "quality" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     output.mkdir(parents=True)
     binary = output / ("nexterm.exe" if os.name == "nt" else "nexterm")
     shutil.copy2(target / "release" / binary.name, binary)
+    probe = "key_echo" + binary.suffix
+    shutil.copy2(target / "release" / "examples" / probe, output / probe)
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=PROJECT, text=True).strip()
     dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=PROJECT))
     meta = (f"{revision} dirty={dirty} release ui-smoke\n{platform.platform()} {platform.machine()}\n"
@@ -127,5 +131,38 @@ def startup(binary, output):
     (output / "summary.txt").write_text(f"{q01}\n{q02}\n", encoding="utf-8")
 
 
+async def terminal(binary, output, probe):
+    with tempfile.TemporaryDirectory(prefix="nexterm-terminal-") as path:
+        root = Path(path).resolve()
+        marker = root / (probe + ".passed")
+        argv = [binary, "--quality-" + probe, root, output]
+        if probe == "echo":
+            env = dict(os.environ, NEXTERM_ECHO_FIXTURE="1")
+            await asyncio.to_thread(subprocess.run, argv, timeout=75, check=True, env=env)
+        else:
+            (root / "quality").touch()
+            (root / "preferences.toml").write_text(
+                "schema_version = 1\n[settings.terminal]\nhistory = 100000\n")
+            async with fixture(root):
+                await asyncio.to_thread(subprocess.run, argv, timeout=150, check=True)
+        if not marker.is_file():
+            reason = output / "failure.txt"
+            message = reason.read_text(encoding="utf-8") if reason.exists() else "no marker"
+            raise RuntimeError(f"client did not complete {probe}: {message}")
+        message = marker.read_text(encoding="utf-8")
+        print(message, flush=True)
+        (output / (probe + ".txt")).write_text(message + "\n", encoding="utf-8")
+
+
 if __name__ == "__main__":
-    startup(*prepare())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("modes", nargs="*", choices=["startup", "echo", "output"],
+                        default=["startup", "echo", "output"])
+    options = parser.parse_args()
+    exe, directory = prepare()
+    for mode in options.modes:
+        if mode == "startup":
+            startup(exe, directory)
+        else:
+            with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+                runner.run(terminal(exe, directory, mode))

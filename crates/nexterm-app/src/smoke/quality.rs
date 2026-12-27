@@ -1,5 +1,5 @@
 //! Release-only measurements driven by tests/quality.py in isolated roots.
-//! Time the real GPUI keystroke path. No SSH fixture is used here.
+//! Time real GPUI keystrokes on the local PTY, and load a loopback SSH stream.
 use super::{Cx, Desk, targets};
 use anyhow::{Result, ensure};
 use gpui::Keystroke;
@@ -66,5 +66,278 @@ pub(super) async fn startup(ui: &Desk, cx: &mut Cx, root: &Path, idle: bool) -> 
         );
         fs::write(root.join("idle.passed"), "single empty workspace")?;
     }
+    Ok(())
+}
+
+use super::{
+    Phase, Ui, active, press, run, settle, text, until, until_root, wait_for, wait_with_limit,
+};
+use nexterm_session::{Input, Pattern, ViewAction};
+use std::fmt::Write as _;
+
+pub(super) async fn echo(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    until_root(ui, cx, "empty book", |d| !d.profiles.busy).await?;
+    let path = out.join(if cfg!(windows) {
+        "key_echo.exe"
+    } else {
+        "key_echo"
+    });
+    ensure!(path.is_absolute() && path.is_file());
+    press(
+        cx,
+        if cfg!(target_os = "macos") {
+            "cmd-shift-u"
+        } else {
+            "ctrl-shift-u"
+        },
+    )
+    .await?;
+    text(cx, root.to_str().unwrap()).await?;
+    press(cx, "shift-tab").await?;
+    text(cx, path.to_str().unwrap()).await?;
+    press(
+        cx,
+        if cfg!(target_os = "macos") {
+            "cmd-enter"
+        } else {
+            "ctrl-enter"
+        },
+    )
+    .await?;
+    until_root(ui, cx, "local tab", |d| d.tabs.len() == 1).await?;
+    let tab = &active(ui, cx)?;
+    wait_for(tab, cx, "native echo ready", |t| {
+        t.local.is_some()
+            && t.surface
+                .painted
+                .as_ref()
+                .is_some_and(|(frame, _)| frame.text().contains("probe-ready"))
+    })
+    .await?;
+    let mut data = String::from("sample\tms\n");
+    let mut latencies = Vec::with_capacity(100);
+    for i in 0..100 {
+        // Vary the inter-key interval so input isn't phase-locked to vsync.
+        cx.background_executor()
+            .timer(Duration::from_millis(21 + 17 * i % 29))
+            .await;
+        let expected = format!("local-{i:03}=x");
+        let key = Keystroke::parse("x")?;
+        let start = Instant::now();
+        ensure!(cx.update(|w, cx| w.dispatch_keystroke(key, cx))?);
+        wait_for(tab, cx, "local paint", |t| {
+            t.surface
+                .painted
+                .as_ref()
+                .is_some_and(|(frame, _)| frame.text().contains(&expected))
+        })
+        .await?;
+        let elapsed = tab
+            .read_with(cx, |t, _| t.surface.painted.as_ref().unwrap().1 - start)?
+            .as_secs_f64()
+            * 1000.;
+        writeln!(data, "{i}\t{elapsed:.3}")?;
+        latencies.push(elapsed);
+    }
+    fs::write(out.join("echo.tsv"), data)?;
+    latencies.sort_by(f64::total_cmp);
+    press(cx, "q").await?;
+    until(tab, cx, "local exit", |t| t.phase == Phase::Closed).await?;
+    fs::write(
+        root.join("echo.passed"),
+        format!(
+            "Q03 native PTY echo n=100 p50={:.3}ms p95={:.3}ms max={:.3}ms pass={}",
+            latencies[49],
+            latencies[94],
+            latencies[99],
+            latencies[94] < 16.
+        ),
+    )?;
+    Ok(())
+}
+
+// Measure actual distinct painted scroll positions. Do not count queued
+// wheel events, draws of the same frame or unrelated UI repaints.
+async fn scrolling(tab: &Ui, cx: &mut Cx, out: &Path) -> Result<String> {
+    tab.update_in(cx, |t, _, _| {
+        t.surface.scroll_trace = Some(Vec::with_capacity(4096))
+    })?;
+    let begin = Instant::now();
+    let duration = Duration::from_secs(30);
+    while begin.elapsed() < duration {
+        tab.update_in(cx, |t, _, _| t.send(Input::View(ViewAction::Scroll(2))))?;
+        cx.background_executor()
+            .timer(Duration::from_millis(6))
+            .await;
+    }
+    let trace = tab.update_in(cx, |t, _, _| t.surface.scroll_trace.take().unwrap())?;
+    let mut previous = begin;
+    let mut data = String::from("offset\telapsed_ms\tgap_ms\n");
+    let mut max_gap = Duration::ZERO;
+    let mut count = 0;
+    for (line, painted) in trace {
+        if line == 0 || painted > begin + duration {
+            continue;
+        }
+        let gap = painted - previous;
+        previous = painted;
+        max_gap = max_gap.max(gap);
+        count += 1;
+        writeln!(
+            data,
+            "{line}\t{:.3}\t{:.3}",
+            (painted - begin).as_secs_f64() * 1000.,
+            gap.as_secs_f64() * 1000.
+        )?;
+    }
+    max_gap = max_gap.max(begin + duration - previous);
+    ensure!(count > 0, "no painted scroll frames");
+    fs::write(out.join("scroll.tsv"), data)?;
+    Ok(format!(
+        "Q03 scroll frames={count} seconds=30 fps={:.2} longest={:.2}ms pass={}",
+        count as f64 / 30.,
+        max_gap.as_secs_f64() * 1000.,
+        count >= 1800
+    ))
+}
+
+pub(super) async fn output(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    run(ui, cx, root, out, true, false).await?;
+    let tab = &active(ui, cx)?;
+    wait_for(tab, cx, "active terminal", |t| {
+        t.phase == Phase::Live && t.files.directory.is_some()
+    })
+    .await?;
+    tab.update_in(cx, |t, _, cx| {
+        t.files.hidden = true;
+        t.surface.test_clipboard = Some(String::new());
+        cx.notify();
+    })?;
+    settle(cx).await;
+    let mac = cfg!(target_os = "macos");
+    let find = if mac { "cmd-f" } else { "ctrl-shift-f" };
+    text(cx, "q05-stream").await?;
+    let started = Instant::now();
+    press(cx, "enter").await?;
+    wait_for(tab, cx, "first 4000 lines", |t| {
+        t.frame.as_ref().is_some_and(|f| f.history >= 4000)
+    })
+    .await?;
+    press(cx, find).await?;
+    text(cx, "q05-000143").await?;
+    let requested = Instant::now();
+    wait_for(tab, cx, "match during output", |t| {
+        t.find_status() == "1 / 1" && t.find_is_snapshot()
+    })
+    .await?;
+    let latency = requested.elapsed().as_millis();
+    targets::click(cx, targets::Target::Button("find-copy")).await?;
+    ensure!(tab.read_with(cx, |t, _| t.surface.test_clipboard.as_deref()
+        == Some("q05-000143"))?);
+    press(cx, if mac { "cmd-a" } else { "ctrl-a" }).await?;
+    text(cx, "q05-").await?;
+    super::composition_key(cx, "escape")?;
+    ensure!(tab.read_with(cx, |t, _| !t.find_open())?);
+    tab.update_in(cx, |t, _, _| t.send(Input::View(ViewAction::PageUp)))?;
+    wait_for(tab, cx, "scroll in stream", |t| {
+        t.frame.as_ref().is_some_and(|f| f.offset > 0)
+    })
+    .await?;
+    tab.update_in(cx, |t, _, _| t.send(Input::View(ViewAction::Bottom)))?;
+    wait_for(tab, cx, "return live", |t| {
+        t.frame.as_ref().is_some_and(|f| f.offset == 0)
+    })
+    .await?;
+    wait_with_limit(tab, cx, "full history", Duration::from_secs(62), |t| {
+        t.frame.as_ref().is_some_and(|f| f.history == 100_000)
+    })
+    .await?;
+    // Keep this search open. At quiescence it must automatically update
+    // to the final revision and jump to a row that survived eviction.
+    press(cx, find).await?;
+    text(cx, "q05-090000").await?;
+    wait_for(tab, cx, "late match", |t| {
+        t.find_status() == "1 / 1" && t.find_is_snapshot()
+    })
+    .await?;
+    ensure!(
+        !root.join("stream-seconds").exists(),
+        "match starved until stream ended"
+    );
+    wait_with_limit(
+        tab,
+        cx,
+        "automatic refresh after output",
+        Duration::from_secs(21),
+        |t| {
+            root.join("stream-seconds").exists()
+                && !t.find_is_snapshot()
+                && t.find_status() == "1 / 1"
+                && t.frame
+                    .as_ref()
+                    .is_some_and(|f| f.text().contains("q05-090000"))
+        },
+    )
+    .await?;
+    // Inspect the fixed geometry at saturation. Closing the find bar
+    // grows the viewport and legitimately moves history rows into view.
+    tab.update_in(cx, |t, _, _| t.send(Input::View(ViewAction::Bottom)))?;
+    wait_for(tab, cx, "last painted line", |t| {
+        t.surface
+            .painted
+            .as_ref()
+            .is_some_and(|(f, _)| f.text().contains("q05-complete"))
+    })
+    .await?;
+    let elapsed = started.elapsed().as_secs_f64();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let (history, rows, cols) = tab.read_with(cx, |t, _| {
+        t.session.as_ref().unwrap().send(Input::Snapshot(tx))?;
+        let f = t.frame.as_ref().unwrap();
+        Ok::<_, anyhow::Error>((f.history, f.size.rows(), f.size.cols()))
+    })??;
+    ensure!(
+        history == 100_000 && cols > 80,
+        "unexpected geometry {cols}x{rows}, history {history}"
+    );
+    let snapshot = rx.await?.map_err(anyhow::Error::msg)?;
+    let count = cx
+        .background_executor()
+        .spawn(async move {
+            let pattern = Pattern::new(r"^q05-[0-9]{6} [0-9]{69}$", true, true)
+                .map_err(anyhow::Error::msg)?;
+            let hits = snapshot.find(&pattern, || false).unwrap();
+            let count = hits.matches.len();
+            ensure!(
+                count >= history && count <= history + rows as usize,
+                "only {count} numbered 80-column rows retained"
+            );
+            for (i, m) in hits.matches.iter().enumerate() {
+                let n = 120_000 - count + i;
+                let expected = format!("q05-{n:06} {n:069}");
+                ensure!(snapshot.matched_text(m) == Some(&expected), "gap at {n}");
+            }
+            Ok::<_, anyhow::Error>(count)
+        })
+        .await?;
+    let summary = format!(
+        "Q05 120000 rows x 80 columns in {}s, checked {count} consecutive rows through 119999, {cols}x{rows}, history={history}, first search={latency}ms, refreshed in {elapsed:.3}s",
+        fs::read_to_string(root.join("stream-seconds"))?
+    );
+    fs::write(out.join("stream.txt"), &summary)?;
+    press(cx, "escape").await?;
+    settle(cx).await;
+    ensure!(
+        tab.read_with(cx, |t, _| t.frame.as_ref().is_some_and(|f| f.history
+            + f.size.rows() as usize
+            == history + rows as usize))?,
+        "find bar resize lost retained rows"
+    );
+    let scroll = scrolling(tab, cx, out).await?;
+    tab.update_in(cx, |t, _, _| t.send(Input::View(ViewAction::Bottom)))?;
+    text(cx, "exit").await?;
+    press(cx, "enter").await?;
+    until(tab, cx, "stream exit", |t| t.phase == Phase::Closed).await?;
+    fs::write(root.join("output.passed"), format!("{summary}\n{scroll}"))?;
     Ok(())
 }

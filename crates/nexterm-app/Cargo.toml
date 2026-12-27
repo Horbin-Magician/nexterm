@@ -10,6 +10,10 @@ repository.workspace = true
 name = "nexterm"
 path = "src/main.rs"
 
+[[example]]
+name = "key_echo"
+required-features = ["ui-smoke"]
+
 [features]
 ui-smoke = ["gpui_platform/test-support"]
 
@@ -43,6 +47,9 @@ image = {version = "0.25", default-features = false, features = ["png"]}
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
 windows-sys = {version = "0.61", features = ["Win32_UI_WindowsAndMessaging"]}
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = { version = "0.1.34", default-features = false }
