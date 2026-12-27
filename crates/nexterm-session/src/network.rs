@@ -1,0 +1,406 @@
+//! Non-secret connection policy and immutable per-pane routing plans.
+//! A stored credential is bound to the exact destination, account and method.
+//! Credentials are obtained from the OS only after successful host verification.
+use crate::{
+    Connection, Trust,
+    profile::{Method, Profile, ProfileBook, ProfileId},
+};
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, HashSet},
+    path::PathBuf,
+    time::Duration,
+};
+use zeroize::Zeroizing;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Policy {
+    pub timeout: Option<u16>,
+    pub keepalive: Option<u16>,
+    pub max_misses: Option<u8>,
+    pub retries: Option<u8>,
+    pub backoff: Option<u16>,
+}
+
+impl Policy {
+    pub const DEFAULTS: Self = Self {
+        timeout: Some(15),
+        keepalive: Some(20),
+        max_misses: Some(3),
+        retries: Some(0),
+        backoff: Some(2),
+    };
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.timeout.is_none_or(|v| (1..=300).contains(&v)),
+            "连接超时应为 1–300 秒"
+        );
+        ensure!(
+            self.keepalive.is_none_or(|v| v <= 3600),
+            "心跳间隔应为 0–3600 秒，0 为关闭"
+        );
+        ensure!(
+            self.max_misses.is_none_or(|v| (1..=20).contains(&v)),
+            "心跳失联阈值应为 1–20 次"
+        );
+        ensure!(
+            self.retries.is_none_or(|v| v <= 10),
+            "自动重试应为 0–10 次，0 为关闭"
+        );
+        ensure!(
+            self.backoff.is_none_or(|v| (1..=300).contains(&v)),
+            "初始退避应为 1–300 秒"
+        );
+        Ok(())
+    }
+    fn inherit(&mut self, parent: &Self) {
+        self.timeout = self.timeout.or(parent.timeout);
+        self.keepalive = self.keepalive.or(parent.keepalive);
+        self.max_misses = self.max_misses.or(parent.max_misses);
+        self.retries = self.retries.or(parent.retries);
+        self.backoff = self.backoff.or(parent.backoff);
+    }
+    pub fn limit(self) -> Duration {
+        Duration::from_secs(self.timeout.unwrap_or(15).into())
+    }
+    /// completed is the number of *retries* already started, excluding the first connection.
+    pub fn delay(self, completed: u8) -> Option<Duration> {
+        (completed < self.retries.unwrap_or(0)).then(|| {
+            let base = u64::from(self.backoff.unwrap_or(2));
+            Duration::from_secs((base << completed.min(10)).min(300))
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProxyKind {
+    Socks5,
+    Http,
+}
+impl ProxyKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Socks5 => "SOCKS5",
+            Self::Http => "HTTP CONNECT",
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Proxy {
+    pub kind: ProxyKind,
+    pub host: String,
+    pub port: u16,
+}
+impl Proxy {
+    fn validate(&self) -> Result<()> {
+        crate::validate_target(&self.host, self.port, "proxy").context("代理地址无效")
+    }
+    pub fn address(&self) -> String {
+        format!(
+            "{} {}",
+            self.kind.label(),
+            crate::proxy::address(&self.host, self.port)
+        )
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Link {
+    pub jump: Option<ProfileId>,
+    pub proxy: Option<Proxy>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VaultItem {
+    pub label: String,
+    pub method: Method,
+}
+
+/// Keep binding data separate from display metadata. Saving changes to the
+/// user, host, key or authentication method intentionally drops this grant.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Binding {
+    id: ProfileId,
+    host: String,
+    port: u16,
+    user: String,
+    method: Method,
+    key_path: Option<PathBuf>,
+}
+impl Binding {
+    fn matches(&self, p: &Profile) -> bool {
+        self.host == p.host
+            && self.port == p.port
+            && self.user == p.user
+            && self.method == p.auth
+            && self.key_path == p.key_path
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Network {
+    pub default: Policy,
+    pub groups: BTreeMap<String, Policy>,
+    pub sessions: BTreeMap<ProfileId, Policy>,
+    pub links: BTreeMap<ProfileId, Link>,
+    pub vault: BTreeMap<ProfileId, VaultItem>,
+    bindings: BTreeMap<ProfileId, Binding>,
+}
+impl Network {
+    pub(crate) fn is_empty(&self) -> bool {
+        self == &Self::default()
+    }
+    pub fn resolve(&self, profile: &Profile) -> Policy {
+        let mut p = self.sessions.get(&profile.id).copied().unwrap_or_default();
+        let mut group = profile.group.as_str();
+        while !group.is_empty() {
+            if let Some(parent) = self.groups.get(group) {
+                p.inherit(parent);
+            }
+            group = group.rsplit_once('/').map_or("", |g| g.0)
+        }
+        p.inherit(&self.default);
+        p.inherit(&Policy::DEFAULTS);
+        p
+    }
+    pub fn reference(&self, profile: &Profile) -> Option<ProfileId> {
+        self.bindings
+            .get(&profile.id)
+            .filter(|b| b.matches(profile))
+            .map(|b| b.id)
+    }
+    pub fn users(&self, id: ProfileId) -> impl Iterator<Item = ProfileId> + '_ {
+        self.bindings
+            .iter()
+            .filter_map(move |(key, b)| (b.id == id).then_some(*key))
+    }
+    pub fn bind(&mut self, p: &Profile, id: Option<ProfileId>) -> Result<()> {
+        if let Some(id) = id {
+            ensure!(
+                p.auth.accepts_secret() && self.vault.get(&id).is_some_and(|v| v.method == p.auth),
+                "凭据与认证方式不兼容"
+            );
+            self.bindings.insert(
+                p.id,
+                Binding {
+                    id,
+                    host: p.host.clone(),
+                    port: p.port,
+                    user: p.user.clone(),
+                    method: p.auth,
+                    key_path: p.key_path.clone(),
+                },
+            );
+        } else {
+            self.bindings.remove(&p.id);
+        }
+        Ok(())
+    }
+    pub fn forget(&mut self, id: ProfileId) {
+        self.bindings.retain(|_, b| b.id != id);
+        self.vault.remove(&id);
+    }
+    pub(crate) fn invalidate(&mut self, p: &Profile) {
+        if self.reference(p).is_none() {
+            self.bindings.remove(&p.id);
+        }
+    }
+    pub(crate) fn remove(&mut self, id: ProfileId) {
+        self.sessions.remove(&id);
+        self.links.remove(&id);
+        self.bindings.remove(&id);
+        // If any incoming link remains, validation refuses the whole save.
+    }
+    pub fn validate(&self, profiles: &[Profile]) -> Result<()> {
+        let index: BTreeMap<_, _> = profiles.iter().map(|p| (p.id, p)).collect();
+        self.default.validate()?;
+        for (group, policy) in &self.groups {
+            ensure!(
+                !group.trim().is_empty() && !group.contains(char::is_control),
+                "分组名称无效"
+            );
+            policy.validate()?;
+        }
+        for (id, policy) in &self.sessions {
+            ensure!(index.contains_key(id), "网络设置引用了不存在的会话");
+            policy.validate()?;
+        }
+        for (id, item) in &self.vault {
+            ensure!(
+                !id.is_nil()
+                    && item.method.accepts_secret()
+                    && !item.label.trim().is_empty()
+                    && item.label.chars().count() <= 80
+                    && !item.label.contains(char::is_control),
+                "系统凭据引用无效"
+            );
+        }
+        for (id, b) in &self.bindings {
+            ensure!(
+                index.get(id).is_some_and(|p| b.matches(p))
+                    && self.vault.get(&b.id).is_some_and(|v| v.method == b.method),
+                "凭据授权目标已改变，请重新关联"
+            );
+        }
+        for (id, link) in &self.links {
+            ensure!(
+                link.jump.is_none() || link.proxy.is_none(),
+                "请在最外层跳板上配置代理"
+            );
+            if let Some(proxy) = &link.proxy {
+                proxy.validate()?;
+            }
+            self.chain(index.get(id).context("会话已移除")?, |key| {
+                index.get(&key).copied()
+            })?;
+        }
+        Ok(())
+    }
+    fn chain<'a>(
+        &self,
+        profile: &'a Profile,
+        lookup: impl Fn(ProfileId) -> Option<&'a Profile>,
+    ) -> Result<Vec<&'a Profile>> {
+        let mut profiles = Vec::new();
+        let mut seen = HashSet::new();
+        let mut p = profile;
+        loop {
+            let host = p
+                .host
+                .parse::<std::net::IpAddr>()
+                .map(|ip| ip.to_string())
+                .unwrap_or_else(|_| p.host.trim_end_matches('.').to_ascii_lowercase());
+            ensure!(seen.insert((host, p.port)), "跳板路径出现循环或重复主机");
+            ensure!(profiles.len() < 9, "最多使用 8 级跳板");
+            profiles.push(p);
+            let Some(jump) = self.links.get(&p.id).and_then(|l| l.jump) else {
+                break;
+            };
+            p = lookup(jump).context("跳板会话不存在或仍被引用，请先检查跳板设置")?;
+        }
+        profiles.reverse();
+        Ok(profiles)
+    }
+    pub fn plan(&self, book: &ProfileBook, profile: &Profile) -> Result<Plan> {
+        let chain = self.chain(profile, |id| book.get(id))?;
+        let proxy = self.links.get(&chain[0].id).and_then(|l| l.proxy.clone());
+        let hops = chain
+            .into_iter()
+            .map(|p| Node {
+                profile: p.clone(),
+                policy: self.resolve(p),
+                reference: self.reference(p),
+            })
+            .collect();
+        Ok(Plan { hops, proxy })
+    }
+}
+#[derive(Clone)]
+pub struct Node {
+    pub profile: Profile,
+    pub policy: Policy,
+    pub reference: Option<ProfileId>,
+}
+#[derive(Clone)]
+pub struct Plan {
+    pub hops: Vec<Node>,
+    pub proxy: Option<Proxy>,
+}
+
+impl Plan {
+    pub fn policy(&self) -> Policy {
+        self.hops.last().map_or(Policy::DEFAULTS, |h| h.policy)
+    }
+    pub fn describe(&self) -> String {
+        self.proxy
+            .iter()
+            .map(Proxy::address)
+            .chain(self.hops.iter().map(|h| h.profile.address()))
+            .collect::<Vec<_>>()
+            .join(" → ")
+    }
+    pub fn route(&self, secret: Zeroizing<String>, trust: Trust, ask: bool) -> Result<Route> {
+        ensure!(
+            self.hops.len() == 1 || matches!(trust, Trust::KnownHosts(_)),
+            "跳板和目标需要独立的主机验证"
+        );
+        let mut secret = Some(secret);
+        let mut hops = Vec::new();
+        for (index, h) in self.hops.iter().enumerate() {
+            let last = index + 1 == self.hops.len();
+            let value = if last {
+                secret.take().unwrap_or_default()
+            } else {
+                Zeroizing::default()
+            };
+            let reference = value.is_empty().then_some(h.reference).flatten();
+            let prompt = (!last || ask) && value.is_empty() && h.profile.auth.accepts_secret();
+            let connection = h.profile.connection(value, trust.clone())?;
+            hops.push(Hop {
+                connection,
+                policy: h.policy,
+                reference,
+                prompt,
+            });
+        }
+        Ok(Route {
+            hops,
+            proxy: self.proxy.clone(),
+        })
+    }
+}
+
+pub struct Hop {
+    pub connection: Connection,
+    pub policy: Policy,
+    pub reference: Option<ProfileId>,
+    pub prompt: bool,
+}
+impl From<Connection> for Hop {
+    fn from(connection: Connection) -> Self {
+        Self {
+            connection,
+            policy: Policy::DEFAULTS,
+            reference: None,
+            prompt: false,
+        }
+    }
+}
+pub struct Route {
+    pub hops: Vec<Hop>,
+    pub proxy: Option<Proxy>,
+}
+impl Route {
+    pub fn direct(connection: Connection) -> Self {
+        Self {
+            hops: vec![connection.into()],
+            proxy: None,
+        }
+    }
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            (1..=9).contains(&self.hops.len()),
+            "SSH 路径需要 1–9 个节点"
+        );
+        let mut seen = HashSet::new();
+        for h in &self.hops {
+            h.connection.validate()?;
+            h.policy.validate()?;
+            ensure!(
+                seen.insert((h.connection.host.to_ascii_lowercase(), h.connection.port)),
+                "连接路径有重复主机"
+            );
+        }
+        if let Some(proxy) = &self.proxy {
+            proxy.validate()?;
+        }
+        Ok(())
+    }
+}

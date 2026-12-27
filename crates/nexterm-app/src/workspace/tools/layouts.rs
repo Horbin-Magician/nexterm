@@ -235,6 +235,7 @@ impl Workspace {
                                         trust: t.target.trust.clone(),
                                         ask_secret: profile.auth == Method::Password,
                                     };
+                                    t.configure_network(&ui.profiles.book);
                                     t.production = ui.profiles.book.details(profile.id).production;
                                     t.message = None;
                                     t.apply_style(ui.preferences.data.resolve(&profile), cx);

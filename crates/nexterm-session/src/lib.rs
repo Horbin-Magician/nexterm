@@ -4,14 +4,19 @@ mod challenge;
 pub use challenge::{Agent, Challenge, Prompt};
 mod local;
 pub use local::{LocalProgram, LocalShell};
+pub mod import;
+pub mod network;
 pub mod profile;
+mod proxy;
 mod request;
 pub mod settings;
 mod sftp;
 mod ssh;
+pub mod vault;
+pub use ssh::retryable;
 mod terminal_io;
 mod transfer;
-mod trust;
+pub mod trust;
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -102,6 +107,7 @@ impl Default for TerminalOptions {
 pub enum Event {
     Challenge(Challenge),
     HostKey {
+        user: String,
         host: String,
         port: u16,
         algorithm: String,
@@ -195,7 +201,7 @@ impl Updates {
 }
 
 enum Backend {
-    Remote(Connection),
+    Remote(network::Route),
     Local(LocalShell),
 }
 
@@ -219,6 +225,15 @@ impl Session {
     pub fn start_with(
         runtime: &Handle,
         config: Connection,
+        size: Size,
+        terminal: TerminalOptions,
+    ) -> Result<(Self, Updates)> {
+        Self::start_route(runtime, network::Route::direct(config), size, terminal)
+    }
+
+    pub fn start_route(
+        runtime: &Handle,
+        config: network::Route,
         size: Size,
         terminal: TerminalOptions,
     ) -> Result<(Self, Updates)> {

@@ -28,7 +28,7 @@ def smoke_output(target: Path, suite: str) -> Path:
 
 
 @asynccontextmanager
-async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003):
+async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *, bind="127.0.0.1"):
     # AsyncSSH canonicalizes its chroot. macOS temp paths often start with
     # /var, a symlink to /private/var. Compare fault targets in the same
     # namespace so CLOSE actually performs the requested mutation.
@@ -58,6 +58,18 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003):
     class Server(asyncssh.SSHServer):
         def connection_made(self, conn):
             record("connection")
+            if (root / "refuse-next").exists():
+                (root / "refuse-next").unlink()
+                record("transient-reset")
+                conn.abort()
+
+        def connection_requested(self, dest_host, dest_port, orig_host, orig_port):
+            allowed = root / "allow-jump"
+            if (allowed.is_file() and dest_host in ("127.0.0.1", "::1")
+                    and allowed.read_text() == f"{dest_host} {dest_port}"):
+                record("direct-tcpip")
+                return True
+            return False
 
         def connection_lost(self, exc):
             record("disconnected")
@@ -249,7 +261,7 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003):
     listener = await asyncssh.create_server(
         # Q07 starts 25 local sessions per fixture simultaneously. The
         # default MaxStartups begins randomly dropping connections at 10.
-        Server, "127.0.0.1", 0, server_host_keys=[host_key], process_factory=shell, max_startups=32,
+        Server, bind, 0, server_host_keys=[host_key], process_factory=shell, max_startups=32,
         sftp_factory=None if deny_sftp else Files, allow_scp=False, encoding="utf-8",
     )
     async with listener:
@@ -295,7 +307,7 @@ async def gui(args):
 
 
 async def serve(args):
-    async with fixture(args.server, args.deny_sftp):
+    async with fixture(args.server, args.deny_sftp, bind="::1" if args.ipv6 else "127.0.0.1"):
         print("READY", flush=True)
         await asyncio.to_thread(sys.stdin.buffer.read, 1)
 
@@ -308,6 +320,7 @@ def main():
     mode.add_argument("--bench", action="store_true", help="measure 100 echoes while idle and during upload")
     mode.add_argument("--demo", action="store_true", help="interactive loopback workspace")
     parser.add_argument("--deny-sftp", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--ipv6", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.server:
         # No subprocesses in the fixture. A selector also handles deliberate

@@ -15,17 +15,22 @@ use tokio_util::sync::CancellationToken;
 use crate::{Event, Trust};
 
 pub(super) struct Verifier {
+    pub user: String,
     pub host: String,
     pub port: u16,
     pub trust: Trust,
     pub events: mpsc::Sender<Event>,
     pub stop: CancellationToken,
+    pub verifying: Option<oneshot::Sender<()>>,
 }
 
 impl client::Handler for Verifier {
     type Error = anyhow::Error;
 
     async fn check_server_key(&mut self, presented: &PublicKeyOrCertificate) -> Result<bool> {
+        if let Some(signal) = self.verifying.take() {
+            let _ = signal.send(());
+        }
         let PublicKeyOrCertificate::PublicKey { key, .. } = presented else {
             bail!("当前版本不支持主机证书");
         };
@@ -46,6 +51,7 @@ impl client::Handler for Verifier {
                 let (reply, rx) = oneshot::channel();
                 self.events
                     .send(Event::HostKey {
+                        user: self.user.clone(),
                         host: self.host.clone(),
                         port: self.port,
                         algorithm: key.algorithm().to_string(),
@@ -70,49 +76,181 @@ async fn verify_file(path: PathBuf, id: String, key: PublicKey, save: bool) -> R
     tokio::task::spawn_blocking(move || check(&path, &id, &key, save)).await?
 }
 
-/// Our private file contains one OpenSSH public key per host:port, without
-/// wildcards. Recheck under a file lock after the user finishes comparing.
-fn check(path: &Path, id: &str, key: &PublicKey, save: bool) -> Result<bool> {
-    if save && let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).context("无法创建主机记录目录")?;
+/// A comparison snapshot. Public key material is needed only in the worker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Record {
+    pub address: String,
+    pub algorithm: String,
+    pub fingerprint: String,
+}
+fn record(address: &str, key: &PublicKey) -> Record {
+    Record {
+        address: address.into(),
+        algorithm: key.algorithm().to_string(),
+        fingerprint: key.fingerprint(HashAlg::Sha256).to_string(),
     }
-    let mut file = match OpenOptions::new()
-        .read(true)
-        .append(save)
-        .create(save)
-        .open(path)
-    {
-        Err(e) if !save && e.kind() == ErrorKind::NotFound => return Ok(false),
-        other => other.context("无法打开主机记录文件")?,
-    };
-    if save {
-        file.try_lock().context("主机记录正被使用，请稍后重试")?;
-    }
+}
+
+fn read(path: &Path) -> Result<String> {
     let mut records = String::new();
-    file.read_to_string(&mut records)?;
-    let mut found = false;
-    for line in records
+    match fs::File::open(path) {
+        Ok(file) => {
+            file.take(4 * 1024 * 1024 + 1)
+                .read_to_string(&mut records)
+                .context("无法读取主机记录")?;
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(String::new()),
+        Err(e) => return Err(e).context("无法打开主机记录文件"),
+    }
+    ensure!(records.len() <= 4 * 1024 * 1024, "主机记录文件超过 4 MiB");
+    Ok(records)
+}
+fn parse(line: &str) -> Result<Option<Record>> {
+    if line.trim().is_empty() || line.starts_with('#') {
+        return Ok(None);
+    }
+    let (id, raw) = line.split_once(' ').context("主机记录格式异常")?;
+    ensure!(
+        id.chars()
+            .all(|c| c.is_alphanumeric() || ".:-_[]".contains(c))
+            && !id.is_empty(),
+        "主机记录地址异常"
+    );
+    let key = PublicKey::from_openssh(raw).context("主机公钥记录损坏")?;
+    Ok(Some(record(id, &key)))
+}
+pub fn records(path: &Path) -> Result<Vec<Record>> {
+    read(path)?
         .lines()
-        .filter(|s| !s.trim().is_empty() && !s.starts_with('#'))
-    {
-        let (name, raw) = line.split_once(' ').context("主机记录格式异常")?;
+        .filter_map(|line| parse(line).transpose())
+        .collect()
+}
+
+fn edit<T>(path: &Path, update: impl FnOnce(&mut String) -> Result<T>) -> Result<T> {
+    let parent = path.parent().context("主机记录路径无效")?;
+    fs::create_dir_all(parent).context("无法创建主机记录目录")?;
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path.with_extension("lock"))?;
+    lock.try_lock().context("主机记录正被使用，请稍后重试")?;
+    ensure!(!path.is_symlink(), "不能替换符号链接指向的主机记录");
+    let before = read(path)?;
+    let mut text = before.clone();
+    let result = update(&mut text)?;
+    if before != text {
+        ensure!(text.len() <= 4 * 1024 * 1024, "主机记录文件超过 4 MiB");
+        let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+        temp.write_all(text.as_bytes())?;
+        temp.as_file().sync_all()?;
+        ensure!(read(path)? == before, "主机记录已被其他程序修改");
+        temp.persist(path).context("主机记录保存失败")?;
+    }
+    Ok(result)
+}
+
+/// Parse and display a replacement *public* key before accepting a change.
+pub fn preview_key(key: &str) -> Result<Record> {
+    ensure!(
+        key.len() <= 16384 && !key.trim().contains(['\r', '\n']),
+        "请输入单行 OpenSSH 公钥"
+    );
+    Ok(record(
+        "",
+        &PublicKey::from_openssh(key.trim())
+            .map_err(|_| anyhow::anyhow!("请输入管理员提供的 OpenSSH 公钥"))?,
+    ))
+}
+
+pub fn update_record(path: &Path, old: &Record, replacement: Option<(&str, &str)>) -> Result<()> {
+    let new = if let Some((raw, verified)) = replacement {
+        let proposed = preview_key(raw)?;
+        ensure!(
+            proposed.fingerprint == verified && proposed.fingerprint != old.fingerprint,
+            "请核对新指纹"
+        );
+        let mut key = PublicKey::from_openssh(raw.trim())?;
+        key.set_comment("");
+        Some(key.to_openssh()?)
+    } else {
+        None
+    };
+    edit(path, |content| {
+        let mut out = String::new();
+        let mut matched = false;
+        for line in content.split_inclusive('\n') {
+            if let Some(current) = parse(line.trim_end_matches(['\r', '\n']))?
+                && current.address == old.address
+            {
+                ensure!(
+                    !matched && current == *old,
+                    "原记录已变化或重复，请刷新后核对"
+                );
+                matched = true;
+                if let Some(key) = &new {
+                    out.push_str(&format!("{} {key}\n", old.address));
+                }
+            } else {
+                out.push_str(line);
+            }
+        }
+        ensure!(matched, "主机记录已移除，请刷新后重试");
+        *content = out;
+        Ok(())
+    })
+}
+
+/// Read only the public part embedded in the selected OpenSSH identity,
+/// including encrypted containers. Never send private contents to the UI.
+pub fn identity(path: &Path) -> Result<Record> {
+    crate::profile::check_key_file(path)?;
+    let mut raw = zeroize::Zeroizing::new(Vec::new());
+    fs::File::open(path)?
+        .take(1024 * 1024 + 1)
+        .read_to_end(&mut raw)?;
+    ensure!(raw.len() <= 1024 * 1024, "私钥文件过大");
+    let key = russh::keys::PrivateKey::from_openssh(raw.as_slice())
+        .map_err(|_| anyhow::anyhow!("无法读取 OpenSSH 公钥指纹"))?;
+    Ok(record("", key.public_key()))
+}
+
+fn compare(content: &str, id: &str, expected: &Record) -> Result<bool> {
+    let mut found = false;
+    for line in content.lines() {
+        if line.trim().is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (name, _) = line.split_once(' ').context("主机记录格式异常")?;
         if name != id {
             continue;
         }
-        let known = PublicKey::from_openssh(raw).context("主机公钥记录损坏")?;
+        let known = parse(line)?.context("主机公钥记录损坏")?;
         ensure!(
-            known.key_data() == key.key_data(),
-            "主机密钥已变更。请先通过可信渠道核对，原记录已保留"
+            !found && &known == expected,
+            "主机密钥已变更。{id} 旧指纹 {}，本次指纹 {}。请通过可信渠道核对，原记录已保留",
+            known.fingerprint,
+            expected.fingerprint
         );
         found = true;
     }
-    if save && !found {
-        if !records.is_empty() && !records.ends_with('\n') {
-            writeln!(file)?;
-        }
-        writeln!(file, "{id} {}", key.to_openssh()?)?;
-        file.sync_all()?;
-        found = true;
-    }
     Ok(found)
+}
+/// This private file has exactly one public key per host and port. Check
+/// again under the writer lock after a human finishes comparing fingerprints.
+fn check(path: &Path, id: &str, key: &PublicKey, save: bool) -> Result<bool> {
+    let expected = record(id, key);
+    if !save {
+        return compare(&read(path)?, id, &expected);
+    }
+    edit(path, |text| {
+        if !compare(text, id, &expected)? {
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n')
+            }
+            text.push_str(&format!("{id} {}\n", key.to_openssh()?));
+        }
+        Ok(true)
+    })
 }

@@ -11,7 +11,12 @@ use tokio::{sync::mpsc, time::timeout};
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
-use crate::{Auth, Connection, Event, Size, Worker, sftp, trust::Verifier};
+use crate::{
+    Auth, Connection, Event, Size, Worker,
+    network::{Hop, Proxy, Route},
+    sftp,
+    trust::Verifier,
+};
 
 pub(super) type Client = client::Handle<Verifier>;
 type Shell = Channel<client::Msg>;
@@ -45,73 +50,238 @@ async fn prepare(auth: Auth) -> Result<Credential> {
     }
 }
 
+/// The UI retries only transport failures explicitly classified here, never
+/// a login rejection, changed host key or an intentionally closed shell.
+#[derive(Debug)]
+struct Interrupted;
+impl std::fmt::Display for Interrupted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("网络连接中断")
+    }
+}
+pub fn retryable(error: &anyhow::Error) -> bool {
+    error.is::<Interrupted>()
+}
+fn transport_error(error: anyhow::Error) -> anyhow::Error {
+    if error.downcast_ref::<std::io::Error>().is_some_and(|io| {
+        matches!(
+            io.kind(),
+            std::io::ErrorKind::ConnectionAborted
+                | std::io::ErrorKind::ConnectionRefused
+                | std::io::ErrorKind::ConnectionReset
+                | std::io::ErrorKind::TimedOut
+                | std::io::ErrorKind::NotConnected
+                | std::io::ErrorKind::BrokenPipe
+                | std::io::ErrorKind::HostUnreachable
+                | std::io::ErrorKind::NetworkUnreachable
+                | std::io::ErrorKind::UnexpectedEof
+        )
+    }) || matches!(
+        error.downcast_ref::<russh::Error>(),
+        Some(
+            russh::Error::IO(_)
+                | russh::Error::Disconnect
+                | russh::Error::ConnectionTimeout
+                | russh::Error::KeepaliveTimeout
+                | russh::Error::InactivityTimeout
+        )
+    ) {
+        error.context(Interrupted)
+    } else {
+        error
+    }
+}
+
+trait Stream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin {}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin> Stream for T {}
+
+async fn prompt_secret(
+    config: &mut Connection,
+    events: &mpsc::Sender<Event>,
+    missing: bool,
+) -> Result<Zeroizing<String>> {
+    let (reply, rx) = tokio::sync::oneshot::channel();
+    events
+        .send(Event::Challenge(crate::Challenge {
+            host: config.host.clone(),
+            port: config.port,
+            user: config.user.clone(),
+            name: "仅用于本次认证".into(),
+            instructions: if missing {
+                "暂时无法使用系统凭据，请当次输入。".into()
+            } else {
+                String::new()
+            },
+            prompts: vec![crate::Prompt {
+                text: if matches!(config.auth, Auth::Key { .. }) {
+                    "私钥口令"
+                } else {
+                    "SSH 密码"
+                }
+                .into(),
+                echo: false,
+            }],
+            reply,
+        }))
+        .await
+        .map_err(|_| anyhow::anyhow!("窗口已关闭"))?;
+    let mut answers = timeout(Duration::from_secs(120), rx)
+        .await
+        .context("等待凭据超时")?
+        .context("用户已取消认证")?;
+    ensure!(
+        answers.len() == 1 && !answers[0].is_empty(),
+        "请填写密码或口令"
+    );
+    Ok(answers.remove(0))
+}
+
+async fn resolve(
+    mut config: Connection,
+    reference: Option<crate::profile::ProfileId>,
+    events: &mpsc::Sender<Event>,
+) -> Result<Credential> {
+    if let Auth::Key {
+        path,
+        passphrase: None,
+    } = &config.auth
+        && reference.is_none()
+    {
+        // A jump key without a passphrase should not cause an unnecessary prompt.
+        let path = path.clone();
+        if let Some(key) = tokio::task::spawn_blocking(move || {
+            crate::profile::check_key_file(&path)?;
+            match keys::load_secret_key(&path, None) {
+                Ok(k) => Ok(Some(k)),
+                Err(keys::Error::KeyIsEncrypted) => Ok(None),
+                Err(_) => bail!("无法读取私钥，请检查文件格式"),
+            }
+        })
+        .await??
+        {
+            return Ok(Credential::Key(Arc::new(key)));
+        }
+    }
+    let stored = if let Some(id) = reference {
+        tokio::task::spawn_blocking(move || crate::vault::read(id))
+            .await?
+            .ok()
+    } else {
+        None
+    };
+    let secret = match stored {
+        Some(value) => value,
+        None => prompt_secret(&mut config, events, reference.is_some()).await?,
+    };
+    match &mut config.auth {
+        Auth::Key { passphrase, .. } => *passphrase = Some(secret),
+        Auth::Password(password) => *password = secret,
+        _ => bail!("当前认证方式不能使用凭据"),
+    }
+    prepare(config.auth).await
+}
+
 async fn login(
-    config: Connection,
+    hop: Hop,
+    previous: Option<&Client>,
+    proxy: Option<&Proxy>,
     events: mpsc::Sender<Event>,
     stop: CancellationToken,
 ) -> Result<Client> {
-    let credential = prepare(config.auth).await?;
+    let Hop {
+        connection: mut config,
+        policy,
+        reference,
+        prompt,
+    } = hop;
+    let limit = policy.limit();
+    // Local key parsing happens before networking. A keychain lookup or a
+    // deferred password prompt must follow verification of this exact hop.
+    let prepared = if !prompt && reference.is_none() {
+        let auth = std::mem::replace(&mut config.auth, Auth::Interactive);
+        Some(prepare(auth).await?)
+    } else {
+        None
+    };
     let mut options = client::Config::default();
-    options.keepalive_interval = Some(Duration::from_secs(20));
-    options.keepalive_max = 3;
+    options.keepalive_interval = match policy.keepalive.unwrap_or(20) {
+        0 => None,
+        v => Some(Duration::from_secs(v.into())),
+    };
+    options.keepalive_max = policy.max_misses.unwrap_or(3).into();
     options.nodelay = true;
+    let (verifying, wait) = tokio::sync::oneshot::channel();
     let verifier = Verifier {
+        user: config.user.clone(),
         host: config.host.to_ascii_lowercase(),
         port: config.port,
-        trust: config.trust,
+        trust: config.trust.clone(),
         events: events.clone(),
         stop,
+        verifying: Some(verifying),
     };
-    let socket = timeout(
-        OPEN_TIMEOUT,
-        tokio::net::TcpStream::connect((config.host.as_str(), config.port)),
-    )
-    .await
-    .context("连接超时")?
-    .context("无法连接到主机")?;
-    socket.set_nodelay(true)?;
-    // The host-key callback runs before user authentication. Leave enough time
-    // for a person to compare the fingerprint on first use.
-    let mut client = timeout(
-        Duration::from_secs(120),
-        client::connect_stream(Arc::new(options), socket, verifier),
-    )
-    .await
-    .context("SSH 握手或主机确认超时")??;
+    let socket: Box<dyn Stream> = if let Some(parent) = previous {
+        let channel = timeout(
+            limit,
+            parent.channel_open_direct_tcpip(&config.host, config.port.into(), "127.0.0.1", 0),
+        )
+        .await
+        .context("等待跳板转发超时")
+        .context(Interrupted)?
+        .map_err(|e| transport_error(e.into()))
+        .context("跳板拒绝转发或目标不可达")?;
+        Box::new(channel.into_stream())
+    } else {
+        Box::new(
+            timeout(
+                limit,
+                crate::proxy::connect(&config.host, config.port, proxy),
+            )
+            .await
+            .context("连接超时")
+            .context(Interrupted)?
+            .map_err(transport_error)?,
+        )
+    };
+    let handshake = client::connect_stream(Arc::new(options), socket, verifier);
+    tokio::pin!(handshake);
+    let mut client = tokio::select! {
+        result=&mut handshake=>result.map_err(transport_error)?,
+        _=wait=>timeout(Duration::from_secs(120),&mut handshake).await.context("等待主机确认超时")?.map_err(transport_error)?,
+        _=tokio::time::sleep(limit)=>return Err(anyhow::anyhow!("SSH 握手超时").context(Interrupted)),
+    };
+    let user = config.user.clone();
+    let host = config.host.clone();
+    let port = config.port;
+    let credential = match prepared {
+        Some(v) => v,
+        None => resolve(config, reference, &events).await?,
+    };
     let auth = match credential {
         Credential::Agent(agent) => {
             timeout(
                 Duration::from_secs(120),
-                crate::challenge::agent(&mut client, &config.user, agent),
+                crate::challenge::agent(&mut client, &user, agent),
             )
             .await
             .context("等待 SSH Agent 超时")??;
             return Ok(client);
         }
         Credential::Interactive => {
-            crate::challenge::interactive(
-                &mut client,
-                &events,
-                &config.user,
-                &config.host,
-                config.port,
-                OPEN_TIMEOUT,
-            )
-            .await?;
+            crate::challenge::interactive(&mut client, &events, &user, &host, port, limit).await?;
             return Ok(client);
         }
-        Credential::Password(password) => timeout(
-            OPEN_TIMEOUT,
-            client.authenticate_password(config.user, password.as_str()),
-        )
-        .await
-        .context("SSH 密码认证超时")??,
+        Credential::Password(password) => {
+            timeout(limit, client.authenticate_password(user, password.as_str()))
+                .await
+                .context("SSH 密码认证超时")??
+        }
         Credential::Key(key) => {
             // Only RSA needs this extension. Passing None for an RSA key
             // would select the legacy signature algorithm.
             let hash = if key.algorithm().is_rsa() {
                 Some(
-                    timeout(OPEN_TIMEOUT, client.best_supported_rsa_hash())
+                    timeout(limit, client.best_supported_rsa_hash())
                         .await
                         .context("SSH 签名算法协商超时")??
                         .flatten()
@@ -121,12 +291,9 @@ async fn login(
                 None
             };
             let key = PrivateKeyWithHashAlg::new(key, hash);
-            timeout(
-                OPEN_TIMEOUT,
-                client.authenticate_publickey(config.user, key),
-            )
-            .await
-            .context("SSH 私钥认证超时")??
+            timeout(limit, client.authenticate_publickey(user, key))
+                .await
+                .context("SSH 私钥认证超时")??
         }
     };
     ensure!(auth.success(), "SSH 认证失败，请检查用户名及认证方式");
@@ -170,28 +337,65 @@ async fn open_shell(client: &Client, size: Size) -> Result<(Shell, Vec<u8>)> {
     Ok((channel, prefix))
 }
 
-pub(super) async fn run(config: Connection, mut worker: Worker) -> Result<()> {
+pub(super) async fn connect(
+    route: Route,
+    events: mpsc::Sender<Event>,
+    stop: CancellationToken,
+) -> Result<Vec<Client>> {
+    let mut clients = Vec::new();
+    for hop in route.hops {
+        let name = crate::proxy::address(&hop.connection.host, hop.connection.port);
+        let client = login(
+            hop,
+            clients.last(),
+            route.proxy.as_ref(),
+            events.clone(),
+            stop.clone(),
+        )
+        .await
+        .with_context(|| format!("SSH {name}"))?;
+        clients.push(client);
+    }
+    Ok(clients)
+}
+
+pub(super) async fn finish(mut clients: Vec<Client>) {
+    let _ = timeout(Duration::from_secs(2), async {
+        while let Some(client) = clients.pop() {
+            let _ = client.disconnect(Disconnect::ByApplication, "", "en").await;
+            let _ = client.await;
+        }
+    })
+    .await;
+}
+
+pub(super) async fn run(route: Route, mut worker: Worker) -> Result<()> {
     let stop = worker.stop.clone();
     let init = async {
-        let client = login(config, worker.events.clone(), stop.clone()).await?;
+        let clients = connect(route, worker.events.clone(), stop.clone()).await?;
         let size = *worker.size.borrow_and_update();
-        let (channel, prefix) = timeout(OPEN_TIMEOUT, open_shell(&client, size))
-            .await
-            .context("打开 Shell 超时")??;
-        Ok::<_, anyhow::Error>((client, channel, prefix, size))
+        let (channel, prefix) = timeout(
+            OPEN_TIMEOUT,
+            open_shell(clients.last().context("路径为空")?, size),
+        )
+        .await
+        .context("打开 Shell 超时")??;
+        Ok::<_, anyhow::Error>((clients, channel, prefix, size))
     };
-    let (client, channel, prefix, size) = tokio::select! {
+    let (clients, channel, prefix, size) = tokio::select! {
         value = init => value?,
         _ = stop.cancelled() => return Ok(()),
     };
-    let result = drive(&client, worker, channel, prefix, size).await;
-    // Wait for the transport to flush SSH_MSG_DISCONNECT before dropping the runtime.
-    let _ = timeout(Duration::from_secs(2), async {
-        let _ = client.disconnect(Disconnect::ByApplication, "", "en").await;
-        let _ = client.await;
-    })
+    let result = drive(
+        clients.last().context("路径为空")?,
+        worker,
+        channel,
+        prefix,
+        size,
+    )
     .await;
-    result
+    finish(clients).await;
+    result.context(Interrupted)
 }
 
 async fn drive(

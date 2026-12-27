@@ -52,6 +52,7 @@ impl Tab {
             self.replace_session(Zeroizing::default(), window, cx);
             return;
         }
+        let has_credential = self.has_credential();
         let target = &mut self.target;
         let secret = self.retry_secret.update(cx, |field, cx| field.take(cx));
         if target.ask_secret && secret.is_empty() {
@@ -68,7 +69,8 @@ impl Tab {
             cx.notify();
             return;
         }
-        target.ask_secret = !secret.is_empty() || target.profile.auth == Method::Password;
+        target.ask_secret =
+            (!secret.is_empty() || target.profile.auth == Method::Password) && !has_credential;
         // A cancelled prompt returns to the original field and draft.
         // Only a confirmed session replacement invalidates that editor.
         self.files.dismiss_editor();

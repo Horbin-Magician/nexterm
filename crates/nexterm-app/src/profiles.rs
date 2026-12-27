@@ -496,7 +496,9 @@ impl Workspace {
         let reload = change.is_none();
         let bulk = matches!(
             change,
-            Some(Change::Batch(_) | Change::Move { .. } | Change::Details(_, _))
+            Some(
+                Change::Network(_) | Change::Batch(_) | Change::Move { .. } | Change::Details(_, _)
+            )
         );
         let delete = matches!(change, Some(Change::Delete(_)));
         let replace_editor = reload && (original.get(id).is_some() || p.modified(cx));

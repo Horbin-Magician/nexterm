@@ -28,14 +28,19 @@ async fn local_shell_cjk_resize_exit_and_close() {
     let dir = tempfile::tempdir().unwrap();
     let cwd = dir.path().join("中文 目录");
     std::fs::create_dir(&cwd).unwrap();
+    let token = uuid::Uuid::new_v4().to_string();
+    std::fs::write(cwd.join("cwd-check.txt"), &token).unwrap();
     let programs = LocalProgram::available();
     let mut tested = Vec::new();
     for program in programs.into_iter().filter(|p| p.distribution.is_none()) {
         let name = program.label.clone();
+        eprintln!("Checking {name}");
         let cmd = match name.as_str() {
-            "CMD" => "echo 本地%CD%\r",
-            "Windows PowerShell" | "PowerShell 7" => "Write-Output ('本地'+$PWD.Path)\r",
-            _ => "printf '本地%s\\n' \"$PWD\"; stty size\r",
+            "CMD" => "echo 本地%CD% & type cwd-check.txt\r",
+            "Windows PowerShell" | "PowerShell 7" => {
+                "Write-Output ('本地'+$PWD.Path); Get-Content -LiteralPath ./cwd-check.txt\r"
+            }
+            _ => "printf '本地%s\\n' \"$PWD\"; cat cwd-check.txt; echo; stty size\r",
         };
         let shell = LocalShell {
             program,
@@ -57,26 +62,31 @@ async fn local_shell_cjk_resize_exit_and_close() {
             panic!("unexpected initial state")
         }
         session.resize(Size::new(124, 32));
-        while !matches!(next(&mut events).await, Event::Frame(ref frame) if frame.size==Size::new(124,32))
-        {
-        }
-        session.send(Input::Text(cmd.into())).unwrap();
+        // Resize and the first default prompt arrive independently. In
+        // particular PSReadLine may flush input while it starts up.
         let mut screen = String::new();
-        let marker = if cfg!(windows) {
-            format!("本地{}", cwd.display())
-        } else {
-            "32 124".into()
-        };
-        let matched = timeout(Duration::from_secs(15), async {
+        let mut submitted = false;
+        let matched = timeout(Duration::from_secs(25), async {
             loop {
-                match next(&mut events).await {
+                match events.next().await.expect("PTY worker ended") {
                     Event::Frame(frame) => {
-                        screen = frame.text();
-                        if frame.size == Size::new(124, 32)
-                            && screen.contains(&marker)
+                        screen = frame.text().replace('\n', "");
+                        if frame.size != Size::new(124, 32) {
+                            continue;
+                        }
+                        if !submitted && (!cfg!(windows) || screen.contains("中文 目录>")) {
+                            session.send(Input::Text(cmd.into())).unwrap();
+                            submitted = true;
+                        }
+                        // Windows may expand an 8.3 TEMP path and macOS may
+                        // canonicalize /var. Verify the directory by reading a
+                        // unique relative file, without echoing the marker.
+                        if screen.contains(&token)
+                            && screen.contains("本地")
                             && screen.contains("中文 目录")
+                            && (cfg!(windows) || screen.contains("32 124"))
                         {
-                            return true;
+                            return;
                         }
                     }
                     Event::Closed(e) => panic!("unexpected {name} exit {e:?}"),
@@ -86,8 +96,11 @@ async fn local_shell_cjk_resize_exit_and_close() {
         })
         .await;
         assert!(
-            matched.unwrap_or(false),
-            "{name} did not echo CJK in cwd, screen length {}",
+            matched.is_ok(),
+            "{name} CJK test stalled, submitted={submitted}, cwd={}, token={}, marker={}, frame chars={}",
+            screen.contains("中文 目录"),
+            screen.contains(&token),
+            screen.contains("本地"),
             screen.len()
         );
         if name == "CMD" || name == "zsh" {

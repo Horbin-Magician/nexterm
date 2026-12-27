@@ -260,7 +260,10 @@ impl Workspace {
             .ok_or_else(|| Issue::general("找不到用户配置目录"))?
             .join("known_hosts");
         let secret = self.profiles.editor.secret.update(cx, |f, cx| f.take(cx));
-        if profile.auth == Method::Password && secret.is_empty() {
+        if profile.auth == Method::Password
+            && secret.is_empty()
+            && self.profiles.book.network.reference(&profile).is_none()
+        {
             return Err(Issue::at(Slot::Secret, "请输入密码"));
         }
         Ok(Login {

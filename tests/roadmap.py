@@ -62,12 +62,18 @@ async def check(args):
                 for log in [root / "events", *root.glob("*.toml")]:
                     for value in (b"demo-team", b"cancel-me", (root / "secret").read_bytes()):
                         assert value not in log.read_bytes()
+            if args.suite == "m7-retry":
+                events = (root / "events").read_text().splitlines()
+                assert events.count("transient-reset") == 1, events
+                assert events.count("shell") == 2, events
+                assert events.count("connection") == 3, events
+                assert events.count("single-command") == 1, events
             print("PASS", marker.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=["m5", "m6", "m7", "m7-mfa"])
+    parser.add_argument("suite", choices=["m5", "m6", "m7", "m7-mfa", "m7-retry"])
     parser.add_argument("--release", action="store_true")
     options = parser.parse_args()
     subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke"] +

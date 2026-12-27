@@ -1,5 +1,6 @@
 //! One entity owns exactly one SSH target. The entity identity stays stable
 //! across reconnects, while each connection has its own event generation.
+mod recovery;
 mod view;
 use crate::{field::Field, files::Explorer, host_key::HostKey, terminal_view::Surface};
 use gpui::{prelude::*, *};
@@ -77,6 +78,10 @@ pub(crate) struct Tab {
     pub(crate) observers: Option<(Subscription, Subscription)>,
     runtime: Handle,
     pub target: Target,
+    pub(crate) plan: Result<nexterm_session::network::Plan, String>,
+    pub(crate) retry_count: u8,
+    retry_timer: Option<Task<()>>,
+    pub(crate) retry_delay: Option<u64>,
     pub(crate) local: Option<nexterm_session::LocalShell>,
     pub page: Page,
     pub retry_secret: Entity<Field>,
@@ -125,6 +130,10 @@ impl Tab {
             runtime,
             target,
             foreground: false,
+            plan: Err("尚未加载连接路径".into()),
+            retry_count: 0,
+            retry_timer: None,
+            retry_delay: None,
             production: false,
             local: None,
             sibling_visible: false,
@@ -285,11 +294,14 @@ impl Tab {
                 self.surface.style.terminal(),
             ))
         } else {
-            self.target
-                .profile
-                .connection(secret, self.target.trust.clone())
+            self.plan
+                .as_ref()
+                .map_err(|s| anyhow::anyhow!(s.clone()))
+                .and_then(|plan| {
+                    plan.route(secret, self.target.trust.clone(), self.retry_count > 0)
+                })
                 .and_then(|config| {
-                    Session::start_with(
+                    Session::start_route(
                         &self.runtime,
                         config,
                         self.surface.size.unwrap_or(GridSize::new(90, 26)),
@@ -425,6 +437,7 @@ impl Tab {
                 }
             }
             Event::HostKey {
+                user,
                 host,
                 port,
                 algorithm,
@@ -433,6 +446,7 @@ impl Tab {
             } => {
                 if self.closing.is_none() {
                     self.pending_host = Some(HostKey {
+                        user,
                         focus: Default::default(),
                         host,
                         port,
@@ -449,6 +463,7 @@ impl Tab {
                 let Some(attempt) = self.attempt.take() else {
                     return;
                 };
+                self.retry_count = 0;
                 self.phase = Phase::Live;
                 cx.emit(TabEvent::Connected);
                 // A watch update may arrive before the Ready event. Publish only
@@ -541,6 +556,14 @@ impl Tab {
                 };
                 self.phase = Phase::Closed;
                 self.message = None;
+                if action.is_none()
+                    && result.as_ref().is_err_and(nexterm_session::retryable)
+                    && self.schedule_retry(cx)
+                {
+                    cx.notify();
+                    return;
+                }
+                self.retry_count = 0;
                 match action {
                     Some(Closing::Remove {
                         allow_decision_loss,
@@ -585,6 +608,10 @@ impl Tab {
 
     pub fn disconnect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.blocked() {
+            return;
+        }
+        if self.retry_delay.is_some() {
+            self.stop_retry(cx);
             return;
         }
         if !self.files.busy() {
@@ -645,6 +672,7 @@ impl Tab {
 
     pub fn remove(&mut self, allow_decision_loss: bool, cx: &mut Context<Self>) {
         if self.session.is_none() {
+            self.stop_retry(cx);
             cx.emit(TabEvent::Remove);
             return;
         }
@@ -681,6 +709,8 @@ impl Tab {
     pub fn status(&self) -> &'static str {
         if self.closing.is_some() {
             "正在断开"
+        } else if self.retry_delay.is_some() {
+            "等待重连"
         } else if self.challenge.is_some() {
             "等待交互认证"
         } else if self.pending_host.is_some() {

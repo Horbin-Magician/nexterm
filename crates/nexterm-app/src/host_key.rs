@@ -5,6 +5,7 @@ use crate::{tab::Tab, ui::*};
 
 pub(super) struct HostKey {
     pub focus: DecisionFocus,
+    pub user: String,
     pub host: String,
     pub port: u16,
     pub algorithm: String,
@@ -34,8 +35,38 @@ impl Tab {
         if let Some(round) = &self.challenge {
             return center.child(self.challenge_view(round, cx));
         }
+        if let Some(delay) = self.retry_delay {
+            let max = self
+                .plan
+                .as_ref()
+                .ok()
+                .and_then(|plan| plan.policy().retries)
+                .unwrap_or(0);
+            return center
+                .child(icon("server", AMBER, 22.))
+                .child(format!(
+                    "网络中断，{delay} 秒后进行第 {} / {max} 次重连",
+                    self.retry_count
+                ))
+                .child(
+                    div()
+                        .text_color(rgb(SUBTLE))
+                        .child("重新校验主机，不重新发送命令或传输队列"),
+                )
+                .child(
+                    Button::new("stop-retry", "停止重试")
+                        .on_click(cx.listener(|ui, _, _, cx| ui.stop_retry(cx))),
+                );
+        }
         let Some(key) = &self.pending_host else {
             return center
+                .when(self.local.is_none(), |s| {
+                    s.child(
+                        div()
+                            .text_color(rgb(SUBTLE))
+                            .child(self.plan.as_ref().map(|v| v.describe()).unwrap_or_default()),
+                    )
+                })
                 .text_color(rgb(SUBTLE))
                 .child(icon("lock", ACCENT, 22.))
                 .child(if self.local.is_some() {
@@ -45,7 +76,7 @@ impl Tab {
                 });
         };
         let generation = self.generation;
-        let endpoint = endpoint::address(&self.target.profile.user, &key.host, key.port);
+        let endpoint = endpoint::address(&key.user, &key.host, key.port);
         let details = key
             .focus
             .body("trust-details")

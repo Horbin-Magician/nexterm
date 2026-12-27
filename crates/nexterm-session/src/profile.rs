@@ -1,6 +1,7 @@
 //! A profile contains only connection metadata. Authentication secrets are
 //! accepted by `connection` once and are never part of the serialized types.
 mod list_state;
+use crate::network::Network;
 pub use list_state::ListState;
 use std::{
     collections::{BTreeMap, HashSet},
@@ -159,13 +160,18 @@ impl Details {
 #[serde(deny_unknown_fields)]
 struct Data {
     schema_version: u32,
+    #[serde(default, skip_serializing_if = "Network::is_empty")]
+    network: Network,
     profiles: Vec<Profile>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     details: BTreeMap<ProfileId, Details>,
 }
 
 pub enum Change {
+    Network(Box<Network>),
     Save(Profile),
+    /// Add a previously reviewed reference without opening external files.
+    Import(Profile),
     Delete(ProfileId),
     Details(ProfileId, Details),
     Move {
@@ -180,6 +186,7 @@ pub enum Change {
 /// Keep the original bytes so another instance's edits can never be lost.
 #[derive(Default, Clone)]
 pub struct ProfileBook {
+    pub network: Network,
     profiles: Vec<Profile>,
     details: BTreeMap<ProfileId, Details>,
     version: u32,
@@ -207,14 +214,16 @@ impl ProfileBook {
             ensure!(seen.insert(profile.id), "profiles.toml 含重复的会话标识");
         }
         ensure!(
-            data.schema_version >= 2 || data.details.is_empty(),
+            data.schema_version >= 2 || (data.details.is_empty() && data.network.is_empty()),
             "扩展设置需要新版会话格式"
         );
+        data.network.validate(&data.profiles)?;
         for (id, info) in &data.details {
             ensure!(seen.contains(id), "扩展设置引用了不存在的会话");
             info.validate()?;
         }
         Ok(Self {
+            network: data.network,
             profiles: data.profiles,
             details: data.details,
             version: data.schema_version,
@@ -275,7 +284,14 @@ impl ProfileBook {
 
     fn apply(&mut self, change: Change) -> Result<()> {
         match change {
+            Change::Network(network) => self.network = *network,
+            Change::Import(profile) => {
+                profile.validate()?;
+                ensure!(self.get(profile.id).is_none(), "导入标识冲突，请重新预览");
+                self.profiles.push(profile);
+            }
             Change::Save(profile) => {
+                self.network.invalidate(&profile);
                 profile.validate()?;
                 if let Some(key) = &profile.key_path
                     && self
@@ -292,6 +308,7 @@ impl ProfileBook {
             }
             Change::Delete(id) => {
                 ensure!(self.get(id).is_some(), "找不到要删除的会话，请刷新列表");
+                self.network.remove(id);
                 self.profiles.retain(|p| p.id != id);
                 self.details.remove(&id);
             }
@@ -341,6 +358,15 @@ impl ProfileBook {
     /// Run on a blocking worker. All Nexterm writers lock the same sibling
     /// file because replacing the TOML also changes its file identity.
     pub fn commit(&self, directory: &Path, change: Change) -> Result<Self> {
+        self.guarded_commit(directory, change, || Ok(()))
+    }
+
+    pub(crate) fn guarded_commit(
+        &self,
+        directory: &Path,
+        change: Change,
+        action: impl FnOnce() -> Result<()>,
+    ) -> Result<Self> {
         let mut next = self.clone();
         match change {
             Change::Batch(items) => {
@@ -350,7 +376,9 @@ impl ProfileBook {
             }
             item => next.apply(item)?,
         }
-        let extended = !next.details.is_empty()
+        next.network.validate(&next.profiles)?;
+        let extended = !next.network.is_empty()
+            || !next.details.is_empty()
             || self.version >= 2
             || next
                 .profiles
@@ -358,6 +386,7 @@ impl ProfileBook {
                 .any(|p| matches!(p.auth, Method::Interactive | Method::Agent));
         let data = Data {
             schema_version: if extended { SCHEMA } else { 1 },
+            network: next.network,
             profiles: next.profiles,
             details: next.details,
         };
@@ -394,8 +423,10 @@ impl ProfileBook {
             )
             .context("旧版配置备份失败，已取消升级")?;
         }
+        action()?;
         temp.persist(path).context("保存失败，原会话配置已保留")?;
         Ok(Self {
+            network: data.network,
             profiles: data.profiles,
             details: data.details,
             version: data.schema_version,

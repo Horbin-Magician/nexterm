@@ -40,6 +40,7 @@ pub(super) fn test_directory() -> Option<std::path::PathBuf> {
             | "--m6"
             | "--m7"
             | "--m7-mfa"
+            | "--m7-retry"
             | "--m6-restore"
             | "--terminal"
             | "--terminal-linux"
@@ -94,6 +95,8 @@ pub fn start(window: &Window, cx: &mut Context<Workspace>) {
     cx.spawn_in(window, async move |ui, cx| {
         let result = if mode == "--m5" {
             roadmap::terminal(&ui, cx, &root, &output).await
+        } else if mode == "--m7-retry" {
+            roadmap::retry(&ui, cx, &root, &output).await
         } else if mode == "--m7-mfa" {
             roadmap::mfa(&ui, cx, &root, &output).await
         } else if mode == "--m7" {

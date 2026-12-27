@@ -308,3 +308,58 @@ pub(super) async fn mfa(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Resu
     )?;
     Ok(())
 }
+
+pub(super) async fn retry(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    super::until_root(ui, cx, "profile book", |d| !d.profiles.busy).await?;
+    ui.update_in(cx, |d, _, _| {
+        d.profiles.book.network.default.retries = Some(3);
+        d.profiles.book.network.default.backoff = Some(1);
+    })?;
+    run(ui, cx, root, out, true, false).await?;
+    let tab = &active(ui, cx)?;
+    until(tab, cx, "live", |t| {
+        t.phase == Phase::Live && t.frame.is_some()
+    })
+    .await?;
+    text(cx, "echo m1-only-once").await?;
+    press(cx, "enter").await?;
+    until(tab, cx, "echo", |t| {
+        t.frame
+            .as_ref()
+            .is_some_and(|f| f.text().contains("reply=m1-only-once"))
+    })
+    .await?;
+    fs::write(root.join("refuse-next"), "")?;
+    text(cx, "drop-connection").await?;
+    press(cx, "enter").await?;
+    until(tab, cx, "first delay", |t| t.retry_delay == Some(1)).await?;
+    until(tab, cx, "second delay", |t| t.retry_delay == Some(2)).await?;
+    capture(cx, out, "backoff.png").await?;
+    until(tab, cx, "recovered", |t| {
+        t.phase == Phase::Live && t.generation == 3 && t.frame.is_some() && t.retry_count == 0
+    })
+    .await?;
+    text(cx, "echo after").await?;
+    press(cx, "enter").await?;
+    until(tab, cx, "recovered echo", |t| {
+        t.frame
+            .as_ref()
+            .is_some_and(|f| f.text().contains("reply=after"))
+    })
+    .await?;
+    text(cx, "drop-connection").await?;
+    press(cx, "enter").await?;
+    until(tab, cx, "retry stop", |t| t.retry_delay == Some(1)).await?;
+    targets::click(cx, targets::Target::Button("stop-retry")).await?;
+    cx.background_executor()
+        .timer(std::time::Duration::from_millis(1350))
+        .await;
+    ensure!(tab.read_with(cx, |t, _| t.phase == Phase::Closed
+        && t.generation == 3
+        && t.session.is_none())?);
+    fs::write(
+        root.join("m7-retry.passed"),
+        "Disconnection, backoff 1s / 2s, recovery after an extra reset, no replay, stop before next login",
+    )?;
+    Ok(())
+}

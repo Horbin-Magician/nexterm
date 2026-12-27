@@ -32,6 +32,7 @@ impl Workspace {
         let style = self.preferences.data.resolve(&target.profile);
         let tab = cx.new(|cx| Tab::new(id, runtime, target, w, cx));
         tab.update(cx, |tab, cx| {
+            tab.configure_network(&self.profiles.book);
             tab.production = production;
             tab.apply_style(style, cx);
         });
@@ -144,10 +145,12 @@ impl Workspace {
                 return;
             }
         }
+        let plan = source.read(cx).plan.clone();
         let production = source.read(cx).production;
         let local = source.read(cx).local.clone();
         let tab = self.create_pane(target, w, cx);
         tab.update(cx, |t, _| {
+            t.plan = plan;
             t.production |= production;
             t.local = local;
             t.files.hidden |= t.local.is_some();

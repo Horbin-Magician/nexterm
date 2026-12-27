@@ -21,6 +21,9 @@ struct Peer {
 
 impl Peer {
     fn start(deny_files: bool) -> Self {
+        Self::listener(deny_files, false)
+    }
+    fn listener(deny_files: bool, ipv6: bool) -> Self {
         let base = tempfile::tempdir().unwrap();
         let mut command = Command::new(
             std::env::var_os("NEXTERM_TEST_PYTHON").unwrap_or_else(|| "python".into()),
@@ -31,6 +34,9 @@ impl Peer {
             .arg(base.path())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped());
+        if ipv6 {
+            command.arg("--ipv6");
+        }
         if deny_files {
             command.arg("--deny-sftp");
         }
@@ -1292,4 +1298,167 @@ async fn isolated_agent_authenticates_and_declining_or_missing_identity_stops() 
     }
     assert_eq!(peer.count("authenticated"), 1);
     assert_eq!(peer.count("shell"), 1);
+}
+
+#[tokio::test]
+#[ignore = "run python tests/m0.py"]
+async fn jump_and_ipv6_authenticate_each_hop_independently() {
+    use nexterm_session::network::Route;
+    let jump = Peer::start(true);
+    let relayed = Peer::listener(false, true);
+    fs::write(
+        jump.path("allow-jump"),
+        format!("::1 {}", relayed.read("port")),
+    )
+    .unwrap();
+    let path = jump.path("known_hosts");
+    let route = || {
+        let mut gateway = jump.config();
+        let mut server = relayed.config();
+        server.host = "::1".into();
+        gateway.trust = Trust::KnownHosts(path.clone());
+        server.trust = Trust::KnownHosts(path.clone());
+        Session::start_route(
+            &Handle::current(),
+            Route {
+                hops: vec![gateway.into(), server.into()],
+                proxy: None,
+            },
+            Size::new(96, 25),
+            Default::default(),
+        )
+        .unwrap()
+    };
+    let (session, mut events) = route();
+    for (peer, host) in [(&jump, "127.0.0.1"), (&relayed, "::1")] {
+        let Event::HostKey {
+            host: offered,
+            port,
+            fingerprint,
+            reply,
+            ..
+        } = wait(&mut events, |e| matches!(e, Event::HostKey { .. })).await
+        else {
+            unreachable!()
+        };
+        assert_eq!(offered, host);
+        assert_eq!(port.to_string(), peer.read("port"));
+        assert_eq!(fingerprint, peer.read("fingerprint"));
+        assert_eq!(peer.count("begin_auth"), 0);
+        reply.send(true).unwrap();
+    }
+    reply(&mut events, "你好 123").await;
+    session.close();
+    closed(&mut events).await.unwrap();
+    let trusted = jump.read("known_hosts");
+    assert_eq!(trusted.lines().count(), 2);
+    assert!(trusted.contains("[::1]:"));
+    for (index, peer) in [&jump, &relayed].into_iter().enumerate() {
+        let mut keys: Vec<_> = trusted.lines().map(String::from).collect();
+        let id = keys[index].split_once(' ').unwrap().0;
+        keys[index] = format!("{id} {}", peer.read("client_key.pub").trim());
+        let content = keys.join("\n");
+        fs::write(&path, &content).unwrap();
+        let (_session, mut events) = route();
+        let err = closed(&mut events).await.unwrap_err();
+        assert!(format!("{err:#}").contains("主机密钥已变更"));
+        assert!(!nexterm_session::retryable(&err));
+        assert_eq!(jump.read("known_hosts"), content);
+        assert_eq!(jump.count("begin_auth"), index + 1);
+        assert_eq!(relayed.count("begin_auth"), 1);
+        assert_eq!(relayed.count("connection"), index + 1);
+    }
+    assert_eq!(jump.count("shell"), 0);
+    assert_eq!(jump.count("direct-tcpip"), 2);
+    assert_eq!(relayed.count("shell"), 1);
+}
+
+#[tokio::test]
+#[ignore = "run python tests/m0.py"]
+async fn denied_proxy_is_not_a_direct_connection_and_timeout_is_recoverable() {
+    use nexterm_session::network::{Proxy, ProxyKind, Route};
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+    let server = Peer::start(false);
+    for kind in [ProxyKind::Http, ProxyKind::Socks5] {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let proxy = tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let mut data = [0; 256];
+            assert!(s.read(&mut data).await.unwrap() > 0);
+            s.write_all(match kind {
+                ProxyKind::Http => b"HTTP/1.1 407 auth\r\n\r\n",
+                ProxyKind::Socks5 => b"\x05\xff",
+            })
+            .await
+            .unwrap();
+        });
+        let mut route = Route::direct(server.config());
+        route.proxy = Some(Proxy {
+            kind,
+            host: "127.0.0.1".into(),
+            port,
+        });
+        let (_session, mut events) = Session::start_route(
+            &Handle::current(),
+            route,
+            Size::new(96, 25),
+            Default::default(),
+        )
+        .unwrap();
+        let error = closed(&mut events).await.unwrap_err();
+        assert!(format!("{error:#}").contains("未尝试直连"));
+        assert!(!nexterm_session::retryable(&error));
+        proxy.await.unwrap();
+        assert!(!server.path("events").exists());
+    }
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let mut route = Route::direct(server.config());
+    route.hops[0].connection.port = listener.local_addr().unwrap().port();
+    route.hops[0].policy.timeout = Some(1);
+    let (_session, mut events) = Session::start_route(
+        &Handle::current(),
+        route,
+        Size::new(96, 25),
+        Default::default(),
+    )
+    .unwrap();
+    let err = closed(&mut events).await.unwrap_err();
+    assert!(nexterm_session::retryable(&err) && format!("{err:#}").contains("握手超时"));
+}
+
+#[tokio::test]
+#[ignore = "run python tests/m0.py"]
+async fn edit_known_hosts_cannot_overwrite_a_later_choice() {
+    use nexterm_session::trust::{identity, preview_key, records, update_record};
+    let peer = Peer::start(false);
+    let path = peer.path("known_hosts");
+    let id = format!("[127.0.0.1]:{}", peer.read("port"));
+    let old = format!("# preserve me\n{id} {}", peer.read("client_key.pub"));
+    fs::write(&path, &old).unwrap();
+    let rec = records(&path).unwrap().remove(0);
+    assert_eq!(
+        rec.fingerprint,
+        identity(&peer.path("protected_key")).unwrap().fingerprint
+    );
+    let raw = peer.read("server_key.pub");
+    assert!(preview_key(&peer.read("client_key")).is_err());
+    assert!(update_record(&path, &rec, Some((&raw, "mismatch"))).is_err());
+    assert_eq!(peer.read("known_hosts"), old);
+    let fingerprint = preview_key(&raw).unwrap().fingerprint;
+    update_record(&path, &rec, Some((&raw, &fingerprint))).unwrap();
+    assert!(update_record(&path, &rec, None).is_err());
+    let mut config = peer.config();
+    config.trust = Trust::KnownHosts(path.clone());
+    let (session, mut events) = start(config);
+    wait(&mut events, |e| matches!(e, Event::Ready)).await;
+    session.close();
+    closed(&mut events).await.unwrap();
+    let updated = records(&path).unwrap().remove(0);
+    assert_eq!(updated.fingerprint, fingerprint);
+    update_record(&path, &updated, None).unwrap();
+    assert_eq!(peer.read("known_hosts"), "# preserve me\n");
 }
