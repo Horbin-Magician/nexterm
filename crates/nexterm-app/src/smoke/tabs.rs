@@ -44,6 +44,7 @@ pub(super) async fn run(
     until_root(desk, cx, "load profiles", |d| !d.profiles.busy).await?;
     settle(cx).await;
     let result = match mode {
+        "--tabs-soak" => soak(desk, cx, root).await,
         "--tabs-restore" => restore(desk, cx, out).await,
         "--tabs-lists" => lists(desk, cx, root, out).await,
         "--tabs-bench" => benchmark(desk, cx, root, out).await,
@@ -1111,4 +1112,111 @@ async fn lists(desk: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<Stri
         close_selected(desk, cx).await?;
     }
     Ok(summary)
+}
+
+/// Use Python only as a clock/RSS sampler. Open, select, echo, transfer,
+/// disconnect, reconnect and close via the same application paths as M4.
+async fn soak(desk: &Desk, cx: &mut Cx, root: &Path) -> Result<String> {
+    let n = fs::read_to_string(root.join("rounds"))?.parse::<usize>()?;
+    ensure!((1..=240).contains(&n));
+    let count = |cx: &mut Cx| desk.read_with(cx, |d, _| d.runtime.metrics().num_alive_tasks());
+    // On Win32 a hidden window has not received its first placement yet.
+    cx.update(|w, _| w.resize(size(px(1120.), px(700.))))?;
+    settle(cx).await;
+    let viewport = cx.update(|w, _| w.viewport_size())?;
+    ensure!(
+        viewport.width >= px(900.) && viewport.height >= px(540.),
+        "hidden viewport {viewport:?}"
+    );
+    let initial = count(cx)?;
+    // The long test must not leave an interactive window on the desktop.
+    // Hidden windows have no display link. Drive GPUI layout and paint
+    // only during the scripted portion of each round.
+    let pump = |cx: &Cx| {
+        cx.spawn(async move |cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(40))
+                    .await;
+                if cx
+                    .update(|w, cx| {
+                        w.simulate_next_frame(cx);
+                        w.draw(cx).clear(cx);
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+    };
+    let startup = pump(cx);
+    let tabs = open_five(desk, cx, root).await?;
+    drop(startup);
+    for round in 0..=n {
+        let permit = root.join(format!("go-{round}"));
+        while !permit.is_file() {
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+        }
+        let _frames = pump(cx);
+        let filename = format!("soak-{round}.bin");
+        let uploader = &tabs[3];
+        select(desk, cx, 3, TabId(4)).await?;
+        uploader.update_in(cx, |t, _, cx| {
+            t.transfer(root.join(&filename), None)?;
+            cx.notify();
+            Ok::<_, anyhow::Error>(())
+        })??;
+        progress(uploader, cx).await?;
+        for (i, ui) in tabs.iter().enumerate() {
+            select(desk, cx, i, TabId(i as u64 + 1)).await?;
+            let tag = format!("cycle-{round}-tab-{i}-ok");
+            shell(ui, cx, &format!("echo {tag}"), &format!("reply={tag}")).await?;
+            for (j, other) in tabs.iter().enumerate() {
+                if i != j {
+                    ensure!(other.read_with(cx, |t, _| {
+                        t.frame.as_ref().is_none_or(|f| !f.text().contains(&tag))
+                    })?);
+                }
+            }
+        }
+        drain(uploader, cx).await?;
+        report(uploader, cx, Status::Success).await?;
+        let reconnecting = &tabs[0];
+        select(desk, cx, 0, TabId(1)).await?;
+        let generation = reconnecting.read_with(cx, |t, _| t.generation)?;
+        text(cx, "drop-connection").await?;
+        press(cx, "enter").await?;
+        until(reconnecting, cx, "soak disconnect", |t| {
+            t.phase == Phase::Closed
+        })
+        .await?;
+        press(cx, RECONNECT).await?;
+        until(reconnecting, cx, "soak reconnect", |t| {
+            t.generation == generation + 1
+        })
+        .await?;
+        ready(reconnecting, cx).await?;
+        shell(reconnecting, cx, "echo reconnected", "reply=reconnected").await?;
+        cx.background_executor().timer(Duration::from_secs(2)).await;
+        for ui in &tabs {
+            ensure!(ui.read_with(cx, |t, _| t.phase == Phase::Live && !t.files.busy())?);
+        }
+        fs::write(root.join("tasks-tmp"), count(cx)?.to_string())?;
+        fs::rename(root.join("tasks-tmp"), root.join(format!("idle-{round}")))?;
+    }
+    let _frames = pump(cx);
+    while !root.join("close-all").is_file() {
+        cx.background_executor()
+            .timer(Duration::from_millis(100))
+            .await;
+    }
+    for _ in 0..5 {
+        close_selected(desk, cx).await?;
+    }
+    baseline(desk, cx, initial).await?;
+    let end = count(cx)?;
+    Ok(format!(
+        "Sessions:5 -> 0, Tokio tasks before/after: {initial}/{end}"
+    ))
 }

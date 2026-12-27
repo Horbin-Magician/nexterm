@@ -56,6 +56,7 @@ pub(super) fn test_directory() -> Option<std::path::PathBuf> {
             | "--file-check"
             | "--file-linux"
             | "--file-large"
+            | "--tabs-soak"
             | "--tabs-check"
             | "--tabs-restore"
             | "--tabs-bench"
@@ -137,6 +138,9 @@ pub fn start(window: &Window, cx: &mut Context<Workspace>) {
         };
         if let Err(err) = &result {
             eprintln!("GUI smoke failure: {err:#}");
+            if mode == "--tabs-soak" {
+                let _ = fs::write(output.join("failure.txt"), format!("{err:#}"));
+            }
         }
         // M4's main scenario must exit through Workspace's real shutdown
         // path with two uploads still running. Never short-circuit it here.

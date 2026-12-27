@@ -72,6 +72,9 @@ fn main() -> anyhow::Result<()> {
             let options = if smoke::background_run() {
                 WindowOptions {
                     focus: false,
+                    show: std::env::args_os()
+                        .nth(1)
+                        .is_none_or(|m| m != "--tabs-soak"),
                     inactive_frame_interval: None,
                     ..options
                 }
