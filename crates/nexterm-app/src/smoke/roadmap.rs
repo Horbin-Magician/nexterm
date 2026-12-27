@@ -813,6 +813,7 @@ pub(super) async fn resume(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> R
     run(ui, cx, root, out, true, false).await?;
     let tab = &active(ui, cx)?;
     until(tab, cx, "directory", |t| t.files.directory.is_some()).await?;
+    super::show_files(tab, cx).await?;
     click(cx, Button("checked-transfers")).await?;
     ensure!(tab.read_with(cx, |t, _| t.files.checked)?);
     pick(tab, cx, Some(root.join("upload.bin")), None).await?;

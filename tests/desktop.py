@@ -127,9 +127,9 @@ def main():
                 errors.append(item)
                 result = "FAIL"
                 traceback.print_exc()
-                for report in output.glob("*/failure.txt"):
-                    if report.stat().st_mtime >= time.time() - (time.monotonic() - start) - .2:
-                        print(report.parent.name, report.read_text(encoding="utf-8")[:300], file=sys.stderr)
+                for failure in output.glob("*/failure.txt"):
+                    if failure.stat().st_mtime >= time.time() - (time.monotonic() - start) - .2:
+                        print(failure.parent.name, failure.read_text(encoding="utf-8")[:300], file=sys.stderr)
             line = f"{item}\t{result}\t{time.monotonic()-start:.2f}"
             print(line, file=report, flush=True)
             print(line, flush=True)

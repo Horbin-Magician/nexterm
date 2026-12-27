@@ -215,6 +215,7 @@ async fn open_five(desk: &Desk, cx: &mut Cx, root: &Path) -> Result<[Ui; 5]> {
     let a = open(desk, cx, root, "开发机", true).await?;
     approve(&a, cx, root).await?;
     ready(&a, cx).await?;
+    super::show_files(&a, cx).await?;
     enter_path(cx, "/docs").await?;
     directory(&a, cx, "/docs").await?;
     shell(&a, cx, "echo 开发机一", "reply=开发机一").await?;
@@ -240,11 +241,13 @@ async fn open_five(desk: &Desk, cx: &mut Cx, root: &Path) -> Result<[Ui; 5]> {
     shell(&a, cx, "echo 首个标签", "reply=首个标签").await?;
     select(desk, cx, 1, TabId(2)).await?;
     ready(&b, cx).await?;
+    super::show_files(&b, cx).await?;
     enter_path(cx, "/docs").await?;
     directory(&b, cx, "/docs").await?;
     shell(&b, cx, "echo 归档节点", "reply=归档节点").await?;
     let c = open(desk, cx, root, "开发机", true).await?;
     ready(&c, cx).await?;
+    super::show_files(&c, cx).await?;
     ensure!(
         a.read_with(cx, |t, _| t.target.profile.id)?
             == c.read_with(cx, |t, _| t.target.profile.id)?
@@ -254,9 +257,11 @@ async fn open_five(desk: &Desk, cx: &mut Cx, root: &Path) -> Result<[Ui; 5]> {
     shell(&c, cx, "echo 独立目录", "reply=独立目录").await?;
     let d = open(desk, cx, root, "构建节点", true).await?;
     ready(&d, cx).await?;
+    super::show_files(&d, cx).await?;
     shell(&d, cx, "echo 构建任务", "reply=构建任务").await?;
     let e = open(desk, cx, root, "日志中心", true).await?;
     ready(&e, cx).await?;
+    super::show_files(&e, cx).await?;
     shell(&e, cx, "echo 日志中心", "reply=日志中心").await?;
     ensure!(desk.read_with(cx, |d, _| d.tabs.len() == 5)?);
     for (i, ui) in [&a, &b, &c, &d, &e].into_iter().enumerate() {

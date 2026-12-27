@@ -35,6 +35,7 @@ pub(in crate::smoke) async fn check(ui: &Desk, cx: &mut Cx, root: &Path, out: &P
         tabs.push(tab);
     }
     let (a, b, c) = (&tabs[2], &tabs[0], &tabs[1]);
+    super::super::show_files(a, cx).await?;
     click(cx, Button("checked-transfers")).await?;
     begin(a, cx, root, "a.bin").await?;
     progress(a, cx).await?;

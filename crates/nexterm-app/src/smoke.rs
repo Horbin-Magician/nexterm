@@ -117,6 +117,14 @@ pub fn start(window: &Window, cx: &mut Context<Workspace>) {
     let output = std::path::PathBuf::from(output);
     cx.set_global(targets::Frame::default());
     cx.spawn_in(window, async move |ui, cx| {
+        if std::env::var_os("NEXTERM_SMOKE_COMPACT").is_some()
+            && background_run()
+            && !mode.starts_with("--quality-")
+            && !mode.ends_with("-restore")
+        {
+            let _ = cx.update(|w, _| w.resize(size(px(1024.), px(653.))));
+            settle(cx).await;
+        }
         let result = if matches!(mode.as_str(), "--quality-start" | "--quality-idle") {
             quality::startup(&ui, cx, &root, mode == "--quality-idle").await
         } else if mode == "--quality-echo" {
@@ -258,6 +266,30 @@ async fn settle(cx: &mut Cx) {
     cx.background_executor()
         .timer(Duration::from_millis(95))
         .await;
+}
+
+// A 1024 px virtual display may open terminal-only to keep 80 columns.
+// Verify that policy before explicitly opening the panel for file controls.
+// The compact-first-login regression in tabs.rs tests both states separately.
+async fn show_files(tab: &Ui, cx: &mut Cx) -> Result<()> {
+    if tab.read_with(cx, |t, _| t.files.hidden)? {
+        ensure!(
+            tab.update_in(cx, |t, w, _| t.surface.prefer_terminal_only(w))?,
+            "unexpectedly hidden SFTP panel in wide viewport"
+        );
+        targets::click(cx, targets::Target::Button("toggle-files")).await?;
+        until(tab, cx, "file pane visible and resized", |t| {
+            !t.files.hidden
+                && t.surface.size.is_some()
+                && t.surface
+                    .painted
+                    .as_ref()
+                    .is_some_and(|(frame, _)| Some(frame.size) == t.surface.size)
+        })
+        .await?;
+        settle(cx).await;
+    }
+    Ok(())
 }
 
 async fn press(cx: &mut Cx, key: &'static str) -> Result<()> {
@@ -480,6 +512,7 @@ async fn run(
     if bench {
         return benchmark(ui, cx, root, output).await;
     }
+    show_files(ui, cx).await?;
     ensure!(
         fs::read_to_string(root.join("known_hosts"))?
             .starts_with(&format!("[127.0.0.1]:{port} ssh-ed25519 ")),
