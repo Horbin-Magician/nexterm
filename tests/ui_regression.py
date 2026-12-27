@@ -93,15 +93,51 @@ def summary(root):
     return len(runs), medians
 
 
+def check_viewport(path, pixels, layout):
+    # A resize may land between two captures. Check each image against its
+    # own painted frame even when the new layout intentionally differs.
+    fields = {}
+    bounds = []
+    for line in layout.splitlines():
+        role, *values = line.split("\t")
+        if role in ("scale", "Frame", "pane", "tab", "grid"):
+            if role in fields:
+                raise ValueError(f"Duplicate {role} in {path}")
+            fields[role] = values
+        else:
+            bounds.append((role, values))
+    if not bounds or not {"scale", "Frame", "pane"} <= fields.keys():
+        raise ValueError(f"Incomplete layout for {path}")
+    (scale,) = map(float, fields["scale"])
+    left, top, width, height = map(float, fields["Frame"])
+    positive = all(math.isfinite(v) and v > 0 for v in (scale, width, height, *pixels))
+    if left != 0 or top != 0 or not positive:
+        raise ValueError(f"Invalid viewport in {path}")
+    # Fractional DPI can round a surface edge to the next device pixel.
+    if abs(width * scale - pixels[0]) > 1 or abs(height * scale - pixels[1]) > 1:
+        raise ValueError(f"Image and viewport disagree for {path}")
+    for role, values in bounds:
+        x, y, w, h = map(float, values)
+        contained = x + w <= width + 0.01 and y + h <= height + 0.01
+        if not (x >= 0 and y >= 0 and w > 0 and h > 0 and contained):
+            raise ValueError(f"Invalid clipped bounds for {role} in {path}")
+
+
 def frames(root):
     result = {}
+    layouts = set(root.rglob("*.layout.tsv"))
     for path in root.rglob("*.png"):
         data = path.read_bytes()
-        if data[:8] != b"\x89PNG\r\n\x1a\n":
+        if len(data) < 24 or data[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR":
             raise ValueError(f"Invalid screenshot {path}")
         pixels = struct.unpack(">II", data[16:24])
-        layout = path.with_suffix(".layout.tsv").read_text(encoding="utf-8")
+        record = path.with_suffix(".layout.tsv")
+        layout = record.read_text(encoding="utf-8")
+        layouts.remove(record)
+        check_viewport(path, pixels, layout)
         result[path.relative_to(root)] = pixels, layout, sha256(data).digest()
+    if layouts:
+        raise ValueError(f"Layout without a screenshot: {min(layouts)}")
     if not result:
         raise ValueError(f"No captures under {root}")
     return result
