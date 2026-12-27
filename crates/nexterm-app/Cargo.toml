@@ -25,6 +25,7 @@ zeroize.workspace = true
 argon2 = { version = "0.6", default-features=false, features=["alloc", "zeroize"] }
 subtle = "2"
 url = "2"
+percent-encoding = "2"
 serde.workspace = true
 time = "0.3"
 

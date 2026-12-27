@@ -55,6 +55,7 @@ pub(super) struct Editor {
     pub secret: Entity<Field>,
     pub method: Method,
     pub identity: Option<PathBuf>,
+    pub external: bool,
 }
 
 impl Editor {
@@ -69,6 +70,7 @@ impl Editor {
             secret: Field::new(cx, 6, "", "", true),
             method: Method::Password,
             identity: None,
+            external: false,
         };
         for field in [
             &value.name,
@@ -168,6 +170,7 @@ impl Editor {
             field.update(cx, |f, cx| f.set(text, cx));
         }
         self.clear_secret(None, cx);
+        self.external = false;
         self.id = item.map_or_else(ProfileId::new_v4, |p| p.id);
         self.method = item.map_or(Method::Password, |p| p.auth);
         self.identity = item.and_then(|p| p.key_path.clone());
@@ -471,6 +474,68 @@ impl Workspace {
         cx.notify();
     }
 
+    fn receive_launch(
+        &mut self,
+        request: crate::launch::Request,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::launch::{Request, locate};
+        let p = &mut self.profiles;
+        if self.locked
+            || p.load_error.is_some()
+            || p.modified(cx)
+            || !p.editor.secret.read(cx).text().is_empty()
+        {
+            return;
+        }
+        match request {
+            Request::Invalid => p.report(
+                Issue::general("已拒绝启动参数。仅支持会话名称、标识或不含密码和命令的 SSH 地址。"),
+                w,
+                cx,
+            ),
+            Request::Locate(key) => {
+                let Some(id) = locate(&p.book, &key) else {
+                    p.report(
+                        Issue::general("未找到唯一匹配的会话，请核对名称或使用会话标识"),
+                        w,
+                        cx,
+                    );
+                    return;
+                };
+                p.clear_search(cx);
+                if let Some(item) = p.book.get(id) {
+                    p.editor.install(Some(item), cx);
+                    p.collapsed
+                        .retain(|g| g != &item.group && !item.group.starts_with(&format!("{g}/")));
+                }
+                if let Some(i) = p
+                    .rows(cx)
+                    .1
+                    .iter()
+                    .position(|r| matches!(r,ProfileRow::Entry(entry) if *entry==id))
+                {
+                    p.reveal_result(i);
+                }
+                self.focus_editor(w, cx);
+            }
+            Request::Prefill { host, port, user } => {
+                // Never match an external link to saved credentials or a startup action.
+                p.editor.install(None, cx);
+                for (field, value) in [
+                    (&p.editor.host, host),
+                    (&p.editor.port, port.to_string()),
+                    (&p.editor.user, user),
+                ] {
+                    field.update(cx, |f, cx| f.set(&value, cx));
+                }
+                p.editor.external = true;
+                p.editor.host.read(cx).clone_focus().focus(w, cx);
+            }
+        }
+    }
+
     pub(super) fn save_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.profiles.busy || self.profiles.pending.is_some() {
             return;
@@ -607,6 +672,7 @@ impl Workspace {
                             ) {
                                 p.reveal_result(index);
                             }
+                            p.editor.external = false;
                             p.notice = Some("会话已保存".into());
                         }
                     }
@@ -624,7 +690,9 @@ impl Workspace {
                         });
                     }
                 }
-                if load_filter && let Some(layout) = ui.take_pending_layout() {
+                if load_filter && let Some(request) = ui.launch.take() {
+                    ui.receive_launch(request, window, cx);
+                } else if load_filter && let Some(layout) = ui.take_pending_layout() {
                     ui.restore_layout(layout, window, cx);
                 } else if load_filter
                     && ui.primary

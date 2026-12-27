@@ -24,6 +24,24 @@
               <File Id="Version" Source="$(var.Source)\version.json"/>
               <RegistryValue Root="HKCU" Key="Software\Horbin\Nexterm"
                              Name="Version" Value="[ProductVersion]" Type="string" KeyPath="yes"/>
+              <!-- Offer an SSH handler in Default Apps. Do not touch the
+                   user's ssh association or UserChoice. No command shell. -->
+              <RegistryValue Root="HKCU" Key="Software\RegisteredApplications"
+                             Name="Nexterm" Value="Software\Horbin\Nexterm\Capabilities" Type="string"/>
+              <RegistryKey Root="HKCU" Key="Software\Horbin\Nexterm\Capabilities">
+                <RegistryValue Name="ApplicationName" Value="Nexterm" Type="string"/>
+                <RegistryValue Name="ApplicationDescription" Value="Preview SSH links in a new Nexterm connection form." Type="string"/>
+                <RegistryValue Name="ApplicationIcon" Value="[#Binary],0" Type="string"/>
+              </RegistryKey>
+              <RegistryValue Root="HKCU" Key="Software\Horbin\Nexterm\Capabilities\URLAssociations"
+                             Name="ssh" Value="Nexterm.SSH" Type="string"/>
+              <RegistryKey Root="HKCU" Key="Software\Classes\Nexterm.SSH">
+                <RegistryValue Value="URL:Nexterm SSH" Type="string"/>
+                <RegistryValue Name="URL Protocol" Value="" Type="string"/>
+              </RegistryKey>
+              <RegistryValue Root="HKCU" Key="Software\Classes\Nexterm.SSH\DefaultIcon" Value="[#Binary],0" Type="string"/>
+              <RegistryValue Root="HKCU" Key="Software\Classes\Nexterm.SSH\shell\open\command"
+                             Value="&quot;[#Binary]&quot; --uri &quot;%1&quot;" Type="string"/>
               <RemoveFolder Id="EmptyInstall" Directory="INSTALLDIR" On="uninstall"/>
             </Component>
           </Directory>

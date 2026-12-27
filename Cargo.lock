@@ -3607,6 +3607,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "nexterm-session",
+ "percent-encoding",
  "serde",
  "subtle",
  "tempfile",

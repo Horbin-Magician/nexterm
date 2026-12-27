@@ -1222,3 +1222,48 @@ pub(super) async fn backup(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> R
     )?;
     Ok(())
 }
+
+pub(super) async fn link(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    use super::until_root;
+    until_root(ui, cx, "launch", |d| !d.profiles.busy).await?;
+    let mode = fs::read_to_string(root.join("link-mode"))?;
+    let ok = ui.read_with(cx, |d, cx| {
+        let p = &d.profiles;
+        let e = &p.editor;
+        if p.load_error.is_some()
+            || p.book.entries().len() != 1
+            || !d.tabs.is_empty()
+            || !e.secret.read(cx).text().is_empty()
+        {
+            return false;
+        }
+        let local = p.book.entries()[0].id;
+        match mode.as_str() {
+            "form" => {
+                e.id != local
+                    && e.external
+                    && e.host.read(cx).text() == "node.example"
+                    && e.user.read(cx).text() == "operator"
+                    && e.port.read(cx).text() == "2222"
+                    && p.error.is_none()
+                    && p.modified(cx)
+            }
+            "session" => e.id == local && !e.external && !p.modified(cx) && p.error.is_none(),
+            "reject" => {
+                !p.modified(cx)
+                    && p.error
+                        .as_ref()
+                        .is_some_and(|err| !err.message.contains("fixture-secret"))
+                    && e.host.read(cx).text().is_empty()
+            }
+            _ => false,
+        }
+    })?;
+    ensure!(ok, "unexpected form for {mode}");
+    capture(cx, out, &format!("launch-{mode}.png")).await?;
+    fs::write(
+        root.join("m11-link.passed"),
+        "M11 session lookup and isolated URI preview, no login",
+    )?;
+    Ok(())
+}

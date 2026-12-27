@@ -22,6 +22,28 @@ async def check(args):
             if args.suite == "m10":
                 (root / "second").mkdir()
                 await stack.enter_async_context(fixture(root / "second"))
+            if args.suite == "m11-link":
+                legacy = (PROJECT / "tests/fixtures/profiles/v1.toml").read_bytes()
+                (root / "profiles.toml").write_bytes(legacy)
+                marker = root / "m11-link.passed"
+                for kind, argv in [
+                    ("form", "--uri\nssh://operator@node.example:2222/"),
+                    ("session", "--session\n测试主机"),
+                    ("session", "--session\n5ef34150-29da-4b05-aad6-9676ab154ec5"),
+                    ("reject", "--uri\nssh://u:fixture-secret@node.example"),
+                    ("reject", "ssh://node.example?command=fixture-secret"),
+                ]:
+                    marker.unlink(missing_ok=True)
+                    (root / "link-mode").write_text(kind)
+                    (root / "request.argv").write_text(argv, encoding="utf-8")
+                    await asyncio.to_thread(subprocess.run, [binary, "--m11-link", root, output],
+                                            timeout=50, check=True)
+                    assert marker.is_file(), kind
+                    assert (root / "profiles.toml").read_bytes() == legacy
+                    assert not (root / "events").exists()
+                    assert not any(b"fixture-secret" in f.read_bytes() for f in root.glob("*.toml"))
+                print("PASS", marker.read_text(encoding="utf-8"))
+                return
             if args.suite == "m11-backup":
                 legacy = (PROJECT / "tests/fixtures/profiles/v1.toml").read_bytes()
                 (root / "profiles.toml").write_bytes(legacy)
@@ -174,6 +196,7 @@ if __name__ == "__main__":
         "m8-resume", "m8-manage", "m9", "m9-startup",
         "m10",
         "m11-backup",
+        "m11-link",
     ])
     parser.add_argument("--release", action="store_true")
     options = parser.parse_args()

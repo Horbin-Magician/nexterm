@@ -84,12 +84,29 @@ def windows(tmp, binary):
         run("msiexec.exe", "/i", installer, "/qn", "/norestart")
         try:
             version(destination)
+            import winreg
+            command = r"Software\Classes\Nexterm.SSH\shell\open\command"
+            registration = r"Software\Horbin\Nexterm\Capabilities\URLAssociations"
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, command) as key:
+                value = winreg.QueryValueEx(key, "")[0]
+                if value.casefold() != f'"{destination}" --uri "%1"'.casefold():
+                    raise ValueError("unexpected SSH handler command")
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, registration) as key:
+                if winreg.QueryValueEx(key, "ssh")[0] != "Nexterm.SSH":
+                    raise ValueError("missing optional SSH handler")
             if sha(destination) != sha(binary):
                 raise ValueError("MSI executable mismatch")
         finally:
             run("msiexec.exe", "/x", installer, "/qn", "/norestart")
         if destination.exists():
             raise RuntimeError("MSI did not uninstall")
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, command) as key:
+                winreg.QueryValueEx(key, "")
+        except FileNotFoundError:
+            pass
+        else:
+            raise RuntimeError("MSI left an SSH handler behind")
     return [archive, installer]
 
 
@@ -109,6 +126,8 @@ def mac(tmp, binary):
             "CFBundleExecutable": "nexterm", "CFBundleIdentifier": "io.github.horbin-magician.nexterm",
             "CFBundlePackageType": "APPL", "CFBundleInfoDictionaryVersion": "6.0",
             "CFBundleShortVersionString": VERSION, "CFBundleVersion": VERSION,
+            "CFBundleURLTypes": [{"CFBundleTypeRole": "Viewer", "CFBundleURLSchemes": ["ssh"],
+                                  "CFBundleURLName": "io.github.horbin-magician.nexterm.ssh"}],
             "CFBundleIconFile": "Nexterm.icns", "NSHighResolutionCapable": True,
             "NSHumanReadableCopyright": "Copyright © 2026 Horbin and Nexterm contributors"}
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))

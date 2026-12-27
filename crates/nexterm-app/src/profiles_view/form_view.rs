@@ -129,6 +129,8 @@ impl Workspace {
             ("处理中…", MUTED)
         } else if p.book.network.pending(p.editor.id) {
             ("导入待核对", AMBER)
+        } else if dirty && p.editor.external {
+            ("外部链接 · 请核对", AMBER)
         } else if dirty {
             ("未保存", AMBER)
         } else if existing {
