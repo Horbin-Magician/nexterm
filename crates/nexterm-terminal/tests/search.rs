@@ -151,3 +151,35 @@ fn six_figure_history() {
     assert!(hits.visible(-100_000, 24).count() == 24);
     println!("120000 rows: parse {parse:?}, snapshot {snapshot:?}, search {search:?}");
 }
+
+#[test]
+fn frozen_result_excerpt_is_bounded_utf8_and_stops_at_hard_lines() {
+    let mut t = Terminal::with_history(Size::new(32, 6), 400);
+    t.feed(
+        format!(
+            "before\r\n{}匹配{}\r\nafter",
+            "甲".repeat(70),
+            "乙".repeat(90)
+        )
+        .as_bytes(),
+    );
+    let doc = t.snapshot(|| false).unwrap();
+    let result = doc
+        .find(&Pattern::new("匹配", true, false).unwrap(), || false)
+        .unwrap();
+    t.feed(b"new input\r\n");
+    let hit = &result.matches[0];
+    assert_eq!(
+        doc.excerpt(hit).unwrap(),
+        format!("{}匹配{}", "甲".repeat(24), "乙".repeat(78))
+    );
+    assert!(!t.view(ViewAction::Reveal {
+        revision: doc.revision,
+        line: hit.first.line
+    }));
+    let hit = &doc
+        .find(&Pattern::new("after", true, false).unwrap(), || false)
+        .unwrap()
+        .matches[0];
+    assert_eq!(doc.excerpt(hit).unwrap(), "after");
+}

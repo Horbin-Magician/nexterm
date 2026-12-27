@@ -26,6 +26,7 @@ pub(super) struct Finder {
     cancel: CancellationToken,
     loading: bool,
     job: Option<Task<()>>,
+    refresh: Option<Task<()>>,
     _subscription: Subscription,
 }
 
@@ -52,6 +53,7 @@ impl Finder {
             cancel: CancellationToken::new(),
             loading: false,
             job: None,
+            refresh: None,
             _subscription: subscription,
         }
     }
@@ -148,13 +150,59 @@ impl Tab {
         cx.notify();
     }
 
+    // Output faster than the input debounce must not continuously cancel
+    // the same query. Search one snapshot, label it when stale and re-run
+    // once the stream settles. A stale match never addresses the live grid.
     pub(crate) fn sync_find(&mut self, cx: &mut Context<Self>) {
-        if let (Some(find), Some(frame)) = (&self.surface.find, &self.frame)
-            && find.revision != Some(frame.revision)
-            && self.foreground
+        let (Some(find), Some(frame)) = (&mut self.surface.find, &self.frame) else {
+            return;
+        };
+        if !self.foreground
+            || find.loading
+            || find.refresh.is_some()
+            || find.revision == Some(frame.revision)
+            || find.field.read(cx).text().is_empty()
         {
-            self.query_changed(cx);
+            return;
         }
+        let mut revision = frame.revision;
+        find.refresh = Some(cx.spawn(async move |tab, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(220))
+                    .await;
+                let running = tab.update(cx, |tab, cx| {
+                    let Some(find) = &mut tab.surface.find else {
+                        return false;
+                    };
+                    if let Some(frame) = &tab.frame
+                        && tab.foreground
+                        && frame.revision != revision
+                    {
+                        revision = frame.revision;
+                        return true;
+                    }
+                    find.refresh = None;
+                    if tab.foreground && find.revision != Some(revision) {
+                        tab.query_changed(cx);
+                    }
+                    false
+                });
+                if !matches!(running, Ok(true)) {
+                    break;
+                }
+            }
+        }));
+    }
+
+    pub(crate) fn find_is_snapshot(&self) -> bool {
+        self.surface.find.as_ref().is_some_and(|f| {
+            f.document.is_some()
+                && self
+                    .frame
+                    .as_ref()
+                    .is_some_and(|frame| f.revision != Some(frame.revision))
+        })
     }
 
     fn query_changed(&mut self, cx: &mut Context<Self>) {
@@ -163,6 +211,7 @@ impl Tab {
         };
         find.cancel.cancel();
         find.job = None;
+        find.refresh = None;
         find.cancel = CancellationToken::new();
         find.sequence += 1;
         find.result = SearchResult::default();
@@ -177,6 +226,7 @@ impl Tab {
         find.revision = revision;
         cx.notify();
         if query.is_empty() || !self.foreground {
+            find.document = None;
             return;
         }
         let generation = self.generation;
@@ -239,12 +289,12 @@ impl Tab {
                 }
                 find.loading = false;
                 match outcome {
-                    Ok((doc, result)) if Some(doc.revision) == find.revision => {
+                    Ok((doc, result)) => {
+                        find.revision = Some(doc.revision);
                         find.document = Some(doc);
                         find.result = result;
                         ui.reveal_find(cx);
                     }
-                    Ok(_) => find.revision = None,
                     Err(message) => find.error = Some(message),
                 }
                 cx.notify();
@@ -256,6 +306,10 @@ impl Tab {
         if let Some(f) = &self.surface.find
             && let Some(m) = f.result.matches.get(f.current)
             && let Some(revision) = f.revision
+            && self
+                .frame
+                .as_ref()
+                .is_some_and(|frame| frame.revision == revision)
         {
             self.view_action(
                 ViewAction::Reveal {
@@ -361,6 +415,26 @@ impl Tab {
                     .text_color(rgb(if f.error.is_some() { RED } else { SUBTLE }))
                     .child(f.status()),
             )
+            .when(self.find_is_snapshot(), |s| {
+                let excerpt = f
+                    .document
+                    .as_ref()
+                    .zip(f.result.matches.get(f.current))
+                    .and_then(|(doc, m)| doc.excerpt(m))
+                    .unwrap_or_default();
+                s.child(
+                    div()
+                        .text_color(rgb(AMBER))
+                        .text_size(px(metrics::META))
+                        .flex_shrink_0()
+                        .child(i18n::t("快照"))
+                        .tooltip(hint(format!(
+                            "{}\n{}",
+                            i18n::t("输出仍在更新，暂时显示快照匹配。"),
+                            excerpt
+                        ))),
+                )
+            })
             .child(
                 Button::new("find-prev", "↑")
                     .compact()

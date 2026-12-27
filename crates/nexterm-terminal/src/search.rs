@@ -165,6 +165,26 @@ impl Snapshot {
         self.text.get(m.bytes.start as usize..m.bytes.end as usize)
     }
 
+    /// A bounded preview for an immutable result while the grid is changing.
+    /// Take only nearby Unicode scalars even for very long wrapped lines.
+    pub fn excerpt(&self, m: &Match) -> Option<String> {
+        let before = self
+            .text
+            .get(..m.bytes.start as usize)?
+            .chars()
+            .rev()
+            .take(24)
+            .take_while(|&ch| ch != '\n')
+            .collect::<Vec<_>>();
+        let after = self
+            .text
+            .get(m.bytes.start as usize..)?
+            .chars()
+            .take(80)
+            .take_while(|&ch| ch != '\n');
+        Some(before.into_iter().rev().chain(after).collect())
+    }
+
     /// A hard newline ends a search subject. Soft wraps contribute no byte,
     /// even if a blank spacer precedes a double-width character.
     pub fn find(&self, pattern: &Pattern, cancelled: impl Fn() -> bool) -> Option<SearchResult> {
