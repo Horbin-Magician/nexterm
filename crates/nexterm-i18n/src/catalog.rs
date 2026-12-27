@@ -334,6 +334,7 @@ pub(super) static EN: &[(&str, &str)] = &[
     ("动态 -D", "Dynamic -D"),
     ("包含名称、分组、标签、收藏、排序、环境标记、目标、认证方式、跳板、代理和生效的连接策略。", "Includes names, groups, tags, favorites, order, environment flags, targets, authentication methods, jump hosts, proxies and effective connection policies."),
     ("匹配列表最多显示 30 项。每一跳分别认证。", "Up to 30 matches. Authenticate separately at each hop."),
+    ("匹配项", "Matches"),
     ("区分大小写", "Match case"),
     ("单卷应为 1–1024 MiB", "Volume size must be 1–1,024 MiB"),
     ("单台重试…", "Retry host…"),

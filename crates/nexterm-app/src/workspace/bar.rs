@@ -496,9 +496,9 @@ impl Workspace {
                         .on_click(cx.listener(|ui, _, w, cx| ui.show_profiles(w, cx))),
                 ),
             )
-            .child(self.command_button(cx))
-            .child(self.layout_button(cx))
-            .child(self.tools_button(cx))
+            .child(self.command_button(false, cx))
+            .child(self.layout_button(false, cx))
+            .child(self.tools_button(false, cx))
             .child(
                 navigation(
                     "transfer-queue",

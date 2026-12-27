@@ -452,15 +452,16 @@ impl Editor {
 }
 
 impl Workspace {
-    pub(crate) fn command_button(&self, cx: &Context<Self>) -> Stateful<Div> {
+    pub(crate) fn command_button(&self, focused: bool, cx: &Context<Self>) -> Stateful<Div> {
         Button::icon(
             if self.in_profiles() {
                 "profile-palette"
             } else {
                 "tab-palette"
             },
-            "terminal",
+            "palette",
         )
+        .focused(focused)
         .on_click(cx.listener(|d, _, w, cx| d.open_commands(w, cx)))
         .tooltip(hint(i18n::fmt!(
             "命令面板   {}",

@@ -151,8 +151,9 @@ impl Workspace {
             ("SSH  /  SFTP", MUTED)
         };
         let handle = p.controls.handle(Area::Manage);
-        let focus = handle.is_focused(w);
+        let focused = |item| handle.is_focused(w) && item == p.controls.manage;
         row()
+            .track_focus(handle)
             .mx(px(6.))
             .gap(px(12.))
             .h(px(if compact { 54. } else { 68. }))
@@ -176,7 +177,8 @@ impl Workspace {
                     .child(state.to_owned()),
             )
             .child(
-                Button::icon("advanced-connection", "settings")
+                Button::icon("advanced-connection", "shield")
+                    .focused(focused(Manage::Connection))
                     .on_click(cx.listener(|ui, _, w, cx| ui.open_network(w, cx)))
                     .tooltip(hint(i18n::t("连接与安全 · 跳板、凭据与导入"))),
             )
@@ -184,13 +186,12 @@ impl Workspace {
                 s.child(
                     row()
                         .gap(px(8.))
-                        .track_focus(handle)
                         .child(
                             Button::new("duplicate-profile", i18n::t("创建副本"))
                                 .glyph("copy")
                                 .compact()
                                 .ghost()
-                                .focused(focus && !p.controls.delete)
+                                .focused(focused(Manage::Duplicate))
                                 .disabled_when(p.busy, i18n::t("正在处理会话，请稍候"))
                                 .on_click(cx.listener(|d, _, w, cx| {
                                     d.navigate(Navigation::Duplicate, w, cx)
@@ -201,7 +202,7 @@ impl Workspace {
                                 .glyph("trash")
                                 .compact()
                                 .danger()
-                                .focused(focus && p.controls.delete)
+                                .focused(focused(Manage::Delete))
                                 .disabled_when(p.busy, i18n::t("正在处理会话，请稍候"))
                                 .disabled_when(
                                     p.load_error.is_some(),

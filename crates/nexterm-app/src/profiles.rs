@@ -2,7 +2,7 @@
 //! Changing a profile never redirects a live terminal or a reconnect.
 mod controls;
 mod recent;
-pub(super) use controls::{Area, Controls, Issue, Slot};
+pub(super) use controls::{Area, Controls, Issue, Manage, Side, Slot};
 pub(crate) use recent::Recent;
 
 use std::{collections::HashSet, path::PathBuf};

@@ -71,12 +71,12 @@ impl Workspace {
                     )
                 },
             )
-            .child(self.local_button(cx))
+            .child(self.local_button(focused(Side::Local), cx))
             .child(
                 Button::new("new-profile", i18n::t("新建"))
                     .glyph("plus")
                     .compact()
-                    .focused(focused(0))
+                    .focused(focused(Side::New))
                     .disabled_when(p.busy, i18n::t("正在处理会话，请稍候"))
                     .on_click(cx.listener(|d, _, w, cx| d.navigate(Navigation::New, w, cx))),
             );
@@ -86,7 +86,7 @@ impl Workspace {
             .when(!search.is_empty(), |s| {
                 s.child(
                     Button::icon("clear-search", "close")
-                        .focused(focused(2))
+                        .focused(focused(Side::Clear))
                         .on_click(cx.listener(|d, _, w, cx| {
                             d.profiles.clear_search(cx);
                             d.profiles.search.read(cx).clone_focus().focus(w, cx);
@@ -94,41 +94,61 @@ impl Workspace {
                         .tooltip(hint(i18n::t("清空搜索  Esc"))),
                 )
             });
+        // Keep the count visible next to five tool buttons, even in the
+        // 232 px sidebar. Wrap between the caption and the number only.
+        let (caption, number, detail) = if !p.selected.is_empty() {
+            (
+                i18n::t("已选"),
+                p.selected.len(),
+                i18n::fmt!("已选 {} 项", "{} selected", p.selected.len()),
+            )
+        } else if filtering {
+            (
+                i18n::t("匹配项"),
+                count,
+                i18n::fmt!(
+                    "搜索结果   {count} / {total}",
+                    "Results   {count} / {total}"
+                ),
+            )
+        } else {
+            let detail = if p.search.read(cx).clone_focus().is_focused(w) {
+                i18n::t("名称、主机、标签…").to_owned()
+            } else {
+                i18n::fmt!("已保存的会话   {total}", "Saved   {total}")
+            };
+            (i18n::t("已保存"), total, detail)
+        };
         let tools = row()
             .h(px(42.))
             .gap(px(3.))
             .child(
-                div()
+                row()
+                    .id("profile-count")
                     .flex_1()
                     .min_w_0()
-                    .truncate()
+                    .flex_wrap()
+                    .gap_x(px(4.))
                     .text_color(rgb(SUBTLE))
                     .text_size(px(metrics::META))
-                    .child(if !p.selected.is_empty() {
-                        i18n::fmt!("已选 {} 项", "{} selected", p.selected.len())
-                    } else if filtering {
-                        i18n::fmt!(
-                            "搜索结果   {count} / {total}",
-                            "Results   {count} / {total}"
-                        )
-                    } else if p.search.read(cx).clone_focus().is_focused(w) {
-                        i18n::t("名称、主机、标签…").into()
-                    } else {
-                        i18n::fmt!("已保存的会话   {total}", "Saved   {total}")
-                    }),
+                    .line_height(px(16.))
+                    .child(div().flex_shrink_0().child(caption))
+                    .child(div().flex_shrink_0().child(number.to_string()))
+                    .tooltip(hint(detail)),
             )
             .child(
                 Button::icon("manage-profiles", "list")
+                    .focused(focused(Side::Organize))
                     .selected(!p.selected.is_empty())
                     .on_click(cx.listener(|d, _, w, cx| d.open_organize(w, cx)))
                     .tooltip(hint(i18n::t("会话管理与最近连接 · 按住 Ctrl / ⌘ 多选"))),
             )
-            .child(self.command_button(cx))
-            .child(self.layout_button(cx))
-            .child(self.tools_button(cx))
+            .child(self.command_button(focused(Side::Palette), cx))
+            .child(self.layout_button(focused(Side::Layout), cx))
+            .child(self.tools_button(focused(Side::Settings), cx))
             .child(
                 Button::icon("reload-profiles", "refresh")
-                    .focused(focused(1))
+                    .focused(focused(Side::Reload))
                     .disabled_when(p.busy, i18n::t("正在读取会话"))
                     .on_click(cx.listener(|d, _, w, cx| d.navigate(Navigation::Reload, w, cx)))
                     .when(!p.busy, |s| s.tooltip(hint(i18n::t("重新读取会话")))),

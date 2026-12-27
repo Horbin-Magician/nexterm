@@ -58,6 +58,8 @@ impl AssetSource for Icons {
             "down" => "M5 9l7 7 7-7",
             "activity" => "M2 12h5l3-8 4 16 3-8h5",
             "terminal" => "M4 5l7 7-7 7M13 19h7",
+            "palette" => "M3 7l5 5-5 5M12 6h9M12 12h9M12 18h6",
+            "shield" => "M12 2l8 3v6q0 6-8 11-8-5-8-11V5zM8.5 11.5l2.5 2.5 4.5-5",
             "key" => "M13 14a6 6 0 1 0-3-3l-7 7v3h4v-3h3zM16 8l.1.1",
             "lock" => "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3",
             "folder" => "M3 6q0-2 2-2h4l3 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2zM4 10h16",

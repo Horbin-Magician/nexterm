@@ -45,13 +45,54 @@ const AREAS: [Area; 7] = [
     Area::Return,
 ];
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Side {
+    Local,
+    New,
+    Clear,
+    Organize,
+    Palette,
+    Layout,
+    Settings,
+    Reload,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Manage {
+    Connection,
+    Duplicate,
+    Delete,
+}
+
+fn cycle<T: Copy + Eq>(options: &[T], from: T, delta: isize) -> T {
+    let Some(pos) = options.iter().position(|v| *v == from) else {
+        return options[0];
+    };
+    options[(pos as isize + delta).rem_euclid(options.len() as isize) as usize]
+}
+
+impl Side {
+    fn step(self, delta: isize, can_clear: bool) -> Self {
+        use Side::*;
+        let actions = [
+            Local, New, Clear, Organize, Palette, Layout, Settings, Reload,
+        ];
+        let next = cycle(&actions, self, delta);
+        if !can_clear && next == Clear {
+            cycle(&actions, Clear, delta)
+        } else {
+            next
+        }
+    }
+}
+
 pub(crate) struct Controls {
     handles: [FocusHandle; AREAS.len()],
     pub scroll: ScrollHandle,
     pub connect: bool,
-    pub delete: bool,
+    pub manage: Manage,
     pub retry: bool,
-    pub side: usize,
+    pub side: Side,
     pub group: usize,
 }
 
@@ -63,9 +104,9 @@ impl Controls {
             }),
             scroll: ScrollHandle::new(),
             connect: false,
-            delete: false,
+            manage: Manage::Connection,
             retry: false,
-            side: 0,
+            side: Side::New,
             group: 0,
         }
     }
@@ -154,8 +195,14 @@ impl Profiles {
                     Area::Auth => p.controls.scroll.scroll_to_item(3),
                     Area::Identity => p.reveal(Slot::Identity),
                     Area::Actions => p.controls.connect = p.load_error.is_some(),
-                    Area::Manage => p.controls.delete = false,
-                    Area::Sidebar => p.controls.side = 0,
+                    Area::Manage => {
+                        p.controls.manage = if p.book.get(p.editor.id).is_some() {
+                            Manage::Duplicate
+                        } else {
+                            Manage::Connection
+                        };
+                    }
+                    Area::Sidebar => p.controls.side = Side::New,
                     Area::Return => p.controls.retry = false,
                     Area::Groups => p.reveal_group(cx),
                 }
@@ -314,32 +361,42 @@ impl Workspace {
                     self.save_profile(w, cx);
                 }
             }
-            Area::Manage if p.book.get(p.editor.id).is_some() => {
-                if !run {
-                    p.controls.delete = p.load_error.is_none() && !p.controls.delete;
+            Area::Manage => {
+                use Manage::*;
+                let actions: &[Manage] = if p.book.get(p.editor.id).is_none() {
+                    &[Connection]
+                } else if p.load_error.is_some() {
+                    &[Connection, Duplicate]
                 } else {
-                    let nav = if p.controls.delete {
-                        Navigation::Delete
-                    } else {
-                        Navigation::Duplicate
-                    };
-                    self.navigate(nav, w, cx);
+                    &[Connection, Duplicate, Delete]
+                };
+                let chosen = p.controls.manage;
+                if !run || !actions.contains(&chosen) {
+                    p.controls.manage = cycle(actions, chosen, next);
+                } else {
+                    match chosen {
+                        Connection => self.open_network(w, cx),
+                        Duplicate => self.navigate(Navigation::Duplicate, w, cx),
+                        Delete => self.navigate(Navigation::Delete, w, cx),
+                    }
                 }
             }
             Area::Sidebar => {
-                let options = if p.search.read(cx).text().is_empty() {
-                    2
-                } else {
-                    3
-                };
                 if !run {
-                    p.controls.side =
-                        (p.controls.side as isize + next).rem_euclid(options) as usize;
+                    p.controls.side = p
+                        .controls
+                        .side
+                        .step(next, !p.search.read(cx).text().is_empty());
                 } else {
                     match p.controls.side {
-                        0 => self.navigate(Navigation::New, w, cx),
-                        1 => self.navigate(Navigation::Reload, w, cx),
-                        _ => {
+                        Side::Local => self.open_local(w, cx),
+                        Side::New => self.navigate(Navigation::New, w, cx),
+                        Side::Organize => self.open_organize(w, cx),
+                        Side::Palette => self.open_commands(w, cx),
+                        Side::Layout => self.open_layout_tools(w, cx),
+                        Side::Settings => self.open_settings(w, cx),
+                        Side::Reload => self.navigate(Navigation::Reload, w, cx),
+                        Side::Clear => {
                             p.clear_search(cx);
                             p.search.read(cx).clone_focus().focus(w, cx);
                         }
@@ -377,7 +434,6 @@ impl Workspace {
                     self.show_terminal(w, cx);
                 }
             }
-            Area::Manage => self.focus_editor(w, cx),
         }
         true
     }

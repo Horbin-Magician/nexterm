@@ -33,8 +33,9 @@ pub(in crate::workspace) fn target(program: &LocalProgram, id: ProfileId) -> Tar
 }
 
 impl Workspace {
-    pub(crate) fn local_button(&self, cx: &Context<Self>) -> Stateful<Div> {
+    pub(crate) fn local_button(&self, focused: bool, cx: &Context<Self>) -> Stateful<Div> {
         Button::icon("local-terminal", "terminal")
+            .focused(focused)
             .on_click(cx.listener(|d, _, w, cx| d.open_local(w, cx)))
             .tooltip(hint(i18n::fmt!(
                 "本地终端  {}",
@@ -43,7 +44,7 @@ impl Workspace {
             )))
     }
 
-    pub(in crate::workspace) fn open_local(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_local(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.blocked() || self.profiles.busy {
             return;
         }

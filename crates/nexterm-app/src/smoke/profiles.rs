@@ -15,7 +15,7 @@ use super::{
     text, until, until_root,
 };
 use crate::{
-    profiles::{Area, Navigation, Slot},
+    profiles::{Area, Manage, Navigation, Side, Slot},
     tab::{Page, Phase},
 };
 
@@ -160,6 +160,35 @@ async fn setup(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path, demo: bool) -> R
                     "failed to focus {area:?}"
                 );
             }
+            press(cx, "left").await?;
+            ensure!(ui.read_with(cx, |d, _| d.profiles.controls.manage == Manage::Connection)?);
+            press(cx, "tab").await?;
+            for expected in [
+                Side::New,
+                Side::Organize,
+                Side::Palette,
+                Side::Layout,
+                Side::Settings,
+                Side::Reload,
+                Side::Local,
+                Side::New,
+            ] {
+                ensure!(
+                    ui.update_in(cx, |d, w, _| d.profiles.controls.active(w)
+                        == Some(Area::Sidebar)
+                        && d.profiles.controls.side == expected)?,
+                    "missing sidebar focus {expected:?}"
+                );
+                press(cx, "right").await?;
+            }
+            press(cx, "shift-tab").await?;
+            ensure!(
+                ui.update_in(cx, |d, w, _| d.profiles.controls.active(w))? == Some(Area::Manage)
+            );
+            until_root(ui, cx, "manage focus", |d| {
+                d.profiles.controls.manage == Manage::Duplicate
+            })
+            .await?;
             super::activate(cx).await?;
             ensure!(ui.read_with(cx, |d, cx| {
                 d.profiles.editor.name.read(cx).text().ends_with("副本")
@@ -276,6 +305,21 @@ async fn test_password(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Resul
     let secret = Zeroizing::new(fs::read_to_string(root.join("secret"))?);
     let expected = fs::read_to_string(root.join("fingerprint"))?;
     let selected = find_profile(ui, cx, "开发机 Web")?;
+    press(cx, FIND).await?;
+    text(cx, "开发").await?;
+    press(cx, "shift-tab").await?;
+    press(cx, "right").await?;
+    ensure!(ui.read_with(cx, |d, _| d.profiles.controls.side == Side::Clear)?);
+    super::activate(cx).await?;
+    ensure!(ui.read_with(cx, |d, cx| d.profiles.search.read(cx).text().is_empty())?);
+    press(cx, "shift-tab").await?;
+    press(cx, "shift-tab").await?;
+    press(cx, "right").await?;
+    press(cx, "right").await?;
+    super::activate(cx).await?;
+    settle(cx).await;
+    super::targets::center(cx, Target::Button("command-new"))?;
+    press(cx, "escape").await?;
     press(cx, FIND).await?;
     press(cx, "shift-tab").await?;
     ensure!(ui.update_in(cx, |d, w, _| d.profiles.controls.active(w))? == Some(Area::Groups));

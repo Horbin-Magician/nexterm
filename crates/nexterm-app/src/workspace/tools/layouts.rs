@@ -24,7 +24,7 @@ enum Action {
 }
 
 impl Workspace {
-    pub(crate) fn layout_button(&self, cx: &Context<Self>) -> Stateful<Div> {
+    pub(crate) fn layout_button(&self, focused: bool, cx: &Context<Self>) -> Stateful<Div> {
         Button::icon(
             if self.in_profiles() {
                 "profile-layout"
@@ -33,6 +33,7 @@ impl Workspace {
             },
             "panel",
         )
+        .focused(focused)
         .on_click(cx.listener(|ui, _, w, cx| ui.open_layout_tools(w, cx)))
         .tooltip(hint(i18n::fmt!(
             "分屏与工作空间  {}",
@@ -41,11 +42,7 @@ impl Workspace {
         )))
     }
 
-    pub(in crate::workspace) fn open_layout_tools(
-        &mut self,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(crate) fn open_layout_tools(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.blocked() || self.profiles.busy {
             return;
         }

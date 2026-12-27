@@ -6,7 +6,7 @@ use nexterm_session::profile::{Method, Profile};
 
 use crate::{
     field::Field,
-    profiles::{Area, Navigation, ProfileRow, Slot},
+    profiles::{Area, Manage, Navigation, ProfileRow, Side, Slot},
     tab::Phase,
     ui::*,
     workspace::Workspace,

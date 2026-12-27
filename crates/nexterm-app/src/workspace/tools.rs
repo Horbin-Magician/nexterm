@@ -63,7 +63,7 @@ impl Workspace {
             cx,
         );
     }
-    pub(crate) fn tools_button(&self, cx: &Context<Self>) -> Stateful<Div> {
+    pub(crate) fn tools_button(&self, focused: bool, cx: &Context<Self>) -> Stateful<Div> {
         Button::icon(
             if self.in_profiles() {
                 "profile-tools"
@@ -72,6 +72,7 @@ impl Workspace {
             },
             "settings",
         )
+        .focused(focused)
         .on_click(cx.listener(|ui, _, w, cx| ui.open_settings(w, cx)))
         .tooltip(hint(if cfg!(target_os = "macos") {
             i18n::t("终端设置  ⌘,")
