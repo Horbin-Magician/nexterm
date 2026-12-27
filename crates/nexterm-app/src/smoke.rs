@@ -51,6 +51,7 @@ pub(super) fn test_directory() -> Option<std::path::PathBuf> {
             | "--profile-run"
             | "--profile-check"
             | "--profile-invalid"
+            | "--profile-many"
             | "--profile-demo-check"
             | "--profile-demo"
     )
@@ -194,6 +195,10 @@ async fn activate(cx: &mut Cx) -> Result<()> {
 
 async fn text(cx: &mut Cx, value: &str) -> Result<()> {
     settle(cx).await;
+    type_now(cx, value)
+}
+
+fn type_now(cx: &mut Cx, value: &str) -> Result<()> {
     cx.update(|w, cx| {
         for ch in value.chars() {
             let stroke = Keystroke {

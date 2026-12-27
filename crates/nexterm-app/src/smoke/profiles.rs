@@ -586,6 +586,7 @@ pub(super) async fn run(mode: &str, ui: &Desk, cx: &mut Cx, root: &Path, out: &P
             test_key(ui, cx, root, false).await?;
         }
         "check" => test_key(ui, cx, root, true).await?,
+        "many" => many(ui, cx, out).await?,
         "invalid" => {
             ensure!(
                 ui.read_with(cx, |app, _| app
@@ -614,5 +615,72 @@ pub(super) async fn run(mode: &str, ui: &Desk, cx: &mut Cx, root: &Path, out: &P
         _ => bail!("unknown profile smoke step"),
     }
     fs::write(root.join(format!("{step}.passed")), "ok")?;
+    Ok(())
+}
+
+/// Time real edits through paint of the search results. The fixture alternates
+/// broad matches with exact, multi-word, grouped and empty results.
+async fn many(ui: &Desk, cx: &mut Cx, out: &Path) -> Result<()> {
+    use super::targets::Frame;
+    use std::{
+        fmt::Write,
+        time::{Duration, Instant},
+    };
+    ensure!(ui.read_with(cx, |d, _| d.profiles.book.entries().len() == 1000)?);
+    let mut timings = String::from("round\tcase\tmatches\tms\n");
+    let queries = [
+        ("node", 1000),
+        ("node-0971", 1),
+        ("node op2", 100),
+        ("group-18", 25),
+        ("nothing", 0),
+    ];
+    press(cx, FIND).await?;
+    for round in 0..20 {
+        for (case, (query, expected)) in queries.iter().enumerate() {
+            cx.update(|w, cx| {
+                ensure!(w.dispatch_keystroke(Keystroke::parse(FIND)?, cx));
+                cx.global::<Frame>().1.set(None);
+                Ok::<_, anyhow::Error>(())
+            })??;
+            let start = Instant::now();
+            super::type_now(cx, query)?;
+            let (count, painted) = loop {
+                if let Some(sample) = cx.update(|_, cx| cx.global::<Frame>().1.get())? {
+                    break sample;
+                }
+                ensure!(start.elapsed() < Duration::from_secs(3), "no results frame");
+                cx.background_executor()
+                    .timer(Duration::from_millis(2))
+                    .await;
+            };
+            ensure!(
+                count == *expected
+                    && ui.read_with(cx, |d, cx| d.profiles.search.read(cx).text() == *query)?,
+                "case {case}: painted {count}, expected {expected}"
+            );
+            writeln!(
+                timings,
+                "{round}\t{case}\t{count}\t{:.3}",
+                painted.duration_since(start).as_secs_f64() * 1000.
+            )?;
+        }
+    }
+    fs::write(out.join("profile-search.tsv"), timings)?;
+    press(cx, FIND).await?;
+    text(cx, "node").await?;
+    press(cx, "up").await?;
+    capture(cx, out, "many-last.png").await?;
+    press(cx, "enter").await?;
+    ensure!(
+        ui.read_with(cx, |d, cx| d
+            .profiles
+            .editor
+            .name
+            .read(cx)
+            .text()
+            .contains("node-0999"))?,
+        "last result mismatch"
+    );
     Ok(())
 }

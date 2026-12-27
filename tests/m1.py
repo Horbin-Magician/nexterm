@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import tomllib
+import uuid
 
 from m0 import CARGO, PROJECT, fixture, smoke_output
 
@@ -41,13 +42,39 @@ def read_book(root: Path):
     return {item["name"]: item for item in profiles}
 
 
-async def run(demo=False, demo_check=False):
+async def many_profiles(binary, root, output):
+    port = (root / "port").read_text()
+    entries = ["schema_version = 1"]
+    for i in range(1000):
+        entries.extend([
+            "[[profiles]]",
+            f'id = "{uuid.UUID(int=i+1)}"',
+            f'name = "节点 node-{i:04}"',
+            f'group = "分组 group-{i // 25:02}"',
+            'host = "127.0.0.1"',
+            f"port = {port}",
+            f'user = "op{i % 10}"',
+            'auth = "password"',
+        ])
+    (root / "profiles.toml").write_text("\n".join(entries), encoding="utf-8")
+    await launch(binary, "many", root, output)
+    assert not (root / "events").exists(), "search must not connect"
+    rows = (output / "profile-search.tsv").read_text().splitlines()[1:]
+    times = sorted(float(row.split("\t")[-1]) for row in rows)
+    assert len(times) == 100
+    print(f"PASS: profile search, 100 edits, P50 {times[49]}, P95 {times[94]}, max {times[-1]} ms")
+
+
+async def run(demo=False, demo_check=False, many=False):
     target = Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve()
     binary = target / "debug" / ("nexterm.exe" if os.name == "nt" else "nexterm")
     output = smoke_output(target, "m1")
     with tempfile.TemporaryDirectory(prefix="nexterm-m1-") as path:
         root = Path(path)
         async with fixture(root, write_delay=0.020):
+            if many:
+                await many_profiles(binary, root, output)
+                return
             if demo or demo_check:
                 port = (root / "port").read_text()
                 key = (root / "server_key.pub").read_text()
@@ -97,9 +124,10 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--demo", action="store_true", help="interactive local SSH profile")
     mode.add_argument("--demo-check", action="store_true", help="verify local demo login and reconnect")
+    mode.add_argument("--many", action="store_true", help="100 edits over 1,000 synthetic profiles")
     args = parser.parse_args()
     subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke"], cwd=PROJECT, check=True)
     # On Windows the selector handles our intentional TCP reset without
     # a second shutdown() on an already disconnected Proactor socket.
     with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
-        runner.run(run(args.demo, args.demo_check))
+        runner.run(run(args.demo, args.demo_check, args.many))

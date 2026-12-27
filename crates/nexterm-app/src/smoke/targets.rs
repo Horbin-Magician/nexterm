@@ -17,6 +17,7 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Target {
     Frame,
+    Results(usize),
     Region(&'static str),
     Button(&'static str),
     Field { index: isize, focused: bool },
@@ -34,7 +35,10 @@ pub(crate) enum Target {
 }
 
 #[derive(Default)]
-pub(super) struct Frame(RefCell<Vec<(Target, Bounds<Pixels>)>>);
+pub(super) struct Frame(
+    RefCell<Vec<(Target, Bounds<Pixels>)>>,
+    pub(super) std::cell::Cell<Option<(usize, std::time::Instant)>>,
+);
 
 impl Global for Frame {}
 
@@ -48,6 +52,12 @@ pub(crate) fn mark<E: ParentElement>(element: E, target: Target) -> E {
                 let Some(frame) = cx.try_global::<Frame>() else {
                     return;
                 };
+                if let Target::Results(count) = target {
+                    if frame.1.get().is_none() {
+                        frame.1.set(Some((count, std::time::Instant::now())));
+                    }
+                    return;
+                }
                 let mut hits = frame.0.borrow_mut();
                 if target == Target::Frame {
                     hits.clear();
