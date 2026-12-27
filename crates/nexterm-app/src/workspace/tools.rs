@@ -1,5 +1,6 @@
 //! Window-owned tools. While a panel is open its text fields and actions are
 //! local. Losing focus disarms PTY input and discards any pending paste.
+mod commands;
 mod connections;
 mod layouts;
 pub(super) mod local;
@@ -11,6 +12,8 @@ use gpui::{prelude::*, *};
 use nexterm_session::settings::Preferences;
 
 pub(super) enum Tool {
+    Bindings(super::bindings::Editor),
+    Commands(Box<commands::Editor>),
     Files {
         panel: Entity<crate::manager::Manager>,
         _observer: Subscription,
@@ -110,6 +113,11 @@ impl Workspace {
     ) {
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
+        if matches!(self.tool, Some(Tool::Commands(_))) && self.command_key(event, w, cx) {
+            w.prevent_default();
+            cx.stop_propagation();
+            return;
+        }
         if let Some(Tool::Files { panel, .. }) = &self.tool
             && panel.update(cx, |p, cx| p.key(event, w, cx))
         {
@@ -145,7 +153,8 @@ impl Workspace {
             self.close_tool(w, cx);
         } else if key == "enter" && (modifiers.control || modifiers.platform) && !event.is_held {
             match self.tool {
-                Some(Tool::Files { .. }) => return,
+                Some(Tool::Commands(_)) | Some(Tool::Files { .. }) => return,
+                Some(Tool::Bindings(_)) => self.save_bindings(w, cx),
                 Some(Tool::Connections(_)) => self.save_connection_panel(w, cx),
                 Some(Tool::Settings(_)) => self.save_settings(w, cx),
                 Some(Tool::Organize(_)) => self.apply_organization(w, cx),
@@ -163,10 +172,12 @@ impl Workspace {
 
     pub(super) fn tool_view(&self, tool: &Tool, window: &Window, cx: &Context<Self>) -> Div {
         let body = match tool {
+            Tool::Commands(editor) => self.command_view(editor, window, cx),
             Tool::Files { panel, .. } => div()
                 .w(relative(0.975))
                 .h(relative(0.94))
                 .child(panel.clone()),
+            Tool::Bindings(editor) => self.bindings_view(editor, cx),
             Tool::Connections(editor) => self.connection_panel(editor, window, cx),
             Tool::Settings(editor) => self.settings_view(editor, window, cx),
             Tool::Organize(editor) => self.organize_view(editor, window, cx),

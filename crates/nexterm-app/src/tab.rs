@@ -61,6 +61,7 @@ enum Closing {
 }
 
 pub(crate) enum TabEvent {
+    Offer(nexterm_session::commands::Launch),
     Manage,
     Connected,
     Remove,
@@ -102,6 +103,9 @@ pub(crate) struct Tab {
     pub generation: u64,
     pub integration: Option<nexterm_session::shell::Installation>,
     pub signal: Option<nexterm_session::shell::Signal>,
+    pub(crate) offer: Option<nexterm_session::commands::Launch>,
+    pub(crate) history: Option<std::collections::VecDeque<Zeroizing<String>>>,
+    pub(crate) output_log: Option<nexterm_session::recording::Log>,
     pub frame: Option<Arc<Frame>>,
     pub surface: Surface,
     pub files: Explorer,
@@ -165,6 +169,9 @@ impl Tab {
             generation: 0,
             integration: None,
             signal: None,
+            offer: None,
+            history: None,
+            output_log: None,
             phase: Phase::Closed,
             end: End::Disconnected,
             frame: None,
@@ -292,6 +299,9 @@ impl Tab {
             return;
         }
         self.generation += 1;
+        if retry {
+            self.offer = None;
+        }
         self.integration = None;
         self.signal = None;
         let generation = self.generation;
@@ -388,6 +398,16 @@ impl Tab {
                 | Event::Closed(_)
         );
         self.event(event, window, cx);
+        if self.phase == Phase::Live
+            && self.frame.is_some()
+            && let Some(offer) = self.offer.take()
+            && self.foreground
+            && !self.blocked()
+            && self.generation == 1
+            && offer.profile == self.target.profile
+        {
+            cx.emit(TabEvent::Offer(offer));
+        }
         if transition {
             window.refresh();
         }
@@ -503,6 +523,7 @@ impl Tab {
                 }
             }
             Event::ShellExited => {
+                self.offer = None;
                 self.phase = Phase::Finishing;
                 self.files.cancel_waiting();
                 self.files.dismiss_editor();
@@ -549,6 +570,7 @@ impl Tab {
             }
 
             Event::Closed(result) => {
+                self.offer = None;
                 self.pending_host.take();
                 self.challenge.take();
                 self.session = None;

@@ -141,30 +141,15 @@ impl Workspace {
             self.queue_key(e, w, cx);
         } else if e.prefer_character_input || m.alt {
             return;
-        } else if command && m.shift && name == "g" && !e.is_held && self.pane == Pane::Terminal {
-            self.open_manager(w, cx);
-        } else if command && m.shift && name == "i" && !e.is_held {
-            self.open_network(w, cx);
-        } else if command && m.shift && name == "u" && !e.is_held {
-            self.open_local(w, cx);
-        } else if command && m.shift && name == "n" && !e.is_held {
-            self.new_window(None, w, cx);
-        } else if self.in_profiles() && command && m.shift && name == "o" {
-            self.open_organize(w, cx);
-        } else if command && m.shift && name == "b" {
-            self.open_layout_tools(w, cx);
+        } else if command && m.shift && self.run_binding(name, e.is_held, w, cx) {
+            // Command+Shift bindings are resolved against the current owner.
         } else if self.pane == Pane::Terminal
             && command
             && m.shift
             && !e.is_held
-            && matches!(name, "d" | "e" | "m" | "[" | "]")
+            && matches!(name, "[" | "]")
         {
-            match name {
-                "d" => self.duplicate(Some(super::layout::Axis::Across), w, cx),
-                "e" => self.duplicate(Some(super::layout::Axis::Down), w, cx),
-                "m" => self.zoom_pane(w, cx),
-                _ => self.next_pane(name == "[", w, cx),
-            }
+            self.next_pane(name == "[", w, cx);
         } else if command && !m.shift && name == "," {
             self.open_settings(w, cx);
         } else if m.control && !m.platform && name == "tab" {
@@ -185,9 +170,7 @@ impl Workspace {
             } else {
                 self.show_terminal(w, cx);
             }
-        } else if (command && m.shift && name == "j")
-            || (self.pane == Pane::Queue && name == "escape")
-        {
+        } else if self.pane == Pane::Queue && name == "escape" {
             if !e.is_held {
                 self.toggle_queue(w, cx);
             }
@@ -409,7 +392,7 @@ impl Workspace {
             - profiles_width
             - queue_width
             - 2. * padding
-            - 3. * metrics::COMPACT;
+            - 4. * metrics::COMPACT;
         let range = page(self.groups.len(), self.selected_index(cx), available);
         let overflow = range.len() < self.groups.len();
         let width = ((available - if overflow { 2. * metrics::COMPACT } else { 0. })
@@ -513,6 +496,7 @@ impl Workspace {
                         .on_click(cx.listener(|ui, _, w, cx| ui.show_profiles(w, cx))),
                 ),
             )
+            .child(self.command_button(cx))
             .child(self.layout_button(cx))
             .child(self.tools_button(cx))
             .child(
@@ -523,11 +507,15 @@ impl Workspace {
                     queue_width,
                     self.pane == Pane::Queue,
                 )
-                .tooltip(hint(if attention {
-                    format!("{} · 有任务需要处理", shortcut::QUEUE)
-                } else {
-                    shortcut::QUEUE.to_owned()
-                }))
+                .tooltip(hint(format!(
+                    "传输队列  {}{}",
+                    super::bindings::label("queue", cx),
+                    if attention {
+                        " · 有任务需要处理"
+                    } else {
+                        ""
+                    }
+                )))
                 .when(pending > 0, |s| {
                     s.child(
                         div()

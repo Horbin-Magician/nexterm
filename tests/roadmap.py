@@ -42,6 +42,7 @@ Host lab
             if args.suite == "m8-resume":
                 (root / "upload.bin").write_bytes(bytes(range(256)) * (12 * 4096))
             if args.suite == "m8-manage":
+                (root / "notifications.toml").write_text("schema_version = 1\n[settings]\ntransfers = true\n")
                 (root / "signal-test").touch()
                 (root / "slow-listing").touch()
                 sample = root / "source" / "报告 2026"
@@ -60,7 +61,7 @@ Host lab
                 raise RuntimeError(f"{args.suite} failed, exit {code}")
             if args.suite == "m8-manage":
                 events = (root / "events").read_text().splitlines()
-                assert events.count("correct-cd")==1 and events.count("hook")==1 and events.count("unhook")==1
+                assert events.count("correct-cd") == 1 and events.count("hook") == 1 and events.count("unhook") == 1
                 assert "bad-cd" not in events
                 remote = root / "remote"
                 assert (remote / "日记.txt").read_text(encoding="utf-8") == "另一份"
@@ -116,6 +117,22 @@ Host lab
                 assert "unexpected-input" not in events
                 for config in root.glob("*.toml"):
                     assert b"disposable-passphrase" not in config.read_bytes()
+            if args.suite == "m9-startup":
+                events = (root / "events").read_text().splitlines()
+                assert events.count("shell") == 2 and events.count("startup-ok") == 1, events
+                assert (root / "secret").read_bytes() not in (root / "commands.toml").read_bytes()
+            if args.suite == "m9":
+                events = (root / "events").read_text().splitlines()
+                assert len({e for e in events if e.startswith("all-received-")}) == 2, events
+                assert events.count("m9-all") == 2 and events.count("m9-once") == 1, events
+                assert events.count("m9-insert") == 1 and "m9-stale" not in events
+                assert "unexpected-input" not in events
+                logs = list((root / "Nexterm-logs").glob("*.log"))
+                assert len(logs) == 1 and b"m9-once" in logs[0].read_bytes()
+                assert b"m9-insert" not in logs[0].read_bytes()
+                assert b"m9-all" not in logs[0].read_bytes()
+                assert b"m9-once" not in (root / "commands.toml").read_bytes()
+                assert (root / "secret").read_bytes() not in logs[0].read_bytes()
             if args.suite == "m8-resume":
                 assert (root / "upload.bin").read_bytes() == (root / "remote" / "upload.bin").read_bytes()
                 assert not list(root.rglob("*.part"))
@@ -124,7 +141,10 @@ Host lab
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=["m5", "m6", "m7", "m7-mfa", "m7-retry", "m7-config", "m8-resume", "m8-manage", "m7-lock"])
+    parser.add_argument("suite", choices=[
+        "m5", "m6", "m7", "m7-mfa", "m7-retry", "m7-config", "m7-lock",
+        "m8-resume", "m8-manage", "m9", "m9-startup",
+    ])
     parser.add_argument("--release", action="store_true")
     options = parser.parse_args()
     subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke"] +

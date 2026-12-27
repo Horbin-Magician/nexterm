@@ -39,6 +39,7 @@ fn main() -> anyhow::Result<()> {
     gpui_platform::application()
         .with_assets(ui::Icons)
         .run(move |cx: &mut App| {
+            workspace::notifications::init(cx);
             // macOS keyboards need a path to local controls without
             // binding a shortcut that applications inside the PTY rely on.
             if cfg!(target_os = "macos") {

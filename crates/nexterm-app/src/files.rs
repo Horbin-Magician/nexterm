@@ -378,7 +378,21 @@ impl Tab {
                     self.list_directory(path);
                 }
             }
-            Event::FileError(err) => files.failure(err),
+            Event::FileError(err) => {
+                let transfer = files.job(err.id).is_some();
+                files.failure(err);
+                if transfer
+                    && files.report.as_ref().is_some_and(|r| {
+                        matches!(r.status, Status::Failed | Status::Review | Status::Conflict)
+                    })
+                {
+                    crate::workspace::notifications::post(
+                        self.id,
+                        crate::workspace::notifications::Notice::Check,
+                        cx,
+                    );
+                }
+            }
             Event::TransferStarted {
                 id,
                 operation,
@@ -411,6 +425,16 @@ impl Tab {
                 let Some(job) = files.active.take() else {
                     return;
                 };
+                use crate::workspace::notifications::{Notice, post};
+                post(
+                    self.id,
+                    if cleanup.is_some() {
+                        Notice::Check
+                    } else {
+                        Notice::Complete
+                    },
+                    cx,
+                );
                 let upload = matches!(job.operation, Operation::Upload { .. });
                 let dir = remote_dir(&job.operation).to_owned();
                 files.report = Some(Report {

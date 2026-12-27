@@ -403,7 +403,8 @@ impl Workspace {
                 |s, v| s.highlights = v,
                 cx,
             ))
-            .child(field("高亮词 · 内置 ERROR、WARN 和 IP", &e.keywords));
+            .child(field("高亮词 · 内置 ERROR、WARN 和 IP", &e.keywords))
+            .child(self.notification_controls(cx));
         decision::panel("preferences-title", 654., "settings", ACCENT, "终端设置")
             .child(scopes)
             .child(preview)

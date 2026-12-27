@@ -332,6 +332,7 @@ impl Manager {
             self.fail("SSH 已断开。草稿仅保存在当前窗格，请复制后再关闭。", cx);
             return;
         };
+        let copying = matches!(request, Request::Copy(_));
         let (label, mutation) = match &request {
             Request::List(_) => ("读取目录", false),
             Request::Search { .. } => ("搜索", false),
@@ -428,7 +429,32 @@ impl Manager {
                         .context("文件通道已关闭，请核对操作结果")
                         .and_then(|r| r)
                     {
-                        Ok(response) => m.complete(response, cx),
+                        Ok(response) => {
+                            if copying
+                                && let Response::Report(report) = &response
+                                && let Some(t) = m.tab.upgrade()
+                            {
+                                use crate::workspace::notifications::{Notice, post};
+                                if report.count(Outcome::Cancelled) == 0 {
+                                    let good = report.count(Outcome::Success)
+                                        == report.records.len()
+                                        && report
+                                            .records
+                                            .iter()
+                                            .all(|r| r.bytes == 0 || r.message.is_empty());
+                                    post(
+                                        t.read(cx).id,
+                                        if good {
+                                            Notice::Complete
+                                        } else {
+                                            Notice::Check
+                                        },
+                                        cx,
+                                    );
+                                }
+                            }
+                            m.complete(response, cx);
+                        }
                         Err(e) => {
                             let msg = format!("{e:#}");
                             if let Some(side) = side {

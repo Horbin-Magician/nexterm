@@ -577,6 +577,7 @@ pub(super) async fn manage(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> R
     ready(&panel, cx).await?;
     capture(cx, out, "manager.png").await?;
     ensure!(panel.read_with(cx, |m, _| m.sides.iter().all(|s| s.data.is_some()))?);
+    ensure!(ui.read_with(cx, |_, cx| crate::workspace::notifications::count(cx) == 0)?);
     let start = center(cx, Managed(0, 0))?;
     let end = center(cx, Column(1))?;
     cx.update(|w, cx| {
@@ -642,6 +643,7 @@ pub(super) async fn manage(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> R
             .as_ref()
             .is_some_and(|r| r.count(Outcome::Success) == 4)
     })?);
+    ensure!(ui.read_with(cx, |_, cx| crate::workspace::notifications::count(cx) == 1)?);
     click(cx, Button("report-close")).await?;
     let row = panel
         .read_with(cx, |p, _| {
@@ -721,6 +723,253 @@ pub(super) async fn manage(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> R
     fs::write(
         root.join("m8-manage.passed"),
         "directory DnD and explicit preview, cancel delete, edit/save conflict, save as",
+    )?;
+    Ok(())
+}
+
+pub(super) async fn commands(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    use super::until_root;
+    use targets::{
+        Target::{Button, Recipient},
+        click,
+    };
+    const MAC: bool = cfg!(target_os = "macos");
+    async fn pick(cx: &mut Cx, query: &str) -> Result<()> {
+        press(cx, if MAC { "cmd-shift-p" } else { "ctrl-shift-p" }).await?;
+        text(cx, query).await?;
+        press(cx, "enter").await
+    }
+    run(ui, cx, root, out, true, false).await?;
+    let tab = &active(ui, cx)?;
+    until(tab, cx, "live", |t| t.files.directory.is_some()).await?;
+    let all = if MAC { "cmd-a" } else { "ctrl-a" };
+    pick(cx, "自定义快捷键").await?;
+    press(cx, all).await?;
+    text(cx, "d").await?;
+    click(cx, Button("save-bindings")).await?;
+    settle(cx).await;
+    ensure!(!root.join("shortcuts.toml").exists());
+    capture(cx, out, "shortcut-conflict.png").await?;
+    press(cx, all).await?;
+    text(cx, "h").await?;
+    click(cx, Button("save-bindings")).await?;
+    settle(cx).await;
+    ensure!(root.join("shortcuts.toml").exists());
+    press(cx, if MAC { "cmd-shift-h" } else { "ctrl-shift-h" }).await?;
+    text(cx, "自定义快捷键").await?;
+    press(cx, "enter").await?;
+    click(cx, Button("reset-all-bindings")).await?;
+    click(cx, Button("save-bindings")).await?;
+    pick(cx, "命令历史").await?;
+    click(cx, Button("toggle-history")).await?;
+    press(cx, "escape").await?;
+    press(cx, "escape").await?;
+    pick(cx, "输出日志").await?;
+    press(cx, all).await?;
+    text(cx, root.to_str().unwrap()).await?;
+    click(cx, Button("start-log")).await?;
+    until(tab, cx, "log opened", |t| {
+        t.output_log
+            .as_ref()
+            .is_some_and(|l| l.status.borrow().path.is_some())
+    })
+    .await?;
+    capture(cx, out, "log.png").await?;
+    press(cx, "escape").await?;
+    press(cx, "escape").await?;
+    pick(cx, "新建命令").await?;
+    text(cx, "echo m9-once").await?;
+    click(cx, Button("preview-run")).await?;
+    click(cx, Button("submit-command")).await?;
+    until(tab, cx, "explicit execution", |t| {
+        t.history.as_ref().is_some_and(|h| h.len() == 1)
+            && t.frame
+                .as_ref()
+                .is_some_and(|f| f.text().contains("reply=m9-once"))
+    })
+    .await?;
+    pick(cx, "输出日志").await?;
+    click(cx, Button("pause-log")).await?;
+    press(cx, "escape").await?;
+    press(cx, "escape").await?;
+    pick(cx, "新建命令").await?;
+    text(cx, "echo m9-insert").await?;
+    click(cx, Button("preview-insert")).await?;
+    click(cx, Button("submit-command")).await?;
+    settle(cx).await;
+    ensure!(!fs::read_to_string(root.join("events"))?.contains("m9-insert"));
+    press(cx, "enter").await?;
+    until(tab, cx, "manual submit", |t| {
+        t.frame
+            .as_ref()
+            .is_some_and(|f| f.text().contains("reply=m9-insert"))
+    })
+    .await?;
+    pick(cx, "输出日志").await?;
+    click(cx, Button("stop-log")).await?;
+    press(cx, "escape").await?;
+    press(cx, "escape").await?;
+    pick(cx, "新建命令").await?;
+    text(cx, "echo {{text}}").await?;
+    press(cx, "shift-tab").await?;
+    press(cx, "shift-tab").await?;
+    text(cx, "共享示例").await?;
+    click(cx, Button("snippet-favorite")).await?;
+    capture(cx, out, "snippet.png").await?;
+    click(cx, Button("snippet-save")).await?;
+    until_root(ui, cx, "save snippet", |_| {
+        root.join("commands.toml").is_file()
+    })
+    .await?;
+    text(cx, "共享示例").await?;
+    capture(cx, out, "picker.png").await?;
+    press(cx, "enter").await?;
+    click(cx, Button("posix-template")).await?;
+    click(cx, Button("preview-run")).await?;
+    text(cx, "a ' b").await?;
+    click(cx, Button("resolve-parameters")).await?;
+    capture(cx, out, "preview.png").await?;
+    click(cx, Button("submit-command")).await?;
+    until(tab, cx, "quoted template", |t| {
+        t.history
+            .as_ref()
+            .is_some_and(|h| h.front().is_some_and(|s| s.as_str() == r"echo 'a '\'' b'"))
+    })
+    .await?;
+    press(cx, if MAC { "cmd-shift-d" } else { "ctrl-shift-d" }).await?;
+    until_root(ui, cx, "split", |d| d.tabs.len() == 2).await?;
+    let b = active(ui, cx)?;
+    until(&b, cx, "second PTY", |t| {
+        t.phase == Phase::Live && t.frame.is_some()
+    })
+    .await?;
+    b.update_in(cx, |t, _, cx| {
+        t.production = true;
+        cx.notify()
+    })?;
+    pick(cx, "广播目标").await?;
+    let a_id = tab.read_with(cx, |t, _| t.id)?;
+    let b_id = b.read_with(cx, |t, _| t.id)?;
+    click(cx, Recipient(a_id)).await?;
+    click(cx, Recipient(b_id)).await?;
+    click(cx, Button("set-recipients")).await?;
+    text(cx, "echo m9-all").await?;
+    click(cx, Button("preview-broadcast")).await?;
+    click(cx, Button("submit-command")).await?;
+    ensure!(ui.read_with(cx, |d, _| d.palette_status().2)?);
+    capture(cx, out, "production.png").await?;
+    press(cx, "escape").await?;
+    ensure!(!fs::read_to_string(root.join("events"))?.contains("m9-all"));
+    click(cx, Button("submit-command")).await?;
+    click(cx, Button("production-send")).await?;
+    // The overlay suppresses frame publication. Check the two independent
+    // server PTYs directly instead of depending on repaint timing.
+    until_root(ui, cx, "two server receipts", |_| {
+        fs::read_to_string(root.join("events"))
+            .unwrap_or_default()
+            .lines()
+            .filter(|s| s.starts_with("all-received-"))
+            .collect::<std::collections::HashSet<_>>()
+            .len()
+            == 2
+    })
+    .await?;
+    text(cx, "echo m9-stale").await?;
+    click(cx, Button("preview-broadcast")).await?;
+    tab.update_in(cx, |t, _, _| t.session.as_ref().unwrap().close())?;
+    until_root(ui, cx, "broadcast invalidated", |d| !d.palette_status().1).await?;
+    capture(cx, out, "stopped.png").await?;
+    fs::write(
+        root.join("m9.passed"),
+        "Insert, run, logging, history, quoted template, production approval and broadcast invalidation",
+    )?;
+    Ok(())
+}
+
+pub(super) async fn startup(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    use super::{Login, Method, Target, Trust, until_root};
+    use targets::{Target::Button, click};
+    let mac = cfg!(target_os = "macos");
+    until_root(ui, cx, "profiles", |d| !d.profiles.busy).await?;
+    super::login_form(ui, cx, root).await?;
+    ui.update_in(cx, |ui, _, cx| {
+        let editor = &mut ui.profiles.editor;
+        editor.secret.update(cx, |f, cx| f.set("", cx));
+        editor.method = Method::Key;
+        editor.identity = Some(root.join("client_key"));
+        cx.notify();
+    })?;
+    press(cx, if mac { "cmd-s" } else { "ctrl-s" }).await?;
+    until_root(ui, cx, "save", |d| {
+        !d.profiles.busy && d.profiles.book.entries().len() == 1
+    })
+    .await?;
+    press(cx, if mac { "cmd-shift-p" } else { "ctrl-shift-p" }).await?;
+    text(cx, "登录动作").await?;
+    press(cx, "enter").await?;
+    text(cx, "/work dir").await?;
+    press(cx, "tab").await?;
+    text(cx, "NX_LANG=测试").await?;
+    press(cx, "tab").await?;
+    text(cx, "echo m9-start").await?;
+    click(cx, Button("save-startup")).await?;
+    capture(cx, out, "authorize.png").await?;
+    ensure!(!root.join("commands.toml").exists());
+    click(cx, Button("save-startup")).await?;
+    until_root(ui, cx, "save startup", |_| {
+        root.join("commands.toml").exists()
+    })
+    .await?;
+    settle(cx).await;
+    press(cx, "escape").await?;
+    ensure!(!root.join("events").exists());
+    let pin = fs::read_to_string(root.join("fingerprint"))?;
+    ui.update_in(cx, |ui, w, cx| {
+        let profile = ui.profiles.book.get(ui.profiles.editor.id).unwrap().clone();
+        ui.profiles.book.network.default.retries = Some(2);
+        ui.profiles.book.network.default.backoff = Some(1);
+        ui.start_login(
+            Login {
+                target: Target {
+                    profile,
+                    trust: Trust::Pinned(pin.trim().to_owned()),
+                    ask_secret: false,
+                },
+                secret: Default::default(),
+            },
+            w,
+            cx,
+        )
+    })?;
+    let tab = &active(ui, cx)?;
+    until_root(ui, cx, "login preview", |ui| ui.palette_status().0).await?;
+    capture(cx, out, "login-preview.png").await?;
+    ensure!(!fs::read_to_string(root.join("events"))?.contains("startup-ok"));
+    click(cx, Button("submit-command")).await?;
+    until(tab, cx, "explicit launch", |t| {
+        t.frame
+            .as_ref()
+            .is_some_and(|f| f.text().contains("launch confirmed"))
+    })
+    .await?;
+    text(cx, "drop-connection").await?;
+    press(cx, "enter").await?;
+    until(tab, cx, "recovered", |t| {
+        t.phase == Phase::Live && t.generation == 2 && t.frame.is_some()
+    })
+    .await?;
+    ensure!(!ui.read_with(cx, |d, _| d.palette_status().0)?);
+    text(cx, "echo normal").await?;
+    press(cx, "enter").await?;
+    until(tab, cx, "not replayed", |t| {
+        t.frame
+            .as_ref()
+            .is_some_and(|f| f.text().contains("reply=normal"))
+    })
+    .await?;
+    fs::write(
+        root.join("m9-startup.passed"),
+        "Directory, environment and login command sent exactly once after confirmation, not on automatic reconnect",
     )?;
     Ok(())
 }

@@ -89,6 +89,7 @@ impl TerminalIo {
         };
         tokio::pin!(writer);
 
+        let mut logger: Option<crate::recording::Sink> = None;
         let mut observer: Option<crate::shell::Observer> = None;
         let mut codec = Codec::new(self.encoding);
         let initial = term.feed(&codec.decode(&prefix, false));
@@ -123,6 +124,7 @@ impl TerminalIo {
                         dirty = true;
                         let text=codec.decode(&data,false);
                         if let Some(o)=&mut observer{o.feed(&text,&self.integration);}
+                        if let Some(log)=&logger && !log.feed(&text){logger=None;}
                         term.feed(&text)
                     }
                     None => {
@@ -157,6 +159,7 @@ impl TerminalIo {
                         dirty |= term.view(ViewAction::Clear);
                     }
                     match input {
+                        Input::Log(sink)=>{logger=Some(sink);continue}
                         Input::Submit(request)=>{
                             let bytes=match request.encode(term.mode(),self.encoding){
                                 Ok(bytes)=>bytes,

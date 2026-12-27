@@ -34,11 +34,10 @@ impl Workspace {
             "panel",
         )
         .on_click(cx.listener(|ui, _, w, cx| ui.open_layout_tools(w, cx)))
-        .tooltip(hint(if cfg!(target_os = "macos") {
-            "分屏与工作空间  ⇧⌘B"
-        } else {
-            "分屏与工作空间  Ctrl+Shift+B"
-        }))
+        .tooltip(hint(format!(
+            "分屏与工作空间  {}",
+            crate::workspace::bindings::label("layout", cx)
+        )))
     }
 
     pub(in crate::workspace) fn open_layout_tools(

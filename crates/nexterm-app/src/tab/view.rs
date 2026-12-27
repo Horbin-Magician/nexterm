@@ -363,6 +363,35 @@ impl Tab {
                         },
                     ),
             )
+            .when_some(
+                self.signal.as_ref().filter(|_| !compact && keys.is_none()),
+                |s, state| {
+                    let (msg, color) = if state.running {
+                        ("命令执行中".to_owned(), INFO)
+                    } else if let Some(done) = &state.last {
+                        (
+                            format!("退出 {} · {:.2} s", done.exit, done.elapsed.as_secs_f64()),
+                            if done.exit == 0 { ACCENT } else { AMBER },
+                        )
+                    } else {
+                        ("命令状态未知".to_owned(), MUTED)
+                    };
+                    s.child(div().text_color(rgb(color)).child(msg))
+                },
+            )
+            .when_some(self.output_log.as_ref(), |s, log| {
+                let status = log.status.borrow();
+                let (label, color) = if status.error.is_some() {
+                    ("日志中断", RED)
+                } else if !log.active() {
+                    return s;
+                } else if log.paused() {
+                    ("日志暂停", SUBTLE)
+                } else {
+                    ("记录中", AMBER)
+                };
+                s.child(div().text_color(rgb(color)).child(label))
+            })
             .when(!compact && keys.is_none(), |s| {
                 s.child(self.surface.encoding.name())
             })

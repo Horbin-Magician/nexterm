@@ -1,6 +1,7 @@
 //! SSH connection, shell and SFTP workers shared by GUI and integration tests.
 
 mod challenge;
+pub mod commands;
 pub use challenge::{Agent, Challenge, Prompt};
 mod local;
 pub use local::{LocalProgram, LocalShell};
@@ -9,6 +10,7 @@ pub mod manager;
 pub mod network;
 pub mod profile;
 mod proxy;
+pub mod recording;
 mod request;
 pub mod scheduler;
 pub mod settings;
@@ -151,6 +153,7 @@ pub enum Event {
 }
 
 pub enum Input {
+    Log(recording::Sink),
     Submit(shell::Submission),
     Text(String),
     Paste {

@@ -1,9 +1,11 @@
 //! The window owns the profile book and the tab order. PTY and SFTP
 //! callbacks capture a weak Tab entity, never the selected index.
 mod bar;
+pub(crate) mod bindings;
 mod closing;
 pub(crate) mod layout;
 pub(crate) mod lock;
+pub(crate) mod notifications;
 mod panes;
 pub(crate) mod queue;
 mod tools;
@@ -76,6 +78,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Self {
         Self::init_lock(window, cx);
+        Self::init_bindings(cx);
         let mut view = Self {
             runtime,
             directory: Self::config_directory(),
@@ -320,7 +323,18 @@ impl Workspace {
         let id = tab.read(cx).id;
         self.groups.push(layout::Group::new(id));
         self.select_tab(id, window, cx);
-        tab.update(cx, |t, cx| t.start_login(login.secret, false, window, cx));
+        let offer = self
+            .directory
+            .as_deref()
+            .and_then(|dir| {
+                nexterm_session::settings::Store::<nexterm_session::commands::Library>::load(dir)
+                    .ok()
+            })
+            .and_then(|library| library.data.launch(&tab.read(cx).target.profile).cloned());
+        tab.update(cx, |t, cx| {
+            t.offer = offer;
+            t.start_login(login.secret, false, window, cx);
+        });
         cx.notify();
     }
 
@@ -336,6 +350,11 @@ impl Workspace {
             return;
         }
         match event {
+            TabEvent::Offer(launch) => {
+                if self.pane == Pane::Terminal && self.selected == Some(id) && !self.blocked() {
+                    self.startup_prompt(launch, window, cx);
+                }
+            }
             TabEvent::Manage => {
                 if self.pane == Pane::Terminal && self.selected == Some(id) && !self.blocked() {
                     self.open_manager(window, cx);

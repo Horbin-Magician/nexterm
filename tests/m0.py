@@ -225,7 +225,10 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
             if not line or line.strip() == "exit":
                 break
             command = line.strip()
-            if "__nx_after()" in command and (root / "signal-test").exists():
+            if command == "builtin cd -- '/work dir' && export NX_LANG='测试' && echo m9-start":
+                record("startup-ok")
+                out.write("launch confirmed\n")
+            elif "__nx_after()" in command and (root / "signal-test").exists():
                 marker = re.search("aid=([a-f0-9]{32})", command).group(1)
                 record("hook")
                 (remote / "日志 ' 01").mkdir(exist_ok=True)
@@ -265,7 +268,11 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
                 await asyncio.sleep(1)
                 out.write("\033[?2004l\033[?1049l")
             elif command.startswith("echo "):
-                if command == "echo m1-only-once":
+                if command.startswith("echo m9-"):
+                    record(command[5:])
+                    if command == "echo m9-all":
+                        record(f"all-received-{id(process)}")
+                elif command == "echo m1-only-once":
                     record("single-command")
                 elif command == "echo 中文输入测试":
                     record("ime-once")

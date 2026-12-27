@@ -36,11 +36,10 @@ impl Workspace {
     pub(crate) fn local_button(&self, cx: &Context<Self>) -> Stateful<Div> {
         Button::icon("local-terminal", "terminal")
             .on_click(cx.listener(|d, _, w, cx| d.open_local(w, cx)))
-            .tooltip(hint(if cfg!(target_os = "macos") {
-                "本地终端  ⇧⌘U"
-            } else {
-                "本地终端  Ctrl+Shift+U"
-            }))
+            .tooltip(hint(format!(
+                "本地终端  {}",
+                crate::workspace::bindings::label("local", cx)
+            )))
     }
 
     pub(in crate::workspace) fn open_local(&mut self, w: &mut Window, cx: &mut Context<Self>) {

@@ -59,6 +59,19 @@ impl Tab {
                 });
             }
         }
+        if let Some(done) = &signal.last
+            && self
+                .signal
+                .as_ref()
+                .and_then(|s| s.last.as_ref())
+                .is_none_or(|d| d.number != done.number)
+        {
+            crate::workspace::notifications::post(
+                self.id,
+                crate::workspace::notifications::Notice::Command(done.elapsed),
+                cx,
+            );
+        }
         self.signal = Some(signal);
         cx.notify();
     }

@@ -114,11 +114,10 @@ impl Tab {
             .child(
                 Button::icon("manage-files", "folder")
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(crate::tab::TabEvent::Manage)))
-                    .tooltip(hint(if cfg!(target_os = "macos") {
-                        "双栏文件管理  ⇧⌘G"
-                    } else {
-                        "双栏文件管理  Ctrl+Shift+G"
-                    })),
+                    .tooltip(hint(format!(
+                        "双栏文件管理  {}",
+                        crate::workspace::bindings::label("files", cx)
+                    ))),
             )
             .child(self.nav_button("edit-path", "edit", shortcut::EDIT_PATH, Tool::EditPath, cx))
     }

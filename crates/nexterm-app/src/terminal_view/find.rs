@@ -267,7 +267,7 @@ impl Tab {
         }
     }
 
-    fn move_find(&mut self, reverse: bool, cx: &mut Context<Self>) {
+    pub(crate) fn move_find(&mut self, reverse: bool, cx: &mut Context<Self>) {
         if let Some(f) = &mut self.surface.find
             && let Some(next) = f.result.advance(f.current, reverse)
         {

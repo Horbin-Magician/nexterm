@@ -120,6 +120,7 @@ impl Workspace {
                     .on_click(cx.listener(|d, _, w, cx| d.open_organize(w, cx)))
                     .tooltip(hint("会话管理与最近连接 · 按住 Ctrl / ⌘ 多选")),
             )
+            .child(self.command_button(cx))
             .child(self.layout_button(cx))
             .child(self.tools_button(cx))
             .child(

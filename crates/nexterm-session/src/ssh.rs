@@ -138,7 +138,7 @@ async fn prompt_secret(
 
 async fn resolve(
     mut config: Connection,
-    reference: Option<crate::profile::ProfileId>,
+    reference: Option<crate::network::Grant>,
     events: &mpsc::Sender<Event>,
 ) -> Result<Credential> {
     if let Auth::Key {
@@ -162,10 +162,14 @@ async fn resolve(
             return Ok(Credential::Key(Arc::new(key)));
         }
     }
-    let stored = if let Some(id) = reference {
-        tokio::task::spawn_blocking(move || crate::vault::read(id))
-            .await?
-            .ok()
+    let stored = if let Some(grant) = reference {
+        let (returned, stored) = tokio::task::spawn_blocking(move || {
+            let value = grant.read(&config).ok();
+            (config, value)
+        })
+        .await?;
+        config = returned;
+        stored
     } else {
         None
     };

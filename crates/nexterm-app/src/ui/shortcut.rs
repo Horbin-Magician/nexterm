@@ -18,7 +18,6 @@ pub const EDIT_PATH: &str = platform("编辑路径  ⇧⌘L", "编辑路径  Ctr
 pub const RECONNECT: &str = platform("重新连接  ⇧⌘R", "重新连接  Ctrl+Shift+R");
 pub const CLOSE_TAB: &str = platform("关闭标签  ⌘W", "关闭标签  Ctrl+Shift+W");
 pub const NEW_TAB: &str = platform("新标签  ⌘T", "新标签  Ctrl+Shift+T");
-pub const QUEUE: &str = platform("传输队列  ⇧⌘J", "传输队列  Ctrl+Shift+J");
 pub const POSITION: &str = platform("⌘", "Ctrl+");
 pub const PROFILES: &str = platform("⌘F 搜索      ⌘S 保存", "Ctrl+F 搜索      Ctrl+S 保存");
 pub const TERMINAL_COMPACT: &str = platform("⌘C / ⌘V", "Ctrl+Shift+C / V");

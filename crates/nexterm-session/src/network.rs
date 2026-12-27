@@ -344,7 +344,14 @@ impl Plan {
             } else {
                 Zeroizing::default()
             };
-            let reference = value.is_empty().then_some(h.reference).flatten();
+            let reference = value
+                .is_empty()
+                .then_some(h.reference)
+                .flatten()
+                .map(|id| Grant {
+                    profile: h.profile.id,
+                    id,
+                });
             let prompt = (!last || ask) && value.is_empty() && h.profile.auth.accepts_secret();
             let connection = h.profile.connection(value, trust.clone())?;
             hops.push(Hop {
@@ -361,10 +368,48 @@ impl Plan {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Grant {
+    profile: ProfileId,
+    id: ProfileId,
+}
+impl Grant {
+    fn current(&self, c: &Connection) -> Result<()> {
+        let Trust::KnownHosts(hosts) = &c.trust else {
+            anyhow::bail!("需要本机凭据关联")
+        };
+        let book = ProfileBook::load(hosts.parent().context("找不到用户配置目录")?)?;
+        let p = book.get(self.profile).context("原会话已被删除")?;
+        let method = match &c.auth {
+            crate::Auth::Password(_) => p.auth == Method::Password,
+            crate::Auth::Key { path, .. } => {
+                p.auth == Method::Key && p.key_path.as_ref() == Some(path)
+            }
+            _ => false,
+        };
+        ensure!(
+            method
+                && p.host == c.host
+                && p.port == c.port
+                && p.user == c.user
+                && book.network.reference(p) == Some(self.id),
+            "凭据关联已变化，请当次输入"
+        );
+        Ok(())
+    }
+    pub(crate) fn read(&self, c: &Connection) -> Result<Zeroizing<String>> {
+        // A pane can outlive an unlink in another window. A native keychain
+        // may itself prompt and block, so check again after it returns.
+        self.current(c)?;
+        let value = crate::vault::read(self.id)?;
+        self.current(c)?;
+        Ok(value)
+    }
+}
 pub struct Hop {
     pub connection: Connection,
     pub policy: Policy,
-    pub reference: Option<ProfileId>,
+    pub(crate) reference: Option<Grant>,
     pub prompt: bool,
 }
 impl From<Connection> for Hop {
@@ -406,5 +451,69 @@ impl Route {
             proxy.validate()?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profile::Change;
+    fn server(name: &str) -> Profile {
+        Profile {
+            id: ProfileId::new_v4(),
+            name: name.into(),
+            group: "work/field/site".into(),
+            host: format!("{name}.example"),
+            port: 2222,
+            user: "user".into(),
+            auth: Method::Password,
+            key_path: None,
+        }
+    }
+
+    #[test]
+    fn old_plan_cannot_use_unlinked_secret_or_another_targets_grant() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = server("one");
+        let other = server("two");
+        let mut network = Network::default();
+        let id = ProfileId::new_v4();
+        network.vault.insert(
+            id,
+            VaultItem {
+                label: "unit".into(),
+                method: Method::Password,
+            },
+        );
+        network.bind(&p, Some(id)).unwrap();
+        network.bind(&other, Some(id)).unwrap();
+        let book = ProfileBook::load(dir.path())
+            .unwrap()
+            .commit(dir.path(), Change::Save(p.clone()))
+            .unwrap()
+            .commit(dir.path(), Change::Save(other.clone()))
+            .unwrap()
+            .commit(dir.path(), Change::Network(Box::new(network.clone())))
+            .unwrap();
+        let old = Grant { id, profile: p.id };
+        let c = p
+            .connection(
+                Zeroizing::default(),
+                Trust::KnownHosts(dir.path().join("known_hosts")),
+            )
+            .unwrap();
+        old.current(&c).unwrap();
+        assert!(
+            Grant {
+                id,
+                profile: other.id
+            }
+            .current(&c)
+            .is_err()
+        );
+        network.bind(&p, None).unwrap();
+        book.commit(dir.path(), Change::Network(Box::new(network)))
+            .unwrap();
+        assert!(old.current(&c).is_err());
     }
 }
