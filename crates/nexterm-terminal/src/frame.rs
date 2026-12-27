@@ -34,6 +34,9 @@ pub struct Run {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {
+    /// Grid version. Local scrolling and selection leave it untouched.
+    pub revision: u64,
+    pub wrapped: Vec<bool>,
     pub size: Size,
     pub rows: Vec<Vec<Run>>,
     pub cursor: Option<(usize, usize)>,
@@ -49,7 +52,13 @@ pub struct Frame {
 }
 
 impl Frame {
-    pub(crate) fn from_grid(content: RenderableContent<'_>, size: Size, history: usize) -> Self {
+    pub(crate) fn from_grid(
+        content: RenderableContent<'_>,
+        size: Size,
+        history: usize,
+        revision: u64,
+    ) -> Self {
+        let mut wrapped = vec![false; size.rows as usize];
         let mut rows: Vec<Vec<Run>> = vec![Vec::new(); size.rows as usize];
         let mut highlights: Vec<Option<Range<usize>>> = vec![None; size.rows as usize];
         let offset = content.display_offset;
@@ -66,6 +75,9 @@ impl Frame {
         for item in content.display_iter {
             let flags = item.flags;
             let y = (item.point.line.0 + offset as i32) as usize;
+            if flags.contains(Flags::WRAPLINE) {
+                wrapped[y] = true;
+            }
             let column = item.point.column.0;
             let width = if flags.contains(Flags::WIDE_CHAR) {
                 2
@@ -139,6 +151,8 @@ impl Frame {
         }
         Self {
             size,
+            revision,
+            wrapped,
             rows,
             cursor,
             input_position,

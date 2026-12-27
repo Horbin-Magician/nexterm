@@ -1,6 +1,14 @@
 //! VT state and keyboard encoding, independent of the transport and window system.
 
+mod codec;
 mod frame;
+mod search;
+
+pub use codec::{Codec, Encoding};
+pub use search::{CellPoint, Match, Pattern, SearchResult, Snapshot};
+pub const MAX_HISTORY: usize = 100_000;
+pub const DEFAULT_HISTORY: usize = 5_000;
+
 mod input;
 mod viewport;
 
@@ -76,22 +84,40 @@ pub struct Terminal {
     parser: Processor,
     events: mpsc::Receiver<Event>,
     size: Size,
+    revision: u64,
 }
 
 impl Terminal {
-    pub fn new(size: Size) -> Self {
-        let (tx, events) = mpsc::channel();
+    fn config(limit: usize) -> Config {
         let mut config = Config {
             osc52: Osc52::Disabled,
-            scrolling_history: 5000,
+            scrolling_history: limit.min(MAX_HISTORY),
             ..Config::default()
         };
         // Separate key=value output and common Chinese punctuation on double-click.
         config
             .semantic_escape_chars
             .push_str("=，。；：！？、《》【】（）「」“”‘’");
+        config
+    }
+
+    pub fn new(size: Size) -> Self {
+        Self::with_history(size, DEFAULT_HISTORY)
+    }
+
+    pub fn set_history(&mut self, limit: usize) {
+        if limit < self.term.history_size() {
+            self.term.selection = None;
+        }
+        self.term.set_options(Self::config(limit));
+        self.revision += 1;
+    }
+
+    pub fn with_history(size: Size, limit: usize) -> Self {
+        let (tx, events) = mpsc::channel();
         Self {
-            term: Term::new(config, &size, Listener(tx)),
+            revision: 0,
+            term: Term::new(Self::config(limit), &size, Listener(tx)),
             parser: Processor::default(),
             events,
             size,
@@ -100,6 +126,7 @@ impl Terminal {
 
     /// Feed bytes without UTF-8 conversion. Return device replies for the same PTY.
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
+        self.revision = self.revision.wrapping_add(bytes.len() as u64);
         self.parser.advance(&mut self.term, bytes);
         self.replies()
     }
@@ -109,6 +136,9 @@ impl Terminal {
     }
 
     pub fn finish_sync(&mut self) -> Vec<u8> {
+        if self.sync_deadline().is_some() {
+            self.revision += 1;
+        }
         self.parser.stop_sync(&mut self.term);
         self.replies()
     }
@@ -138,6 +168,7 @@ impl Terminal {
 
     pub fn resize(&mut self, size: Size) {
         if size != self.size {
+            self.revision += 1;
             self.term.resize(size);
             self.size = size;
         }
@@ -167,6 +198,7 @@ impl Terminal {
             self.term.renderable_content(),
             self.size,
             self.term.history_size(),
+            self.revision,
         )
     }
 }

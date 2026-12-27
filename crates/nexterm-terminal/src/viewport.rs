@@ -26,6 +26,9 @@ pub enum ViewAction {
     Offset(usize),
     SelectAll,
     Start(Hit, usize),
+    Block(Hit),
+    History(usize),
+    Reveal { revision: u64, line: i32 },
     Extend(Hit),
     Clear,
 }
@@ -51,6 +54,27 @@ impl Terminal {
             ViewAction::Offset(n) => {
                 let after = n.min(self.term.history_size());
                 self.scroll(after as i32 - before as i32);
+            }
+            ViewAction::History(limit) => {
+                self.set_history(limit);
+                return true;
+            }
+            ViewAction::Reveal { revision, line } => {
+                if revision != self.revision || self.mode().alternate {
+                    return false;
+                }
+                // In the current screen the only possible offset is zero for
+                // its bottom row. Place older matches near the middle.
+                let middle = (self.term.screen_lines() / 2) as i32;
+                let after = middle
+                    .saturating_sub(line)
+                    .clamp(0, self.term.history_size() as i32);
+                self.scroll(after - before as i32);
+            }
+            ViewAction::Block(hit) => {
+                let (point, side) = self.anchor(hit);
+                self.term.selection = Some(Selection::new(SelectionType::Block, point, side));
+                return true;
             }
             ViewAction::SelectAll => {
                 let first = self.term.topmost_line();
@@ -105,12 +129,12 @@ impl Terminal {
         for n in range.start.line.0..=range.end.line.0 {
             let line = Line(n);
             let row = &grid[line];
-            let mut start = if line == range.start.line {
+            let mut start = if range.is_block || line == range.start.line {
                 range.start.column.0
             } else {
                 0
             };
-            let end = if line == range.end.line {
+            let end = if range.is_block || line == range.end.line {
                 range.end.column.0 + 1
             } else {
                 grid.columns()
@@ -120,7 +144,12 @@ impl Terminal {
             }
             let wrapped = row[grid.last_column()].flags.contains(Flags::WRAPLINE);
             let mut tab = false;
-            for x in start..end.min(row.line_length().0) {
+            let end = if range.is_block {
+                end
+            } else {
+                end.min(row.line_length().0)
+            };
+            for x in start..end {
                 let cell = &row[Column(x)];
                 if cell
                     .flags
@@ -132,16 +161,16 @@ impl Terminal {
                     text.push(' ');
                     continue;
                 }
-                if tab && x % 8 != 0 && cell.c == ' ' {
+                if !range.is_block && tab && x % 8 != 0 && cell.c == ' ' {
                     continue;
                 }
                 tab = cell.c == '\t';
-                text.push(cell.c);
+                text.push(if range.is_block && tab { ' ' } else { cell.c });
                 if let Some(marks) = cell.zerowidth() {
                     text.extend(marks);
                 }
             }
-            if line != range.end.line && !wrapped {
+            if line != range.end.line && (range.is_block || !wrapped) {
                 text.push('\n');
             }
         }
@@ -155,8 +184,8 @@ impl Terminal {
 }
 
 /// Ownership moves to the window when the PTY stops. The closed view keeps the
-/// original history without a second 5,000-line copy or a background task.
-pub struct Scrollback(Terminal);
+/// original history without a second copy or a background task.
+pub struct Scrollback(pub(super) Terminal);
 
 impl Scrollback {
     pub fn view(&mut self, action: ViewAction) -> bool {

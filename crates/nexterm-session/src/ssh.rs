@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
 use anyhow::{Context, Result, bail, ensure};
-use nexterm_terminal::Terminal;
+use nexterm_terminal::{Codec, Terminal};
 use russh::{
     Channel, ChannelMsg, Disconnect, client,
     keys::{self, PrivateKeyWithHashAlg},
@@ -187,13 +187,14 @@ async fn drive(
         .await
         .map_err(|_| anyhow::anyhow!("窗口已关闭"))?;
     let io = TerminalIo {
+        encoding: worker.terminal.encoding,
         input: worker.input,
         sizes: worker.size,
         visible: worker.visible,
         frames: worker.frames,
         events: worker.events.clone(),
     };
-    let mut terminal = Terminal::new(size);
+    let mut terminal = Terminal::with_history(size, worker.terminal.history);
     let done = CancellationToken::new();
     let files = sftp::serve(
         client,
@@ -230,6 +231,7 @@ async fn drive(
 }
 
 struct TerminalIo {
+    encoding: crate::Encoding,
     input: mpsc::Receiver<Input>,
     sizes: watch::Receiver<Size>,
     visible: watch::Receiver<bool>,
@@ -249,7 +251,8 @@ impl TerminalIo {
         };
         tokio::pin!(writer);
 
-        let initial = term.feed(&prefix);
+        let mut codec = Codec::new(self.encoding);
+        let initial = term.feed(&codec.decode(&prefix, false));
         if !initial.is_empty() {
             tx.send(initial).await?;
         }
@@ -279,9 +282,10 @@ impl TerminalIo {
                 msg = read.wait() => match msg {
                     Some(ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. }) => {
                         dirty = true;
-                        term.feed(&data)
+                        term.feed(&codec.decode(&data, false))
                     }
                     Some(ChannelMsg::Eof | ChannelMsg::Close) => {
+                        term.feed(&codec.decode(&[], true));
                         term.finish_sync();
                         self.frames.send_replace(Some(Arc::new(term.frame())));
                         return Ok(());
@@ -318,6 +322,11 @@ impl TerminalIo {
                             dirty |= term.view(action);
                             continue;
                         }
+                        Input::Snapshot(reply) => {
+                            let doc = term.snapshot(|| reply.is_closed());
+                            let _ = reply.send(doc);
+                            continue;
+                        }
                         Input::Copy(reply) => {
                             let _ = reply.send(term.selected_text());
                             continue;
@@ -327,8 +336,21 @@ impl TerminalIo {
                         }
                         Input::Focus(_) => continue,
                         Input::Mouse(event) => term.mode().mouse_bytes(event),
-                        Input::Text(text) => text.into_bytes(),
-                        Input::Paste { text, .. } => term.mode().paste(&text),
+                        Input::Text(text) => {
+                            let Some(data) = self.encoding.encode(&text) else {
+                                let _ = self.events.send(Event::Unrepresentable(self.encoding)).await;
+                                continue;
+                            };
+                            data
+                        }
+                        Input::Paste { text, .. } => {
+                            let bytes = term.mode().paste(&text);
+                            let Some(data) = self.encoding.encode(std::str::from_utf8(&bytes)?) else {
+                                let _ = self.events.send(Event::Unrepresentable(self.encoding)).await;
+                                continue;
+                            };
+                            data
+                        }
                         Input::Key { name, ctrl, alt, shift } => {
                             term.mode().encode(Key { name:&name, ctrl, alt, shift }).unwrap_or_default()
                         }

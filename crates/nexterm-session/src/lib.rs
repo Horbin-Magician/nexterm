@@ -2,6 +2,7 @@
 
 pub mod profile;
 mod request;
+pub mod settings;
 mod sftp;
 mod ssh;
 mod transfer;
@@ -11,8 +12,9 @@ use std::{path::PathBuf, sync::Arc};
 
 use anyhow::{Result, ensure};
 pub use nexterm_terminal::{
-    BACKGROUND, Button, CursorShape, Frame, Hit, Key, Mode, Mouse, MouseAction, Run, Scrollback,
-    Size, Style, Tracking, ViewAction, clean_paste,
+    BACKGROUND, Button, CellPoint, CursorShape, DEFAULT_HISTORY, Encoding, Frame, Hit, Key,
+    MAX_HISTORY, Match, Mode, Mouse, MouseAction, Pattern, Run, Scrollback, SearchResult, Size,
+    Snapshot, Style, Tracking, ViewAction, clean_paste,
 };
 use request::FileRequest;
 pub use request::{
@@ -75,6 +77,21 @@ fn validate_target(host: &str, port: u16, user: &str) -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct TerminalOptions {
+    pub encoding: Encoding,
+    pub history: usize,
+}
+
+impl Default for TerminalOptions {
+    fn default() -> Self {
+        Self {
+            encoding: Encoding::Utf8,
+            history: DEFAULT_HISTORY,
+        }
+    }
+}
+
 pub enum Event {
     HostKey {
         host: String,
@@ -87,6 +104,7 @@ pub enum Event {
     /// No further input is accepted. A running SFTP job may still finish.
     ShellExited,
     PasteCancelled,
+    Unrepresentable(Encoding),
     Frame(Arc<Frame>),
     /// No more PTY writes are possible. Move the grid to the reader for local review.
     Scrollback(Box<Scrollback>),
@@ -130,6 +148,7 @@ pub enum Input {
     Mouse(Mouse),
     Focus(bool),
     Copy(oneshot::Sender<Option<String>>),
+    Snapshot(oneshot::Sender<Result<Snapshot, &'static str>>),
 }
 
 /// Each handle owns one connection. A new connection gets fresh queues and
@@ -167,6 +186,7 @@ impl Updates {
 }
 
 struct Worker {
+    terminal: TerminalOptions,
     input: mpsc::Receiver<Input>,
     size: watch::Receiver<Size>,
     visible: watch::Receiver<bool>,
@@ -179,6 +199,15 @@ struct Worker {
 
 impl Session {
     pub fn start(runtime: &Handle, config: Connection, size: Size) -> Result<(Self, Updates)> {
+        Self::start_with(runtime, config, size, TerminalOptions::default())
+    }
+
+    pub fn start_with(
+        runtime: &Handle,
+        config: Connection,
+        size: Size,
+        terminal: TerminalOptions,
+    ) -> Result<(Self, Updates)> {
         config.validate()?;
         let (input, keys) = mpsc::channel(256);
         let (size, dimensions) = watch::channel(size);
@@ -189,6 +218,7 @@ impl Session {
         let (frames, frame_rx) = watch::channel(None);
         let stop = CancellationToken::new();
         let worker = Worker {
+            terminal,
             input: keys,
             size: dimensions,
             visible: visibility,

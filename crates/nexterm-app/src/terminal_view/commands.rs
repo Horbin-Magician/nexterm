@@ -70,7 +70,7 @@ impl QueuedPaste {
 }
 
 impl Tab {
-    pub(super) fn terminal_notice(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
+    pub(crate) fn terminal_notice(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
         self.surface.notice = Some(message.into());
         cx.notify();
         self.surface.notice_timer = Some(cx.spawn(async move |ui, cx| {
@@ -412,12 +412,15 @@ impl Tab {
             self.menu_key(name, shortcut, window, cx);
         } else if self.surface.pending_paste.is_some() && self.page == Page::Terminal {
             self.paste_key(event, command, cx);
-        } else if self.surface.ime.active()
+        } else if self.find_key(event, window, cx)
+            || self.surface.ime.active()
             || self.file_editor_key(event, window, cx)
             || self.tab_key(event, window, cx)
             || self.tool_down(event, window, cx)
         {
             return;
+        } else if shortcut && name == "f" {
+            self.open_find(window, cx);
         } else if shortcut && name == "a" {
             self.view_action(ViewAction::SelectAll, cx);
         } else if name == "menu"

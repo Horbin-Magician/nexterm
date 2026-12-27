@@ -1,6 +1,7 @@
 //! The GPUI surface renders cell coordinates, including wide glyphs and
 //! selection spans. Network I/O and VT parsing stay in nexterm-session.
 mod commands;
+mod find;
 mod ime;
 mod menu;
 mod pointer;
@@ -41,6 +42,7 @@ pub struct Surface {
     pub(super) grid: Option<Geometry>,
     ime: Composition,
     history: Option<Box<Scrollback>>,
+    find: Option<find::Finder>,
     drag: Option<Drag>,
     drag_scroll: Option<Task<()>>,
     last_mouse: Option<nexterm_session::Mouse>,
@@ -228,6 +230,9 @@ impl Tab {
         // pane during the round trip for SSH window-change.
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             paint_cells(frame, grid, &face, font_size, window, cx);
+            if let Some(find) = &self.surface.find {
+                find.paint(frame, grid, window);
+            }
             let (x, y) = frame.input_position;
             let origin = grid.point(
                 x.min(dimensions.cols() as usize - 1),

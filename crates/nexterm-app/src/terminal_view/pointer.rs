@@ -162,7 +162,8 @@ impl Tab {
             }
         } else {
             let hit = grid.hit(e.position);
-            if self.pointer_mode().mouse != Tracking::Off && !e.modifiers.shift {
+            if self.pointer_mode().mouse != Tracking::Off && !e.modifiers.shift && !e.modifiers.alt
+            {
                 self.surface.drag = Some(Drag::Remote(button));
                 self.view_action(ViewAction::Clear, cx);
                 self.report_mouse(hit, MouseAction::Press(button), e.modifiers);
@@ -170,7 +171,14 @@ impl Tab {
                 self.open_menu(e.position, cx);
             } else if button == Button::Left {
                 self.surface.drag = Some(Drag::Selection(hit));
-                self.view_action(ViewAction::Start(hit, e.click_count), cx);
+                self.view_action(
+                    if e.modifiers.alt {
+                        ViewAction::Block(hit)
+                    } else {
+                        ViewAction::Start(hit, e.click_count)
+                    },
+                    cx,
+                );
                 if self.frame.as_ref().is_some_and(|f| !f.mode.alternate) {
                     self.start_drag_scroll(window, cx);
                 }

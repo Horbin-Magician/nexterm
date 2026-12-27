@@ -186,6 +186,8 @@ impl Tab {
         }
         if self.page == Page::Reconnect {
             self.retry_secret.read(cx).clone_focus().focus(window, cx);
+        } else if self.find_open() {
+            self.focus_find(window, cx);
         } else if self.resume_field
             && !self.files.hidden
             && let Some(field) = self.files.editor_focus(cx)
@@ -410,6 +412,9 @@ impl Tab {
                 }
             }
             Event::PasteCancelled => self.paste_cancelled(cx),
+            Event::Unrepresentable(enc) => {
+                self.terminal_notice(format!("{} 无法表示本次输入，未发送", enc.name()), cx)
+            }
             Event::Scrollback(history) => {
                 if self.attempt.is_none() {
                     self.frame = Some(self.surface.stop(history));

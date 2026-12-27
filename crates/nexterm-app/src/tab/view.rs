@@ -92,6 +92,14 @@ impl Tab {
                     .child(status),
             )
             .child(div().flex_1())
+            .when(self.frame.is_some() && (live || closed), |s| {
+                s.child(
+                    Button::icon("terminal-find", "search")
+                        .selected(self.find_open())
+                        .on_click(cx.listener(|t, _, w, cx| t.open_find(w, cx)))
+                        .tooltip(hint(shortcut::FIND)),
+                )
+            })
             .when(self.has_files_toggle(), |s| {
                 let hidden = self.files.hidden;
                 s.child(
@@ -342,6 +350,7 @@ impl Tab {
 impl Render for Tab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.reconcile_tools();
+        self.sync_find(cx);
         let root = col()
             .size_full()
             .when(self.files.navigating() && !self.files.in_dialog(), |s| {
@@ -361,6 +370,7 @@ impl Render for Tab {
             Phase::Connecting => root.child(self.header(cx)).child(self.connecting_view(cx)),
             Phase::Live | Phase::Finishing | Phase::Closed => root
                 .child(self.header(cx))
+                .when(self.find_open(), |s| s.child(self.find_bar(cx)))
                 .child(
                     div()
                         .flex()

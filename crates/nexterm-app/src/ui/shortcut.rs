@@ -7,6 +7,7 @@ const fn platform(mac: &'static str, other: &'static str) -> &'static str {
     }
 }
 
+pub const FIND: &str = platform("查找终端  ⌘F", "查找终端  Ctrl+Shift+F");
 pub const COPY: &str = platform("⌘C", "Ctrl+Shift+C");
 pub const PASTE: &str = platform("⌘V", "Ctrl+Shift+V");
 pub const SELECT_ALL: &str = platform("⌘A", "Ctrl+Shift+A");
