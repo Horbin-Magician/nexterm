@@ -38,6 +38,12 @@ impl Geometry {
     }
 }
 
+#[cfg(feature = "ui-smoke")]
+pub(crate) struct ScrollTrace {
+    pub received: Vec<(usize, std::time::Instant)>,
+    pub painted: Vec<(usize, std::time::Instant)>,
+}
+
 #[derive(Default)]
 pub struct Surface {
     pub(crate) style: nexterm_session::settings::Appearance,
@@ -64,7 +70,7 @@ pub struct Surface {
     #[cfg(feature = "ui-smoke")]
     pub painted: Option<(Arc<Frame>, std::time::Instant)>,
     #[cfg(feature = "ui-smoke")]
-    pub scroll_trace: Option<Vec<(usize, std::time::Instant)>>,
+    pub scroll_trace: Option<ScrollTrace>,
     // Only the M2 test driver opts in. Automated checks never read from or
     // replace the user's system clipboard.
     #[cfg(feature = "ui-smoke")]
@@ -309,9 +315,12 @@ impl Tab {
         {
             let painted = std::time::Instant::now();
             if let Some(trace) = self.surface.scroll_trace.as_mut()
-                && trace.last().is_none_or(|&(at, _)| at != frame.offset)
+                && trace
+                    .painted
+                    .last()
+                    .is_none_or(|&(at, _)| at != frame.offset)
             {
-                trace.push((frame.offset, painted));
+                trace.painted.push((frame.offset, painted));
             }
             self.surface.painted = Some((frame.clone(), painted));
         }

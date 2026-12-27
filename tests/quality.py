@@ -133,6 +133,35 @@ def startup(binary, output):
     (output / "summary.txt").write_text(f"{q01}\n{q02}\n", encoding="utf-8")
 
 
+def with_scroll_cpu(argv, output):
+    """Measure client CPU in the interior of the 30 s wheel interval."""
+    with subprocess.Popen(argv) as client:
+        try:
+            deadline = time.perf_counter() + 150
+            while time.perf_counter() < deadline and client.poll() is None:
+                if (output / "scroll-start").exists():
+                    start = time.perf_counter()
+                    baseline = cpu_seconds(client)
+                    try:
+                        client.wait(timeout=29)
+                    except subprocess.TimeoutExpired:
+                        spent = cpu_seconds(client) - baseline
+                        elapsed = time.perf_counter() - start
+                        if elapsed < 30 and not (output / "scroll.txt").exists():
+                            sample = (f"wall_s={elapsed:.3f} cpu_s={spent:.4f} "
+                                      f"one_core_pct={spent / elapsed * 100:.2f}")
+                            (output / "scroll-cpu.txt").write_text(sample + "\n")
+                            print("Scroll CPU", sample, flush=True)
+                    break
+                time.sleep(.05)
+            status = client.wait(timeout=max(0., deadline - time.perf_counter()))
+            if status:
+                raise subprocess.CalledProcessError(status, argv)
+        finally:
+            if client.poll() is None:
+                client.kill()
+
+
 async def terminal(binary, output, probe, *, qemu=None, fetch=False):
     with tempfile.TemporaryDirectory(prefix="nexterm-terminal-") as path:
         root = Path(path).resolve()
@@ -161,7 +190,7 @@ async def terminal(binary, output, probe, *, qemu=None, fetch=False):
             (root / "preferences.toml").write_text(
                 "schema_version = 1\n[settings.terminal]\nhistory = 100000\n")
             async with fixture(root):
-                await asyncio.to_thread(subprocess.run, argv, timeout=150, check=True)
+                await asyncio.to_thread(with_scroll_cpu, argv, output)
             if marker.is_file():
                 tokens = [e for e in (root / "events").read_text().splitlines() if e.startswith("quality-")]
                 assert tokens == ["quality-stream", "quality-responsive", "quality-exit"], tokens

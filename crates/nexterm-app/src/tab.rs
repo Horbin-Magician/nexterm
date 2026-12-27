@@ -576,6 +576,17 @@ impl Tab {
                     attempt.first_frame = Some(frame);
                     return;
                 } else {
+                    #[cfg(feature = "ui-smoke")]
+                    if let Some(trace) = self.surface.scroll_trace.as_mut()
+                        && trace
+                            .received
+                            .last()
+                            .is_none_or(|&(at, _)| at != frame.offset)
+                    {
+                        trace
+                            .received
+                            .push((frame.offset, std::time::Instant::now()));
+                    }
                     self.check_paste_mode(frame.mode, cx);
                     self.frame = Some(frame);
                     if !(self.foreground || self.sibling_visible) || self.page != Page::Terminal {

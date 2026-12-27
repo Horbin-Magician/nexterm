@@ -156,11 +156,44 @@ pub(super) async fn echo(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Res
     Ok(())
 }
 
+fn trace_positions(
+    path: &Path,
+    begin: Instant,
+    duration: Duration,
+    trace: Vec<(usize, Instant)>,
+) -> Result<(usize, Duration)> {
+    let mut previous = begin;
+    let mut data = String::from("offset\telapsed_ms\tgap_ms\n");
+    let mut max_gap = Duration::ZERO;
+    let mut count = 0;
+    for (line, at) in trace {
+        if line == 0 || at < begin || at > begin + duration {
+            continue;
+        }
+        let gap = at - previous;
+        previous = at;
+        max_gap = max_gap.max(gap);
+        count += 1;
+        writeln!(
+            data,
+            "{line}\t{:.3}\t{:.3}",
+            (at - begin).as_secs_f64() * 1000.,
+            gap.as_secs_f64() * 1000.
+        )?;
+    }
+    max_gap = max_gap.max(begin + duration - previous);
+    fs::write(path, data)?;
+    Ok((count, max_gap))
+}
+
 // Measure actual distinct painted scroll positions. Do not count queued
 // wheel events, draws of the same frame or unrelated UI repaints.
 async fn scrolling(ui: &Desk, tab: &Ui, cx: &mut Cx, out: &Path) -> Result<String> {
     tab.update_in(cx, |t, _, _| {
-        t.surface.scroll_trace = Some(Vec::with_capacity(4096))
+        t.surface.scroll_trace = Some(crate::terminal_view::ScrollTrace {
+            received: Vec::with_capacity(4096),
+            painted: Vec::with_capacity(4096),
+        })
     })?;
     let point = tab
         .read_with(cx, |t, _| t.surface.grid)?
@@ -171,6 +204,7 @@ async fn scrolling(ui: &Desk, tab: &Ui, cx: &mut Cx, out: &Path) -> Result<Strin
     // Keep the input clock independent of the foreground executor and
     // compositor. One waiting tick at most, never replay a delayed burst.
     let (tx, mut rx) = tokio::sync::mpsc::channel::<Instant>(1);
+    fs::write(out.join("scroll-start"), [])?;
     let begin = Instant::now();
     let duration = Duration::from_secs(30);
     // The Windows async timer can round 8 ms to a ~16 ms timeout.
@@ -216,33 +250,17 @@ async fn scrolling(ui: &Desk, tab: &Ui, cx: &mut Cx, out: &Path) -> Result<Strin
         )?;
     }
     fs::write(out.join("wheel.tsv"), inputs)?;
-    let mut previous = begin;
-    let mut data = String::from("offset\telapsed_ms\tgap_ms\n");
-    let mut max_gap = Duration::ZERO;
-    let mut count = 0;
-    for (line, painted) in trace {
-        if line == 0 || painted > begin + duration {
-            continue;
-        }
-        let gap = painted - previous;
-        previous = painted;
-        max_gap = max_gap.max(gap);
-        count += 1;
-        writeln!(
-            data,
-            "{line}\t{:.3}\t{:.3}",
-            (painted - begin).as_secs_f64() * 1000.,
-            gap.as_secs_f64() * 1000.
-        )?;
-    }
-    max_gap = max_gap.max(begin + duration - previous);
-    ensure!(count > 0, "no painted scroll frames");
-    fs::write(out.join("scroll.tsv"), data)?;
+    let (received, max_delay) =
+        trace_positions(&out.join("received.tsv"), begin, duration, trace.received)?;
+    let (count, max_gap) =
+        trace_positions(&out.join("scroll.tsv"), begin, duration, trace.painted)?;
+    ensure!(count > 0 && received > 0, "no scroll frames");
     Ok(format!(
-        "Q03 scroll frames={count} seconds=30 fps={:.2} longest={:.2}ms pass={} wheel_inputs={delivered}/{produced}",
+        "Q03 scroll frames={count} seconds=30 fps={:.2} longest={:.2}ms pass={} wheel_inputs={delivered}/{produced} received={received} longest_receive_gap={:.2}ms",
         count as f64 / 30.,
         max_gap.as_secs_f64() * 1000.,
-        count >= 1800
+        count >= 1800,
+        max_delay.as_secs_f64() * 1000.
     ))
 }
 
