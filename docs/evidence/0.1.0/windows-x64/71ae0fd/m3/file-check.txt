@@ -1,0 +1,2 @@
+Navigation, cancelled picker, concurrent PTY, upload/download progress, cancel + retry, skip/keep both/rename, disk full, empty file, lost RENAME acknowledgement, explicit reconnect and review
+Client peak RSS (Windows, release, GPUI included): 100.9 MiB
