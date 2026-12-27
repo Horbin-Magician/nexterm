@@ -83,3 +83,60 @@ fn selection_uses_cell_offsets_not_utf8_bytes() {
     assert_eq!(frame.line_part(0, 5..6), "中");
     assert_eq!(frame.line_part(0, 8..10), "XY");
 }
+
+#[test]
+fn spare_rows_preserve_the_same_grid_and_history_as_an_unreserved_terminal() {
+    use nexterm_terminal::ViewAction;
+    for (width, height, limit) in [
+        (3, 1, 1),
+        (12, 4, 25),
+        (30, 8, 128),
+        (80, 24, 5000),
+        (1024, 3, 140),
+    ] {
+        let size = Size::new(width, height);
+        // Increasing a zero-sized history leaves the default allocation intact.
+        let mut normal = Terminal::with_history(size, 0);
+        let mut reserved = Terminal::with_history(size, limit);
+        normal.set_history(limit);
+        reserved.set_history(limit);
+        assert_eq!(normal.frame(), reserved.frame());
+        for n in 0..284 {
+            let bytes = format!("\u{1b}[35m{n:03}中e\u{301}\u{1b}[0m\r\n\u{1b}[6n");
+            assert_eq!(
+                normal.feed(bytes.as_bytes()),
+                reserved.feed(bytes.as_bytes())
+            );
+            if matches!(n, 1 | 25 | 128 | 240) {
+                for step in [b"\x1b[?1049h\x1b[Halt".as_slice(), b"\x1b[?1049l"] {
+                    normal.feed(step);
+                    reserved.feed(step);
+                    assert_eq!(normal.frame(), reserved.frame());
+                }
+            }
+            if matches!(n, 1 | 25 | 128 | 151 | 156 | 260) {
+                normal.view(ViewAction::SelectAll);
+                reserved.view(ViewAction::SelectAll);
+                assert_eq!(normal.selected_text(), reserved.selected_text());
+                assert_eq!(normal.frame(), reserved.frame());
+                normal.view(ViewAction::Clear);
+                reserved.view(ViewAction::Clear);
+            }
+            if n == 155 {
+                let next = Size::new(width / 2 + 1, height + 1);
+                normal.resize(next);
+                reserved.resize(next);
+            }
+            if n % 11 == 0 {
+                normal.scroll(7);
+                reserved.scroll(7);
+                assert_eq!(normal.frame(), reserved.frame());
+                normal.bottom();
+                reserved.bottom();
+            }
+        }
+        normal.scroll(i32::MAX);
+        reserved.scroll(i32::MAX);
+        assert_eq!(normal.frame(), reserved.frame());
+    }
+}

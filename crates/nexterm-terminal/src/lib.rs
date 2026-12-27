@@ -21,8 +21,8 @@ use std::{sync::mpsc, time::Instant};
 
 use alacritty_terminal::{
     event::{Event, EventListener, WindowSize},
-    grid::{Dimensions, Scroll},
-    term::{Config, Osc52, Term},
+    grid::{Dimensions, Grid, Row, Scroll},
+    term::{Config, Osc52, Term, cell::Cell},
     vte::ansi::{Processor, Rgb},
 };
 
@@ -119,9 +119,24 @@ impl Terminal {
 
     pub fn with_history(size: Size, limit: usize) -> Self {
         let (tx, events) = mpsc::channel();
+        let config = Self::config(limit);
+        let limit = config.scrolling_history;
+        let mut term = Term::new(config, &size, Listener(tx));
+
+        // Alacritty grows in blocks of 1,000 rows. For short interactive
+        // sessions use a smaller starting block, capped for very wide panes.
+        // Shrink a fresh, empty primary grid to the real viewport before the
+        // parser sees it. The spare rows aren't scrollback or PTY rows.
+        let bytes_per_row = size.columns() * size_of::<Cell>() + size_of::<Row<Cell>>();
+        let spare = limit.min(128).min(512 * 1024 / bytes_per_row);
+        if spare != 0 {
+            let mut grid = Grid::new(size.screen_lines() + spare, size.columns(), limit);
+            grid.resize(false, size.screen_lines(), size.columns());
+            *term.grid_mut() = grid;
+        }
         Self {
             revision: 0,
-            term: Term::new(Self::config(limit), &size, Listener(tx)),
+            term,
             parser: Processor::default(),
             events,
             size,
