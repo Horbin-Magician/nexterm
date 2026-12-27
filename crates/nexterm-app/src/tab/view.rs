@@ -255,6 +255,38 @@ impl Tab {
             )
     }
 
+    fn initial_file_width(&self, retry: bool, window: &Window) -> Pixels {
+        if self.initial_files_hidden(retry, window) {
+            px(0.)
+        } else {
+            self.file_panel_width(window)
+        }
+    }
+
+    pub(super) fn initial_pty_size(&self, retry: bool, window: &Window) -> super::GridSize {
+        // Local shells and trusted key logins can open the PTY before the
+        // first connecting frame. A single pane fills the window below the
+        // tab strip. Split bounds are only available during layout.
+        if let Some(size) = self.surface.size {
+            return size;
+        }
+        if !self.split {
+            let mut area = window.viewport_size();
+            area.width -= self.initial_file_width(retry, window)
+                + px(metrics::TERM_LEFT + metrics::TERM_RIGHT);
+            area.height -= px(metrics::TABS
+                + metrics::CONNECTION
+                + metrics::FOOTER
+                + 2. * metrics::TERM_VERTICAL);
+            if area.width > px(0.) && area.height > px(0.) {
+                return self
+                    .terminal_geometry(Bounds::new(Point::default(), area), window)
+                    .size;
+            }
+        }
+        super::GridSize::new(90, 26)
+    }
+
     fn connecting_pane(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let view = self.connecting_view(cx);
         let Some(attempt) = self.attempt.as_ref() else {
@@ -263,11 +295,7 @@ impl Tab {
 
         // Measure the live viewport during authentication. SSH reads the latest
         // size before requesting the PTY. Unpainted panes keep their fallback.
-        let side = if self.initial_files_hidden(attempt.retry, window) {
-            px(0.)
-        } else {
-            self.file_panel_width(window)
-        };
+        let side = self.initial_file_width(attempt.retry, window);
         let tab = cx.entity();
         view.relative().child(
             canvas(

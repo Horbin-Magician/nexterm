@@ -324,11 +324,12 @@ impl Tab {
         self.integration = None;
         self.signal = None;
         let generation = self.generation;
+        let initial = self.initial_pty_size(retry, window);
         let result = if let Some(shell) = &self.local {
             Ok(Session::start_local(
                 &self.runtime,
                 shell.clone(),
-                self.surface.size.unwrap_or(GridSize::new(90, 26)),
+                initial,
                 self.surface.style.terminal(),
             ))
         } else {
@@ -342,7 +343,7 @@ impl Tab {
                     Session::start_route(
                         &self.runtime,
                         config,
-                        self.surface.size.unwrap_or(GridSize::new(90, 26)),
+                        initial,
                         self.surface.style.terminal(),
                     )
                 })

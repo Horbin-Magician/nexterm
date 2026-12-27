@@ -49,7 +49,7 @@ def exercise(window, root, wait, events):
         raise RuntimeError("unexpected disposable picker fixture")
     # With default 15 pt Menlo a narrow window starts with just the
     # terminal. Distinguish that layout using the actual SSH PTY width.
-    cols = int((root / "initial-pty").read_text().split("x")[0])
+    cols = int((root / "initial-pty").read_text(encoding="ascii").split("x")[0])
     visible = window.width - 28 - 9.03 * cols > 150
     print(f"AppKit panel test, initial PTY {cols} cols, files visible {visible}", flush=True)
     keys("toolbar")

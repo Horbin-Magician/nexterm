@@ -159,6 +159,12 @@ def exercise(app, root, packaged, dialogs, clipboard, links):
         window.text("echo m1-only-once")
         window.key("enter")
         wait("Terminal input delivered", lambda: "single-command" in trace(root))
+        initial = (root / "initial-pty").read_text(encoding="ascii")
+        changed = root / "resized-pty"
+        current = changed.read_text(encoding="ascii") if changed.exists() else initial
+        print(f"SSH PTY on login {initial}, after first command {current}", flush=True)
+        if current != initial:
+            raise AssertionError("SSH PTY opened before the correct viewport was available")
         if clipboard:
             import native_clipboard
             native_clipboard.exercise(window, wait, lambda: trace(root))

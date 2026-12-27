@@ -373,6 +373,9 @@ PAGE 4096
                     line = await process.stdin.readline()
                     break
                 except asyncssh.TerminalSizeChanged:
+                    if (root / "measure-first-pty").exists():
+                        cols, rows, _, _ = process.get_terminal_size()
+                        (root / "resized-pty").write_text(f"{cols}x{rows}", encoding="ascii")
                     record("resized")
             if (root / "quality").exists():
                 allowed = {"q05-stream": "stream", "echo responsive": "responsive", "exit": "exit"}
