@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import zipfile
 
@@ -29,6 +30,23 @@ def sha(path):
 
 def run(*args, **kwargs):
     return subprocess.run(args, check=True, timeout=180, **kwargs)
+
+
+def disk_image(*args):
+    """macOS may retain a short-lived exclusive lock just after image creation."""
+    for attempt in range(5):
+        try:
+            result = run("hdiutil", *args, stderr=subprocess.PIPE, text=True)
+        except subprocess.CalledProcessError as exc:
+            print(exc.stderr, file=sys.stderr, flush=True)
+            busy = ("Resource temporarily unavailable", "Resource busy")
+            if attempt == 4 or not any(s in (exc.stderr or "") for s in busy):
+                raise
+            time.sleep(2 ** attempt)
+        else:
+            if result.stderr:
+                print(result.stderr, file=sys.stderr)
+            return
 
 
 def version(binary):
@@ -151,7 +169,20 @@ def mac(tmp, binary):
     (mount / "Applications").symlink_to("/Applications")
     dmg = DIST / f"{BASE}.dmg"
     run("hdiutil", "create", "-ov", "-volname", "Nexterm", "-srcfolder", mount, "-format", "UDZO", dmg)
-    run("hdiutil", "verify", dmg)
+    disk_image("verify", dmg)
+    volume = tmp / "volume"
+    volume.mkdir()
+    disk_image("attach", dmg, "-readonly", "-nobrowse", "-mountpoint", volume)
+    try:
+        delivered = volume / "Nexterm.app"
+        run("codesign", "--verify", "--strict", delivered)
+        version(delivered / executable)
+        if sha(delivered / executable) != sha(app / executable):
+            raise ValueError("DMG executable differs from the signed app")
+        if (volume / "Applications").readlink() != Path("/Applications"):
+            raise ValueError("missing Applications link")
+    finally:
+        disk_image("detach", volume)
     return [archive, dmg]
 
 
