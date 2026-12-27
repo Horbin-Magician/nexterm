@@ -17,6 +17,7 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Target {
     Frame,
+    Region(&'static str),
     Button(&'static str),
     Field { index: isize, focused: bool },
     Profile { selected: bool, candidate: bool },
@@ -128,6 +129,64 @@ pub(super) fn snapshot(window: &Window, cx: &App) -> Result<String> {
     }
     frame.append_bounds(&mut report);
     Ok(report)
+}
+
+/// Assert the painted split, independent of the terminal's current zoom.
+/// Marker canvases inside a border may be one logical pixel smaller.
+pub(super) fn check_workspace(cx: &mut Cx, files_visible: bool) -> Result<()> {
+    cx.update(|window, cx| {
+        let frame = cx.global::<Frame>();
+        let size = window.viewport_size().map(f32::from);
+        let desk = window
+            .root::<Workspace>()
+            .flatten()
+            .context("missing workspace")?;
+        let tab = desk.read(cx).active(cx).context("no current tab")?.read(cx);
+        let grid = tab.surface.grid.context("no grid")?.bounds.map(f32::from);
+        for (name, expected) in [("tab-strip", 40.), ("connection", 36.), ("status", 24.)] {
+            let b = frame.find(Target::Region(name))?.map(f32::from);
+            ensure!(
+                (b.size.height - expected).abs() <= 1.,
+                "{name} height: {b:?}"
+            );
+        }
+        let panel = if !files_visible {
+            0.
+        } else if size.width < 1024. {
+            280.
+        } else {
+            304.
+        };
+        ensure!(tab.files.hidden != files_visible);
+        if files_visible {
+            let files = frame.find(Target::Region("sftp"))?.map(f32::from);
+            ensure!(
+                (files.size.width - panel).abs() <= 1.,
+                "SFTP width: {files:?}"
+            );
+        } else {
+            ensure!(
+                !frame
+                    .0
+                    .borrow()
+                    .iter()
+                    .any(|(t, _)| *t == Target::Region("sftp"))
+            );
+        }
+        let close = frame.find(Target::CloseTab(tab.id))?.map(f32::from);
+        ensure!(
+            close.size.width >= 23. && close.size.height >= 23.,
+            "clipped tab close: {close:?}"
+        );
+        ensure!(
+            (grid.origin.x - 12.).abs() <= 1.
+                && (grid.origin.y - 86.).abs() <= 1.
+                && (grid.size.width - (size.width - panel - 28.)).abs() <= 1.
+                && (grid.size.height - (size.height - 120.)).abs() <= 1.,
+            "grid {grid:?} did not respect viewport {size:?} or scrollbar gutter"
+        );
+        Ok(())
+    })?
 }
 
 pub(super) fn center(cx: &mut Cx, target: Target) -> Result<Point<Pixels>> {

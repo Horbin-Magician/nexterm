@@ -274,6 +274,28 @@ async fn compose(ui: &Ui, cx: &mut Cx, out: &Path, file: &str) -> Result<()> {
     Ok(())
 }
 
+pub(super) async fn zoom_extremes(ui: &Ui, cx: &mut Cx, out: &Path) -> Result<()> {
+    let initial = grid(ui, cx)?;
+    let mac = cfg!(target_os = "macos");
+    for (key, steps, height, file) in [
+        (if mac { "cmd--" } else { "ctrl--" }, 5, 15., "zoom-10.png"),
+        (if mac { "cmd-=" } else { "ctrl-=" }, 17, 46., "zoom-32.png"),
+    ] {
+        for _ in 0..steps {
+            press(cx, key).await?;
+        }
+        settle(cx).await;
+        let zoomed = grid(ui, cx)?;
+        ensure!(zoomed.height == px(height) && zoomed.bounds == initial.bounds);
+        wait_frame(ui, cx, "zoomed PTY", |f| f.size == zoomed.size).await?;
+        capture(cx, out, file).await?;
+        targets::check_workspace(cx, true)?;
+        press(cx, if mac { "cmd-0" } else { "ctrl-0" }).await?;
+        wait_frame(ui, cx, "restore PTY", |f| f.size == initial.size).await?;
+    }
+    Ok(())
+}
+
 pub(super) async fn resize(ui: &Ui, cx: &mut Cx, width: f32, height: f32) -> Result<()> {
     let before = grid(ui, cx)?.size;
     cx.update(|w, _| w.resize(size(px(width), px(height))))?;

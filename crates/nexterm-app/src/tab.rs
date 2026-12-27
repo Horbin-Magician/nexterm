@@ -161,6 +161,7 @@ impl Tab {
         if self.page == Page::Reconnect {
             self.retry_secret.read(cx).clone_focus().focus(window, cx);
         } else if self.resume_field
+            && !self.files.hidden
             && let Some(field) = self.files.editor_focus(cx)
         {
             field.focus(window, cx);
@@ -170,10 +171,16 @@ impl Tab {
     }
 
     pub(super) fn toggle_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.files.dismiss_editor();
         self.files.hidden = !self.files.hidden;
         if self.foreground {
-            self.focus.focus(window, cx);
+            if !self.files.hidden
+                && let Some(field) = self.files.editor_focus(cx)
+            {
+                self.surface.reset_input();
+                field.focus(window, cx);
+            } else {
+                self.focus.focus(window, cx);
+            }
         }
         cx.notify();
     }

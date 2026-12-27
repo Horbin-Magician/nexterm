@@ -278,6 +278,34 @@ async fn isolation(desk: &Desk, cx: &mut Cx, tabs: &[Ui; 5], out: &Path) -> Resu
     selected(desk, cx, TabId(1))?;
     press(cx, ADDRESS).await?;
     text(cx, "/log").await?;
+    click(cx, Target::Button("toggle-files")).await?;
+    settle(cx).await;
+    super::targets::check_workspace(cx, false)?;
+    click(cx, Target::Button("toggle-files")).await?;
+    for (width, height) in [
+        (949., 639.),
+        (950., 640.),
+        (959., 693.),
+        (960., 694.),
+        (1023., 700.),
+        (1024., 700.),
+        (1280., 720.),
+        (1120., 700.),
+    ] {
+        cx.update(|w, _| w.resize(size(px(width), px(height))))?;
+        settle(cx).await;
+        super::targets::check_workspace(cx, true)?;
+        ensure!(
+            a.update_in(cx, |t, w, cx| t
+                .files
+                .editor_focus(cx)
+                .is_some_and(|f| f.is_focused(w)))?,
+            "draft focus lost while resizing"
+        );
+        if width >= 1023. && width != 1120. {
+            capture(cx, out, &format!("split-{}.png", width as u32)).await?;
+        }
+    }
     press(cx, "ctrl-shift-tab").await?;
     selected(desk, cx, TabId(5))?;
     // The native input bridge can still hold an old password field for one
@@ -338,6 +366,14 @@ async fn isolation(desk: &Desk, cx: &mut Cx, tabs: &[Ui; 5], out: &Path) -> Resu
     cx.update(|w, _| w.resize(size(px(760.), px(550.))))?;
     select(desk, cx, 4, TabId(5)).await?;
     capture(cx, out, "narrow.png").await?;
+    super::targets::check_workspace(cx, true)?;
+    click(cx, Target::Button("toggle-files")).await?;
+    capture(cx, out, "narrow-terminal.png").await?;
+    super::targets::check_workspace(cx, false)?;
+    click(cx, Target::Button("toggle-files")).await?;
+    click(cx, Target::Button("tab-prev")).await?;
+    click(cx, Target::Button("tab-next")).await?;
+    ensure!(desk.read_with(cx, |d, _| d.selected != Some(TabId(1)))?);
     select(desk, cx, 2, TabId(3)).await?;
     press(cx, NEW).await?;
     press(cx, if MAC { "cmd-n" } else { "ctrl-n" }).await?;

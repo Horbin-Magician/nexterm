@@ -72,6 +72,19 @@ impl Explorer {
         (job.bytes > 0).then_some((job.bytes, job.total?))
     }
 
+    pub(crate) fn attention_label(&self) -> Option<&'static str> {
+        if let Some(r) = &self.report
+            && r.needs_decision()
+        {
+            return Some(
+                Stage::Done(r.status)
+                    .present(&r.operation, None, r.cleanup.is_some())
+                    .title,
+            );
+        }
+        self.attention().then_some("传输失败")
+    }
+
     pub fn badge(&self) -> Option<String> {
         if !self.hidden {
             return None;

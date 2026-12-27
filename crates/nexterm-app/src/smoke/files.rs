@@ -367,6 +367,8 @@ async fn local(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> 
     report(ui, cx, Status::Conflict).await?;
     click(cx, Target::Button("rename-file")).await?;
     text(cx, "归档 01.txt").await?;
+    click(cx, Target::Button("toggle-files")).await?;
+    click(cx, Target::Button("toggle-files")).await?;
     capture(cx, out, "rename-small.png").await?;
     press(cx, "enter").await?;
     report(ui, cx, Status::Success).await?;

@@ -6,6 +6,7 @@ enum Variant {
     Secondary,
     Primary,
     Ghost,
+    Selected,
     Danger,
 }
 
@@ -25,7 +26,7 @@ pub struct Button {
     variant: Variant,
     size: Size,
     focused: bool,
-    disabled: Option<(&'static str, f32)>,
+    disabled: Option<&'static str>,
 }
 
 impl Button {
@@ -64,6 +65,18 @@ impl Button {
         self
     }
 
+    pub fn ghost(mut self) -> Self {
+        self.variant = Variant::Ghost;
+        self
+    }
+
+    pub fn selected(mut self, selected: bool) -> Self {
+        if selected {
+            self.variant = Variant::Selected;
+        }
+        self
+    }
+
     pub fn danger(mut self) -> Self {
         self.variant = Variant::Danger;
         self
@@ -85,8 +98,8 @@ impl Button {
         self
     }
 
-    pub fn disabled_when(mut self, disabled: bool, reason: &'static str, opacity: f32) -> Self {
-        self.disabled = disabled.then_some((reason, opacity));
+    pub fn disabled_when(mut self, disabled: bool, reason: &'static str) -> Self {
+        self.disabled = disabled.then_some(reason);
         self
     }
 
@@ -101,10 +114,17 @@ impl Button {
     pub fn build(self) -> Stateful<Div> {
         use metrics::*;
         let (bg, fg, hover) = match self.variant {
+            _ if self.disabled.is_some() => (None, MUTED, HOVER),
             Variant::Primary => (Some(ACCENT), INK, PRIMARY_HOVER),
-            Variant::Secondary => (Some(RAISED), TEXT, SECONDARY_HOVER),
-            Variant::Danger => (Some(RAISED), RED, SECONDARY_HOVER),
-            Variant::Ghost => (None, SUBTLE, RAISED),
+            Variant::Secondary => (Some(RAISED), TEXT, HOVER),
+            Variant::Danger => (Some(RAISED), RED, HOVER),
+            Variant::Ghost => (None, SUBTLE, HOVER),
+            Variant::Selected => (Some(SELECTED), INFO, HOVER),
+        };
+        let pressed = if self.variant == Variant::Primary {
+            PRIMARY_PRESSED
+        } else {
+            SELECTED
         };
         let id = self
             .index
@@ -125,45 +145,34 @@ impl Button {
                 .px(px(INSET))
                 .text_size(px(BODY))
                 .font_weight(FontWeight::MEDIUM),
-            Size::Compact => base
+            Size::Compact | Size::Queue => base
+                .gap(px(GAP))
                 .h(px(COMPACT))
-                .px(px(11.))
+                .px(px(8.))
+                .text_size(px(BODY))
                 .font_weight(FontWeight::MEDIUM),
             Size::Icon => base.size(px(COMPACT)),
-            Size::Queue => base.gap(px(5.)).h(px(30.)).px(px(10.)),
         };
-        let hover = if self.size == Size::Queue {
-            ACTION_HOVER
-        } else {
-            hover
-        };
-        let icon_size = if self.size == Size::Queue {
+        let icon_size = if matches!(self.size, Size::Queue | Size::Compact) {
             SMALL_ICON
         } else {
             ICON
         };
         base.rounded(px(radius))
+            .flex_shrink_0()
+            .whitespace_nowrap()
             .text_color(rgb(fg))
             .when_some(bg, |s, color| s.bg(rgb(color)))
             .when_else(
                 self.disabled.is_none(),
-                |s| s.cursor_pointer().hover(move |s| s.bg(rgb(hover))),
                 |s| {
-                    let (reason, opacity) = self.disabled.unwrap();
-                    s.opacity(opacity).cursor_default().tooltip(hint(reason))
+                    s.cursor_pointer()
+                        .hover(move |s| s.bg(rgb(hover)))
+                        .active(move |s| s.bg(rgb(pressed)))
                 },
+                |s| s.cursor_default().tooltip(hint(self.disabled.unwrap())),
             )
-            .when_some(self.glyph, |s, glyph| {
-                s.child(icon(
-                    glyph,
-                    if self.variant == Variant::Danger {
-                        TEXT
-                    } else {
-                        fg
-                    },
-                    icon_size,
-                ))
-            })
+            .when_some(self.glyph, |s, glyph| s.child(icon(glyph, fg, icon_size)))
             .when_some(self.label, |s, label| s.child(label))
             .when(self.focused && self.disabled.is_none(), |s| {
                 s.child(decision::ring(radius, self.variant == Variant::Primary))

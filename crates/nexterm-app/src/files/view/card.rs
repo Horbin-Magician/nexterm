@@ -23,7 +23,7 @@ fn heading(op: &Operation, title: &'static str, color: u32) -> Div {
     };
     row()
         .gap(px(7.))
-        .h(px(22.))
+        .h(px(28.))
         .child(icon(glyph, color, 15.))
         .child(
             div()
@@ -185,7 +185,59 @@ impl Tab {
                 .tooltip(hint(info.clone()))
                 .child(info),
         );
-        if matches!(report.status, Status::Review | Status::Failed) {
+        if report.status == Status::Review || report.cleanup.is_some() {
+            let copy = |id, label, value: String, tip: &'static str| {
+                row()
+                    .gap(px(6.))
+                    .flex_shrink_0()
+                    .child(
+                        col()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(2.))
+                            .child(div().text_color(rgb(MUTED)).child(label))
+                            .child(div().font_family(MONO).child(value.clone())),
+                    )
+                    .child(
+                        small_button(id, "copy")
+                            .tooltip(hint(tip))
+                            .on_click(cx.listener(move |ui, _, _, cx| {
+                                if current(ui) {
+                                    ui.copy_local(value.clone(), "已复制路径", cx);
+                                }
+                            })),
+                    )
+            };
+            card = card.child(
+                col()
+                    .id(("review-paths", id.0))
+                    .max_h(px(116.))
+                    .overflow_y_scroll()
+                    .gap(px(6.))
+                    .child(copy(
+                        "copy-destination",
+                        if upload {
+                            "远程目标"
+                        } else {
+                            "本地目标"
+                        },
+                        dest.clone(),
+                        "复制目标路径",
+                    ))
+                    .when_some(report.cleanup.as_ref(), |s, path| {
+                        s.child(copy(
+                            "copy-cleanup",
+                            if upload {
+                                "远程临时文件"
+                            } else {
+                                "本地临时文件"
+                            },
+                            path.clone(),
+                            "复制临时路径",
+                        ))
+                    }),
+            );
+        } else if report.status == Status::Failed {
             card = card.child(
                 div()
                     .id("transfer-target")
@@ -193,33 +245,6 @@ impl Tab {
                     .text_color(rgb(MUTED))
                     .tooltip(hint(dest.clone()))
                     .child(format!("目标  {dest}")),
-            );
-        }
-        if let Some(path) = &report.cleanup {
-            let path = path.clone();
-            card = card.child(
-                row()
-                    .h(px(27.))
-                    .gap(px(5.))
-                    .child(
-                        div()
-                            .id("orphan-path")
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(rgb(AMBER))
-                            .tooltip(hint(&path))
-                            .child(format!("请核对  {path}")),
-                    )
-                    .child(
-                        small_button("copy-cleanup", "copy")
-                            .tooltip(hint("复制临时路径"))
-                            .on_click(cx.listener(move |ui, _, _, cx| {
-                                if current(ui) {
-                                    ui.copy_local(path.clone(), "已复制临时路径", cx);
-                                }
-                            })),
-                    ),
             );
         }
         if let Some(editor) = self
@@ -356,19 +381,26 @@ impl Tab {
     pub(super) fn transfer_card(&self, cx: &mut Context<Self>) -> Div {
         let card = col()
             .flex_shrink_0()
-            .px(px(16.))
-            .py(px(13.))
-            .gap(px(8.))
+            .px(px(12.))
+            .py(px(10.))
+            .gap(px(6.))
+            .when(self.files.needs_decision(), |s| {
+                s.border_l_2().border_color(rgb(AMBER))
+            })
             .border_t_1()
-            .border_color(rgb(RULE))
+            .border_color(rgb(if self.files.needs_decision() {
+                AMBER
+            } else {
+                RULE
+            }))
+            .line_height(px(18.))
             .text_size(px(metrics::META));
         if let Some(job) = &self.files.active {
             self.active_card(card, job, cx)
         } else if let Some(report) = &self.files.report {
             self.completed_card(card, report, cx)
         } else {
-            card.text_color(rgb(MUTED))
-                .child("点击文件下载，点击文件夹进入")
+            card
         }
     }
 }

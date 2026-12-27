@@ -438,7 +438,9 @@ async fn run(
     })
     .await?;
     capture(cx, output, "workspace.png").await?;
+    targets::check_workspace(cx, true)?;
     let initial = ui.read_with(cx, |ui, _| ui.surface.size.unwrap())?;
+    terminal::zoom_extremes(ui, cx, output).await?;
     cx.update(|w, _| w.resize(size(px(940.), px(600.))))?;
     wait_for(ui, cx, "resize", |ui| {
         ui.surface.size != Some(initial)
@@ -455,6 +457,7 @@ async fn run(
     })
     .await?;
     capture(cx, output, "resized.png").await?;
+    targets::check_workspace(cx, true)?;
     ensure!(
         ui.read_with(cx, |ui, _| ui.surface.size == Some(size)
             && ui.surface.painted.as_ref().is_some_and(

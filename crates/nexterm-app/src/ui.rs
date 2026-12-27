@@ -23,6 +23,7 @@ pub mod endpoint;
 mod hint;
 pub mod metrics;
 pub mod shortcut;
+pub mod status;
 mod theme;
 
 pub use button::{Button, button, small_button};

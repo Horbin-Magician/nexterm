@@ -132,8 +132,9 @@ impl Tab {
             .flex_1()
             .min_w_0()
             .bg(rgb(nexterm_session::BACKGROUND))
-            .px(px(18.))
-            .py(px(15.))
+            .pl(px(metrics::TERM_LEFT))
+            .pr(px(metrics::TERM_RIGHT))
+            .py(px(metrics::TERM_VERTICAL))
             .overflow_hidden()
             .cursor(CursorStyle::IBeam)
             .on_any_mouse_down(cx.listener(Self::terminal_down))
@@ -237,7 +238,15 @@ impl Tab {
         if let Some(bar) = grid.thumb(frame) {
             let active = frame.offset > 0 || matches!(self.surface.drag, Some(Drag::Scrollbar(_)));
             window.paint_quad(
-                fill(bar, if active { rgb(ACCENT) } else { rgb(SCROLLBAR) }).corner_radii(px(3.)),
+                fill(
+                    bar,
+                    if active {
+                        rgb(ACCENT)
+                    } else {
+                        rgb(CONTROL_LINE)
+                    },
+                )
+                .corner_radii(px(3.)),
             );
         }
         #[cfg(feature = "ui-smoke")]

@@ -101,7 +101,7 @@ impl Workspace {
             .gap(px(if compact { 10. } else { 18. }))
             .border_b_1()
             .border_color(rgb(RULE))
-            .hover(|s| s.bg(rgb(ROW_HOVER)));
+            .hover(|s| s.bg(rgb(HOVER)));
         let Some(t) = self.tab(key.tab, cx).map(|tab| tab.read(cx)) else {
             return item;
         };
@@ -160,11 +160,11 @@ impl Workspace {
                     .size(px(32.))
                     .rounded(px(8.))
                     .flex_shrink_0()
-                    .bg(rgb(JOB_BG))
+                    .bg(rgb(RAISED))
                     .justify_center()
                     .child(icon(
                         symbol,
-                        if symbol == "upload" { UPLOAD } else { ACCENT },
+                        if symbol == "upload" { INFO } else { ACCENT },
                         17.,
                     )),
             )
@@ -420,7 +420,7 @@ impl Workspace {
             .flex_shrink_0()
             .text_color(rgb(SUBTLE))
             .text_size(px(metrics::META))
-            .bg(rgb(COLUMN_BG))
+            .bg(rgb(PANEL))
             .child(div().flex_1().child("文件与远程路径"))
             .child(
                 div()

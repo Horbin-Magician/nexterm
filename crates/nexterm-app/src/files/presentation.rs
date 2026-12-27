@@ -29,11 +29,11 @@ impl Stage {
     pub fn present(self, op: &Operation, total: Option<u64>, cleanup: bool) -> Presentation {
         let upload = matches!(op, Operation::Upload { .. });
         let (title, color) = match self {
-            Self::Running if total.is_none() => ("正在检查", ACCENT),
-            Self::Running if upload => ("上传中", ACCENT),
-            Self::Running => ("下载中", ACCENT),
+            Self::Running if total.is_none() => ("正在检查", INFO),
+            Self::Running if upload => ("上传中", INFO),
+            Self::Running => ("下载中", INFO),
             Self::Cancelling => ("正在取消", AMBER),
-            Self::Committing => ("正在提交", ACCENT),
+            Self::Committing => ("正在提交", INFO),
             Self::Waiting => ("等待中", SUBTLE),
             Self::Done(status) => match status {
                 Status::Review => {
@@ -43,7 +43,7 @@ impl Stage {
                         note: cleanup.then_some("临时文件也需核对"),
                     };
                 }
-                Status::Success => (if upload { "已上传" } else { "已下载" }, ACCENT),
+                Status::Success => (if upload { "已上传" } else { "已下载" }, SUCCESS),
                 Status::Conflict => ("同名冲突", AMBER),
                 Status::Cancelled => ("已取消", SUBTLE),
                 Status::Skipped => ("已跳过", SUBTLE),

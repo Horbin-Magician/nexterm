@@ -1,5 +1,8 @@
 use super::{Page, Phase, Tab};
-use crate::ui::*;
+use crate::{
+    files::{Detail, Stage, Status},
+    ui::*,
+};
 use gpui::{prelude::*, *};
 use nexterm_session::{Tracking, ViewAction};
 
@@ -21,72 +24,248 @@ impl Tab {
     }
 
     fn header(&self, cx: &mut Context<Self>) -> Div {
-        let label = self.target.profile.address();
         let live = self.phase == Phase::Live;
         let closed = self.phase == Phase::Closed;
-        let status = self.status();
+        let profile = &self.target.profile;
+        let status = if closed {
+            "已断开 · 只读末屏"
+        } else {
+            self.status()
+        };
+        let color = if live {
+            SUCCESS
+        } else if self.pending_host.is_some() {
+            AMBER
+        } else {
+            SUBTLE
+        };
         row()
-            .h(px(46.))
+            .h(px(metrics::CONNECTION))
+            .map(smoke_target!(Region("connection")))
             .flex_shrink_0()
-            .px(px(16.))
-            .gap(px(10.))
+            .px(px(10.))
+            .gap(px(6.))
             .bg(rgb(PANEL))
             .border_b_1()
             .border_color(rgb(RULE))
             .child(
                 row()
-                    .flex_1()
+                    .id("connection-target")
                     .min_w_0()
                     .gap(px(8.))
-                    .child(icon("server", SUBTLE, 16.))
-                    .child(div().truncate().child(label)),
+                    .h(px(28.))
+                    .px(px(4.))
+                    .map(smoke_target!(Button("connection-target")))
+                    .rounded(px(4.))
+                    .hover(|s| s.bg(rgb(HOVER)))
+                    .cursor_pointer()
+                    .tooltip(hint(format!(
+                        "#{} · {} · 查看连接详情",
+                        self.id.0,
+                        endpoint::full(profile)
+                    )))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(icon("server", SUBTLE, 14.))
+                    .child(endpoint::inline(profile, false))
+                    .on_click(
+                        cx.listener(|ui, _, w, cx| ui.open_detail(Detail::Connection, w, cx)),
+                    ),
             )
             .child(
                 row()
                     .gap(px(6.))
-                    .text_color(rgb(if live { ACCENT } else { SUBTLE }))
-                    .child(div().size(px(7.)).rounded_full().bg(rgb(if live {
-                        ACCENT
-                    } else {
-                        MUTED
-                    })))
+                    .flex_shrink_0()
+                    .text_size(px(metrics::META))
+                    .text_color(rgb(color))
+                    .child(status::dot(color))
                     .child(status),
             )
-            .when(live, |s| {
-                s.child(
-                    button("toggle-files", "panel", "文件", false)
-                        .when_some(self.files.badge(), |s, label| {
-                            s.child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(rgb(ACCENT))
-                                    .child(label),
-                            )
-                        })
-                        .on_click(cx.listener(|ui, _, w, cx| ui.toggle_files(w, cx))),
-                )
-            })
+            .child(div().flex_1())
+            .when(
+                live || (closed && (self.files.directory.is_some() || self.files.report.is_some())),
+                |s| {
+                    let hidden = self.files.hidden;
+                    s.child(
+                        Button::new("toggle-files", "文件")
+                            .glyph("panel")
+                            .compact()
+                            .ghost()
+                            .selected(!hidden)
+                            .on_click(cx.listener(|ui, _, w, cx| ui.toggle_files(w, cx)))
+                            .tooltip(hint(if hidden {
+                                "显示文件面板"
+                            } else {
+                                "收起文件面板"
+                            }))
+                            .when_some(self.files.badge(), |s, label| {
+                                s.child(
+                                    div()
+                                        .text_size(px(metrics::META))
+                                        .text_color(rgb(if self.files.attention() {
+                                            AMBER
+                                        } else {
+                                            INFO
+                                        }))
+                                        .child(label),
+                                )
+                            }),
+                    )
+                },
+            )
             .when(live || closed, |s| {
                 s.child(
-                    button("reconnect", "refresh", "重连", closed)
+                    Button::new("reconnect", "重连")
+                        .glyph("refresh")
+                        .compact()
+                        .ghost()
+                        .primary(closed)
                         .on_click(cx.listener(|ui, _, w, cx| ui.reconnect(w, cx))),
                 )
             })
             .when(!closed, |s| {
-                s.child(
-                    button(
-                        "disconnect",
+                s.child(status::divider()).child(
+                    Button::new(
                         "disconnect",
                         if self.phase == Phase::Connecting {
                             "取消"
                         } else {
                             "断开"
                         },
-                        false,
                     )
+                    .glyph("disconnect")
+                    .compact()
+                    .ghost()
                     .on_click(cx.listener(|ui, _, w, cx| ui.disconnect(w, cx))),
                 )
             })
+    }
+
+    fn status_details(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let detail = if let Some(r) = self
+            .files
+            .rows()
+            .find(|r| r.attention() || r.stage == Stage::Done(Status::Failed))
+        {
+            Detail::Transfer(r.id)
+        } else if self.files.error.is_some() && self.message.is_none() {
+            Detail::Directory
+        } else {
+            Detail::Connection
+        };
+        self.open_detail(detail, window, cx);
+    }
+
+    fn footer(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let frame = self.frame.as_ref();
+        let dims = frame
+            .map(|f| format!("{} × {}", f.size.cols(), f.size.rows()))
+            .unwrap_or_default();
+        let review = frame.filter(|f| f.offset > 0);
+        let mouse =
+            self.phase == Phase::Live && frame.is_some_and(|f| f.mode.mouse != Tracking::Off);
+        let alt = frame.is_some_and(|f| f.mode.alternate);
+        let compact = window.viewport_size().width < px(metrics::NARROW);
+        let note = self.files.attention_label();
+        let (message, color) = if let Some(risk) = note {
+            (risk, AMBER)
+        } else if let Some(error) = self.message.as_deref() {
+            (error, AMBER)
+        } else if let Some(error) = self.files.error.as_deref() {
+            (error, RED)
+        } else if self.phase == Phase::Finishing && self.files.transferring() {
+            ("终端已退出，正在完成文件传输", AMBER)
+        } else if mouse {
+            ("远端鼠标已开启    Shift + 拖动选字", SUBTLE)
+        } else {
+            (self.surface.notice.as_deref().unwrap_or_default(), SUBTLE)
+        };
+        row()
+            .h(px(metrics::FOOTER))
+            .flex_shrink_0()
+            .map(smoke_target!(Region("status")))
+            .border_t_1()
+            .border_color(rgb(RULE))
+            .bg(rgb(PANEL))
+            .px(px(12.))
+            .gap(px(12.))
+            .text_color(rgb(SUBTLE))
+            .text_size(px(metrics::META))
+            .line_height(px(18.))
+            .child(
+                row()
+                    .id("shell-mode")
+                    .flex_shrink_0()
+                    .gap(px(6.))
+                    .tooltip(hint(if compact {
+                        shortcut::TERMINAL_COMPACT
+                    } else {
+                        shortcut::TERMINAL
+                    }))
+                    .child(icon("terminal", ACCENT, 14.))
+                    .child(if self.phase == Phase::Closed {
+                        "只读末屏"
+                    } else if alt {
+                        "备用屏"
+                    } else {
+                        "普通屏"
+                    }),
+            )
+            .when_some(review, |s, frame| {
+                s.child(
+                    row()
+                        .id("review-bottom")
+                        .gap(px(5.))
+                        .flex_shrink_0()
+                        .cursor_pointer()
+                        .text_color(rgb(ACCENT))
+                        .child(format!("回看 {} / {} 行", frame.offset, frame.history))
+                        .child(icon("down", ACCENT, 14.))
+                        .child("回到底部")
+                        .on_click(cx.listener(|ui, _, w, cx| {
+                            ui.view_action(ViewAction::Bottom, cx);
+                            ui.focus.focus(w, cx);
+                        })),
+                )
+            })
+            .child(
+                row()
+                    .min_w_0()
+                    .flex_1()
+                    .gap(px(10.))
+                    .when(!message.is_empty(), |s| {
+                        s.child(
+                            row()
+                                .id("status-details")
+                                .min_w_0()
+                                .gap(px(4.))
+                                .cursor_pointer()
+                                .tooltip(hint(message))
+                                .text_color(rgb(color))
+                                .when(color == AMBER || color == RED, |s| {
+                                    s.child(icon("alert", color, 14.))
+                                })
+                                .child(div().min_w_0().truncate().child(message.to_owned()))
+                                .on_click(cx.listener(|ui, _, w, cx| ui.status_details(w, cx))),
+                        )
+                    })
+                    .when_some(
+                        self.surface
+                            .notice
+                            .as_ref()
+                            .filter(|n| n.as_str() != message),
+                        |s, notice| {
+                            s.child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_color(rgb(SUBTLE))
+                                    .child(notice.clone()),
+                            )
+                        },
+                    ),
+            )
+            .when(!compact, |s| s.child("UTF-8"))
+            .child(div().flex_shrink_0().font_family(MONO).child(dims))
     }
 }
 
@@ -104,91 +283,20 @@ impl Render for Tab {
             Page::Reconnect => return root.child(self.retry_view(cx)),
             Page::Terminal => {}
         }
-        match self.phase {
+        let root = match self.phase {
             Phase::Connecting => root.child(self.header(cx)).child(self.connecting_view(cx)),
-            Phase::Live | Phase::Finishing | Phase::Closed => {
-                let dims = self
-                    .frame
-                    .as_ref()
-                    .map(|f| format!("{} × {}", f.size.cols(), f.size.rows()))
-                    .unwrap_or_default();
-                let review = self.frame.as_ref().filter(|f| f.offset > 0);
-                let mouse = self.phase == Phase::Live
-                    && self
-                        .frame
-                        .as_ref()
-                        .is_some_and(|f| f.mode.mouse != Tracking::Off);
-                let alt = self.frame.as_ref().is_some_and(|f| f.mode.alternate);
-                let footer = row()
-                    .h(px(30.))
-                    .flex_shrink_0()
-                    .border_t_1()
-                    .border_color(rgb(RULE))
-                    .bg(rgb(PANEL))
-                    .px(px(16.))
-                    .gap(px(15.))
-                    .text_color(rgb(SUBTLE))
-                    .text_size(px(metrics::META))
-                    .child(icon("terminal", ACCENT, 15.))
-                    .child(if alt { "备用屏" } else { "xterm-256color" })
-                    .when_some(review, |s, frame| {
-                        s.child(
-                            row()
-                                .id("review-bottom")
-                                .gap(px(6.))
-                                .cursor_pointer()
-                                .text_color(rgb(ACCENT))
-                                .child(format!("回看 {} / {} 行", frame.offset, frame.history))
-                                .child(icon("down", ACCENT, 14.))
-                                .child("回到底部")
-                                .on_click(cx.listener(|ui, _, w, cx| {
-                                    ui.view_action(ViewAction::Bottom, cx);
-                                    ui.focus.focus(w, cx);
-                                })),
-                        )
-                    })
-                    .child(
-                        div().flex_1().truncate().child(
-                            self.surface
-                                .notice
-                                .clone()
-                                .or_else(|| self.message.clone())
-                                .unwrap_or_else(|| {
-                                    if self.phase == Phase::Closed {
-                                        "会话已结束".into()
-                                    } else if self.phase == Phase::Finishing
-                                        && self.files.transferring()
-                                    {
-                                        "终端已退出，正在完成文件传输".into()
-                                    } else if mouse {
-                                        "远端鼠标已开启    Shift + 拖动选字".into()
-                                    } else if !alt && review.is_none() {
-                                        "Shift + PgUp 回看".into()
-                                    } else {
-                                        String::new()
-                                    }
-                                }),
-                        ),
-                    )
-                    .child(if window.viewport_size().width < px(960.) {
-                        shortcut::TERMINAL_COMPACT
-                    } else {
-                        shortcut::TERMINAL
-                    })
-                    .child("UTF-8")
-                    .child(dims);
-                root.child(self.header(cx))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_1()
-                            .min_h_0()
-                            .child(self.terminal_view(cx))
-                            .when(!self.files.hidden, |s| s.child(self.files_view(cx))),
-                    )
-                    .child(footer)
-                    .when(self.files.in_dialog(), |s| s.child(self.detail_dialog(cx)))
-            }
-        }
+            Phase::Live | Phase::Finishing | Phase::Closed => root
+                .child(self.header(cx))
+                .child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_h_0()
+                        .child(self.terminal_view(cx))
+                        .when(!self.files.hidden, |s| s.child(self.files_view(window, cx))),
+                )
+                .child(self.footer(window, cx)),
+        };
+        root.when(self.files.in_dialog(), |s| s.child(self.detail_dialog(cx)))
     }
 }

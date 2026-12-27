@@ -380,7 +380,7 @@ impl Workspace {
             .cursor_pointer()
             .when_else(
                 selected,
-                |s| s.bg(rgb(PROFILE_SELECTED)),
+                |s| s.bg(rgb(SELECTED)),
                 |s| s.hover(|s| s.bg(rgb(RAISED))),
             )
             .when(self.profiles.highlighted == Some(id), |s| {
@@ -576,7 +576,6 @@ impl Workspace {
                         } else {
                             "会话列表读取失败，已停用保存"
                         },
-                        0.45,
                     )
                     .on_click(cx.listener(|ui, _, w, cx| ui.save_profile(w, cx)))
                     .flex_1()
@@ -593,7 +592,7 @@ impl Workspace {
                 )
                 .glyph("arrow")
                 .primary(true)
-                .disabled_when(p.busy, "正在处理会话，请稍候", 0.5)
+                .disabled_when(p.busy, "正在处理会话，请稍候")
                 .on_click(cx.listener(|ui, _, w, cx| ui.submit(w, cx)))
                 .flex_1()
                 .h(px(40.)),

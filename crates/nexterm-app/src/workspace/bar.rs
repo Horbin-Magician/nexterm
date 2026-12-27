@@ -10,7 +10,7 @@ pub(super) struct Badge {
     status: &'static str,
     pending: usize,
     percent: Option<u8>,
-    attention: bool,
+    attention: Option<&'static str>,
 }
 
 impl Tab {
@@ -19,15 +19,29 @@ impl Tab {
             status: self.status(),
             pending: self.files.outstanding(),
             percent: self.files.percent(),
-            attention: self.files.attention() || self.pending_host.is_some(),
+            attention: if self.pending_host.is_some() {
+                Some("等待核对主机指纹")
+            } else {
+                self.files.attention_label()
+            },
         }
     }
 }
 
-fn page(count: usize, index: usize, width: f32) -> std::ops::Range<usize> {
-    let capacity = (((width - 282.) / 138.).floor() as usize).max(1);
+// The available width has already excluded the measured session, new-tab
+// and queue buttons. Pagination controls consume space only on overflow.
+fn page(count: usize, index: usize, available: f32) -> std::ops::Range<usize> {
+    let overflow = count as f32 * metrics::TAB_MIN > available;
+    let budget = available - if overflow { 2. * metrics::COMPACT } else { 0. };
+    let capacity = ((budget / metrics::TAB_MIN).floor() as usize).max(1);
     let start = (index / capacity) * capacity;
     start..(start + capacity).min(count)
+}
+
+fn measure(w: &Window, label: &str, size: f32) -> f32 {
+    let mut face = w.text_style().font();
+    face.weight = FontWeight::MEDIUM;
+    f32::from(line(w, label, face, size, TEXT, None).width).ceil()
 }
 
 fn adjacent(index: usize, count: usize, backwards: bool) -> usize {
@@ -139,90 +153,121 @@ impl Workspace {
         w.prevent_default();
     }
 
-    fn tab_button(&self, tab: &Tab, position: usize, cx: &Context<Self>) -> Stateful<Div> {
+    fn tab_button(
+        &self,
+        tab: &Tab,
+        position: usize,
+        width: f32,
+        w: &Window,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
         let id = tab.id;
         let selected = Some(id) == self.selected && self.pane == Pane::Terminal;
         let badge = tab.badge();
         let profile = &tab.target.profile;
-        let dot = if badge.attention || tab.phase == Phase::Connecting {
-            AMBER
-        } else if tab.phase == Phase::Live {
-            ACCENT
-        } else {
-            MUTED
-        };
+        let number = format!("#{}", id.0);
         let mut tip = format!(
-            "#{}   {}   ·   {}   ·   {}",
-            id.0,
+            "{number}   {}\n{}   ·   {}",
             profile.name,
-            profile.address(),
-            tab.status()
+            endpoint::full(profile),
+            badge.status
         );
+        if let Some(note) = badge.attention {
+            tip.push_str(&format!("   ·   {note}"));
+        }
+        if let Some(percent) = badge.percent {
+            tip.push_str(&format!("   ·   {percent}%"));
+        }
         if position < 9 {
             tip.push_str(&format!("    {}{}", shortcut::POSITION, position + 1));
         }
+        let percent = badge.percent.filter(|_| {
+            // Reserve the status, stable number and close target first. Use
+            // a fixed 99% budget so a digit change cannot push the name around.
+            badge.attention.is_none()
+                && measure(w, &profile.name, metrics::BODY)
+                    + measure(w, &number, metrics::META)
+                    + 108.
+                    <= width
+        });
+        let marker = if badge.attention.is_some() {
+            icon("alert", AMBER, 14.).into_any_element()
+        } else {
+            match tab.phase {
+                Phase::Live => status::dot(SUCCESS).into_any_element(),
+                Phase::Connecting => status::dot(AMBER).into_any_element(),
+                Phase::Finishing | Phase::Closed => {
+                    icon("disconnect", MUTED, 12.).into_any_element()
+                }
+            }
+        };
         row()
             .id(("session-tab", id.0))
             .map(smoke_target!(Tab(id)))
-            .h(px(34.))
-            .flex_1()
-            .min_w_0()
-            .max_w(px(208.))
+            .relative()
+            .w(px(width))
+            .h_full()
+            .flex_shrink_0()
             .pl(px(10.))
-            .pr(px(5.))
-            .gap(px(6.))
-            .rounded(px(7.))
+            .pr(px(4.))
+            .gap(px(5.))
+            .cursor_pointer()
             .when_else(
                 selected,
                 |s| {
-                    s.bg(rgb(SELECTED))
-                        .border_1()
-                        .border_color(rgb(SELECTED_RULE))
-                        .text_color(rgb(ACCENT))
+                    s.bg(rgb(BG))
+                        .text_color(rgb(TEXT))
+                        .child(status::underline())
                 },
-                |s| s.text_color(rgb(SUBTLE)).hover(|s| s.bg(rgb(RAISED))),
+                |s| s.text_color(rgb(SUBTLE)).hover(|s| s.bg(rgb(HOVER))),
             )
-            .cursor_pointer()
             .tooltip(hint(tip))
             .child(
-                div()
-                    .size(px(7.))
-                    .rounded_full()
+                row()
+                    .w(px(14.))
                     .flex_shrink_0()
-                    .bg(rgb(dot)),
+                    .justify_center()
+                    .child(marker),
             )
             .child(
                 div()
-                    .text_size(px(11.))
+                    .flex_shrink_0()
+                    .text_size(px(metrics::META))
                     .text_color(rgb(if selected { ACCENT } else { MUTED }))
-                    .child(format!("#{}", id.0)),
+                    .child(number),
             )
             .child(
                 div()
                     .min_w_0()
                     .flex_1()
                     .truncate()
-                    .font_weight(FontWeight::MEDIUM)
+                    .font_weight(if selected {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::MEDIUM
+                    })
                     .child(profile.name.clone()),
             )
-            .when_some(badge.percent, |s, percent| {
+            .when_some(percent, |s, n| {
                 s.child(
                     div()
-                        .text_size(px(11.))
-                        .text_color(rgb(ACCENT))
-                        .child(format!("{percent}%")),
+                        .text_size(px(metrics::META))
+                        .w(px(28.))
+                        .text_right()
+                        .text_color(rgb(INFO))
+                        .child(format!("{n}%")),
                 )
             })
-            .when(badge.attention, |s| s.child(icon("alert", AMBER, 14.)))
             .child(
                 row()
                     .id(("close-tab", id.0))
                     .map(smoke_target!(CloseTab(id)))
-                    .size(px(21.))
+                    .size(px(metrics::TAB_CLOSE))
                     .flex_shrink_0()
                     .rounded(px(4.))
                     .justify_center()
-                    .hover(|s| s.bg(rgb(CLOSE_HOVER)))
+                    .hover(|s| s.bg(rgb(RAISED)))
+                    .active(|s| s.bg(rgb(SELECTED)))
                     .child(icon("close", SUBTLE, 14.))
                     .tooltip(hint(shortcut::CLOSE_TAB))
                     .on_click(cx.listener(move |ui, _, w, cx| {
@@ -248,83 +293,141 @@ impl Workspace {
             pending += t.files.outstanding();
             attention |= t.files.attention();
         }
-        let range = page(
-            self.tabs.len(),
-            self.selected_index(cx),
-            w.viewport_size().width.into(),
-        );
-        let overflow = range.len() < self.tabs.len();
-        let next = if range.end == self.tabs.len() {
-            0
+        let count = if pending > 999 {
+            "999+".into()
         } else {
-            range.end
+            pending.to_string()
         };
-        let prev = range.start.checked_sub(1).unwrap_or(self.tabs.len() - 1);
-        let mut group = row().flex_1().min_w_0().gap(px(4.));
+        let profiles_width = measure(w, "会话", metrics::BODY) + 44.;
+        let queue_width = measure(w, "传输队列", metrics::BODY)
+            + 44.
+            + if pending > 0 {
+                measure(w, &count, metrics::META) + 6.
+            } else {
+                0.
+            }
+            + if attention { 20. } else { 0. };
+        let padding = 6.;
+        let available = f32::from(w.viewport_size().width)
+            - profiles_width
+            - queue_width
+            - 2. * padding
+            - metrics::COMPACT;
+        let range = page(self.tabs.len(), self.selected_index(cx), available);
+        let overflow = range.len() < self.tabs.len();
+        let width = ((available - if overflow { 2. * metrics::COMPACT } else { 0. })
+            / range.len().max(1) as f32)
+            .min(metrics::TAB_MAX);
+        let pager = |previous| {
+            let (id, glyph, mut tip, page, outside) = if previous {
+                (
+                    "tab-prev",
+                    "back",
+                    "上一组标签".to_owned(),
+                    range.start.checked_sub(1).unwrap_or(self.tabs.len() - 1),
+                    0..range.start,
+                )
+            } else {
+                (
+                    "tab-next",
+                    "arrow",
+                    "下一组标签".to_owned(),
+                    range.end % self.tabs.len(),
+                    range.end..self.tabs.len(),
+                )
+            };
+            let mut warn = false;
+            for index in outside {
+                let t = self.tabs[index].read(cx);
+                if let Some(reason) = t.badge().attention {
+                    warn = true;
+                    tip.push_str(&format!("\n#{} · {reason}", t.id.0));
+                }
+            }
+            small_button(id, glyph)
+                .relative()
+                .tooltip(hint(tip))
+                .map(smoke_target!(Button(id)))
+                .when(warn, |s| {
+                    s.child(icon("alert", AMBER, 12.).absolute().right_0().top_0())
+                })
+                .on_click(cx.listener(move |ui, _, w, cx| ui.select_index(page, w, cx)))
+        };
+        let mut group = row().flex_1().min_w_0().h_full();
         if overflow {
-            group = group.child(
-                small_button("tab-prev", "back")
-                    .tooltip(hint("上一组标签"))
-                    .on_click(cx.listener(move |ui, _, w, cx| ui.select_index(prev, w, cx))),
-            );
+            group = group.child(pager(true));
         }
-        for i in range {
-            group = group.child(self.tab_button(self.tabs[i].read(cx), i, cx));
+        for i in range.clone() {
+            group = group.child(self.tab_button(self.tabs[i].read(cx), i, width, w, cx));
         }
         if overflow {
-            group = group.child(
-                small_button("tab-next", "arrow")
-                    .tooltip(hint("下一组标签"))
-                    .on_click(cx.listener(move |ui, _, w, cx| ui.select_index(next, w, cx))),
-            );
+            group = group.child(pager(false));
         }
+        let navigation = |id, glyph, label, width, selected| {
+            Button::new(id, label)
+                .glyph(glyph)
+                .compact()
+                .ghost()
+                .build()
+                .relative()
+                .rounded_none()
+                .h_full()
+                .w(px(width))
+                .when(selected, |s| {
+                    s.text_color(rgb(TEXT))
+                        .bg(rgb(BG))
+                        .child(status::underline())
+                })
+        };
         row()
             .w_full()
             .flex_shrink_0()
-            .h(px(46.))
-            .px(px(11.))
-            .gap(px(8.))
-            .bg(rgb(TAB_STRIP))
+            .h(px(metrics::TABS))
+            .map(smoke_target!(Region("tab-strip")))
+            .px(px(padding))
+            .bg(rgb(PANEL))
             .border_b_1()
             .border_color(rgb(RULE))
             .child(
-                button("profiles", "list", "会话", self.in_profiles())
-                    .px(px(10.))
-                    .h(px(31.))
-                    .on_click(cx.listener(|ui, _, w, cx| ui.show_profiles(w, cx))),
+                navigation(
+                    "profiles",
+                    "list",
+                    "会话",
+                    profiles_width,
+                    self.in_profiles(),
+                )
+                .on_click(cx.listener(|ui, _, w, cx| ui.show_profiles(w, cx))),
             )
             .child(
                 group.child(
                     small_button("new-tab", "plus")
+                        .map(smoke_target!(Button("new-tab")))
                         .tooltip(hint(shortcut::NEW_TAB))
                         .on_click(cx.listener(|ui, _, w, cx| ui.show_profiles(w, cx))),
                 ),
             )
             .child(
-                button(
+                navigation(
                     "transfer-queue",
                     "queue",
                     "传输队列",
+                    queue_width,
                     self.pane == Pane::Queue,
                 )
-                .px(px(10.))
-                .h(px(31.))
-                .tooltip(hint(shortcut::QUEUE))
+                .tooltip(hint(if attention {
+                    format!("{} · 有任务需要处理", shortcut::QUEUE)
+                } else {
+                    shortcut::QUEUE.to_owned()
+                }))
                 .when(pending > 0, |s| {
                     s.child(
                         div()
                             .text_size(px(metrics::META))
-                            .child(pending.to_string()),
+                            .text_color(rgb(INFO))
+                            .child(count),
                     )
                 })
-                .when(attention, |s| {
-                    s.child(
-                        div()
-                            .size(px(7.))
-                            .rounded_full()
-                            .bg(rgb(if self.pane == Pane::Queue { INK } else { AMBER })),
-                    )
-                })
+                .when(attention, |s| s.child(icon("alert", AMBER, 14.)))
                 .on_click(cx.listener(|ui, _, w, cx| ui.toggle_queue(w, cx))),
             )
     }
@@ -337,9 +440,11 @@ mod tests {
     fn current_tab_is_visible_in_every_page_and_wraps() {
         for n in 1..=50 {
             for i in 0..n {
-                for w in [760., 880., 1120., 1600., 3840.] {
+                for w in [450., 500., 648., 890., 1370., 3610.] {
                     let range = page(n, i, w);
                     assert!(range.contains(&i) && range.end <= n);
+                    let pagers = if range.len() < n { 56. } else { 0. };
+                    assert!(range.len() as f32 * 138. + pagers <= w);
                 }
                 assert_eq!(adjacent(adjacent(i, n, true), n, false), i);
             }

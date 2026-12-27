@@ -9,6 +9,7 @@ use gpui::{prelude::*, *};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Detail {
+    Connection,
     Directory,
     Transfer(JobId),
     Abandon(JobId),
@@ -96,6 +97,7 @@ impl Tab {
         let mut copied = None;
         if approve {
             match d.kind {
+                Detail::Connection => copied = Some(endpoint::full(&self.target.profile)),
                 Detail::Abandon(id) if self.files.unresolved(id) && self.browse_available() => {
                     self.dismiss_report()
                 }
@@ -113,7 +115,15 @@ impl Tab {
             }
         }
         if let Some(paths) = copied {
-            self.copy_local(paths, "已复制路径", cx);
+            self.copy_local(
+                paths,
+                if d.kind == Detail::Connection {
+                    "已复制连接地址"
+                } else {
+                    "已复制路径"
+                },
+                cx,
+            );
         }
         if let Some(field) = self.files.editor_focus(cx) {
             field.focus(w, cx);
@@ -164,6 +174,23 @@ impl Tab {
             .body("file-details")
             .child(endpoint::target(self.id, &self.target.profile));
         let (title, action, enabled) = match d.kind {
+            Detail::Connection => {
+                details = details
+                    .child(div().child(self.status()))
+                    .when_some(self.message.clone(), |s, text| {
+                        s.child(div().text_color(rgb(AMBER)).child(text))
+                    })
+                    .when_some(self.files.attention_label(), |s, text| {
+                        s.child(div().text_color(rgb(AMBER)).child(text))
+                    })
+                    .child(
+                        div()
+                            .text_size(px(metrics::META))
+                            .text_color(rgb(SUBTLE))
+                            .child(shortcut::TERMINAL),
+                    );
+                ("连接详情", "复制地址", true)
+            }
             Detail::Directory => {
                 if let Some(route) = &self.files.history.failed {
                     details = details.child(div().child(format!("请求目录  {}", route.path)));
@@ -210,11 +237,11 @@ impl Tab {
             .child(
                 primary
                     .focused(d.focus.selected(true))
-                    .disabled_when(!enabled, "状态已改变，请返回重新查看", 0.5)
+                    .disabled_when(!enabled, "状态已改变，请返回重新查看")
                     .on_click(cx.listener(|ui, _, w, cx| ui.answer_detail(true, w, cx))),
             );
         decision::overlay(CLOSE_SCRIM).child(
-            decision::panel("detail-title", 520., if discard { "alert" } else { "file" }, if discard { AMBER } else { SUBTLE }, title)
+            decision::panel("detail-title", 520., if discard { "alert" } else if d.kind == Detail::Connection { "server" } else { "file" }, if discard { AMBER } else { SUBTLE }, title)
                 .when(discard, |s| s.child(div().flex_shrink_0().text_color(rgb(AMBER)).child(
                     "尚未确认目标是否已写入。放弃后将移除本条核对记录并继续排队任务，不会删除文件或重试。")))
                 .child(details)

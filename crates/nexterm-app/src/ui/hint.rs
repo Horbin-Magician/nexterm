@@ -5,8 +5,7 @@ struct Hint(String);
 impl Render for Hint {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
-            .px(px(10.))
-            .py(px(6.))
+            .p(px(8.))
             .max_w(px(metrics::HINT_WIDTH))
             .rounded(px(metrics::COMPACT_RADIUS))
             .bg(rgb(RAISED))

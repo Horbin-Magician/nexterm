@@ -10,11 +10,27 @@ pub const FIELD: f32 = 14.;
 pub const TITLE: f32 = 15.;
 pub const ICON: f32 = 16.;
 pub const SMALL_ICON: f32 = 14.;
-pub const CONTROL: f32 = 34.;
-pub const COMPACT: f32 = 29.;
-pub const CONTROL_RADIUS: f32 = 7.;
-pub const COMPACT_RADIUS: f32 = 6.;
-pub const ICON_RADIUS: f32 = 5.;
+pub const CONTROL: f32 = 32.;
+pub const COMPACT: f32 = 28.;
+pub const CONTROL_RADIUS: f32 = 6.;
+pub const COMPACT_RADIUS: f32 = 4.;
+pub const ICON_RADIUS: f32 = 4.;
 pub const HINT_WIDTH: f32 = 430.;
-pub const GAP: f32 = 7.;
+pub const GAP: f32 = 6.;
 pub const INSET: f32 = 12.;
+
+pub const TABS: f32 = 40.;
+pub const CONNECTION: f32 = 36.;
+pub const FOOTER: f32 = 24.;
+pub const TAB_MIN: f32 = 138.;
+pub const TAB_MAX: f32 = 208.;
+pub const TAB_CLOSE: f32 = 24.;
+pub const TERM_LEFT: f32 = 12.;
+pub const TERM_RIGHT: f32 = 16.;
+pub const TERM_VERTICAL: f32 = 10.;
+pub const FILE_ROW: f32 = 32.;
+pub const NARROW: f32 = 960.;
+
+pub fn files_width(view_width: f32) -> f32 {
+    if view_width < 1024. { 280. } else { 304. }
+}

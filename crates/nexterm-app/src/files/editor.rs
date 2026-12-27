@@ -31,6 +31,15 @@ impl Tab {
         if !self.browse_available() || self.page != Page::Terminal {
             return;
         }
+        if let Some(editor) = &self.files.editor
+            && (editor.kind == kind || self.files.hidden)
+        {
+            self.files.hidden = false;
+            self.surface.reset_input();
+            editor.field.read(cx).clone_focus().focus(window, cx);
+            cx.notify();
+            return;
+        }
         let base = self.files.path().to_owned();
         let (hint, initial) = match kind {
             Edit::Path => ("远程路径", base.as_str()),
@@ -121,7 +130,13 @@ impl Tab {
             .as_ref()
             .is_some_and(|v| v.field.read(cx).clone_focus().is_focused(window));
         if focused {
-            if e.prefer_character_input {
+            if e.prefer_character_input
+                || self
+                    .files
+                    .editor
+                    .as_ref()
+                    .is_some_and(|v| v.field.read(cx).composing())
+            {
                 return true;
             }
             match k.key.as_str() {

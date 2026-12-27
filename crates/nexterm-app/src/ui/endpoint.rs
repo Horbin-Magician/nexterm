@@ -11,6 +11,26 @@ pub fn address(user: &str, host: &str, port: u16) -> String {
     }
 }
 
+/// Keep the port visible when the account or IPv6 address must truncate.
+pub fn inline(p: &Profile, always_port: bool) -> Div {
+    let host = if p.host.contains(':') {
+        format!("[{}]", p.host)
+    } else {
+        p.host.clone()
+    };
+    row()
+        .min_w_0()
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .child(format!("{}@{host}", p.user)),
+        )
+        .when(always_port || p.port != 22, |s| {
+            s.child(div().flex_shrink_0().child(format!(":{}", p.port)))
+        })
+}
+
 pub fn full(p: &Profile) -> String {
     address(&p.user, &p.host, p.port)
 }

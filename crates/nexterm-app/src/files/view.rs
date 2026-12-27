@@ -5,7 +5,10 @@ use super::{
     navigation::{Route, crumbs, parent},
     transfer::readable,
 };
-use crate::{tab::Tab, ui::*};
+use crate::{
+    tab::{Phase, Tab},
+    ui::*,
+};
 use gpui::{prelude::*, *};
 use nexterm_session::{EntryKind, remote_child};
 
@@ -35,23 +38,21 @@ impl Tab {
             .id(("entry", index))
             .map(smoke_target!(Entry(self.id, id, index)))
             .w_full()
-            .h(px(36.))
-            .px(px(9.))
-            .gap(px(9.))
-            .rounded(px(6.))
-            .when(highlight, |s| {
-                s.bg(rgb(FILE_HIGHLIGHT)).text_color(rgb(ACCENT))
-            })
+            .h(px(metrics::FILE_ROW))
+            .px(px(8.))
+            .gap(px(6.))
+            .rounded(px(4.))
+            .when(highlight, |s| s.bg(rgb(SELECTED)).text_color(rgb(ACCENT)))
             .tooltip(hint(tip))
             .child(icon(
                 if folder { "folder" } else { "file" },
-                if folder { FOLDER } else { SUBTLE },
+                if folder { INFO } else { SUBTLE },
                 16.,
             ))
             .child(div().flex_1().min_w_0().truncate().child(name.clone()))
             .when(enabled, |s| {
                 s.cursor_pointer()
-                    .hover(|s| s.bg(rgb(RAISED)))
+                    .hover(|s| s.bg(rgb(HOVER)))
                     .on_click(cx.listener(move |ui, _, window, cx| {
                         let Some(dir) = ui.files.directory.as_ref().filter(|d| d.id == id) else {
                             return;
@@ -69,11 +70,11 @@ impl Tab {
             .when(kind == EntryKind::File, |s| {
                 s.child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(px(metrics::META))
                         .text_color(rgb(MUTED))
                         .child(entry.size.map(readable).unwrap_or_default()),
                 )
-                .child(icon("download", if enabled { SUBTLE } else { RULE }, 14.))
+                .child(icon("download", if enabled { SUBTLE } else { MUTED }, 14.))
             })
             .when(folder, |s| s.child(icon("chevron", MUTED, 14.)))
             .when(kind == EntryKind::Other, |s| {
@@ -111,7 +112,6 @@ impl Tab {
                     } else {
                         "没有可访问的历史记录"
                     },
-                    0.35,
                 )
                 .build()
                 .map(smoke_target!(Navigation(glyph)))
@@ -123,8 +123,8 @@ impl Tab {
         let path = self.files.path();
         let up = (path != "." && path != "/").then(|| Route::visit(parent(path)));
         row()
-            .mx(px(13.))
-            .h(px(34.))
+            .mx(px(12.))
+            .h(px(32.))
             .gap(px(4.))
             .flex_shrink_0()
             .child(self.nav_button("history-back", "back", "后退", history.offset(-1), cx))
@@ -148,7 +148,7 @@ impl Tab {
             .child(div().flex_1())
             .child(
                 Button::icon("edit-path", "edit")
-                    .disabled_when(!self.browse_available(), "当前无法编辑目录路径", 0.35)
+                    .disabled_when(!self.browse_available(), "当前无法编辑目录路径")
                     .on_click(cx.listener(|ui, _, w, cx| ui.open_editor(Edit::Path, w, cx)))
                     .when(self.browse_available(), |s| {
                         s.tooltip(hint(shortcut::EDIT_PATH))
@@ -159,7 +159,7 @@ impl Tab {
     fn address_bar(&self, cx: &mut Context<Self>) -> Div {
         if let Some(editor) = self.files.editor.as_ref().filter(|e| e.kind == Edit::Path) {
             return col()
-                .mx(px(13.))
+                .mx(px(12.))
                 .flex_shrink_0()
                 .gap(px(4.))
                 .child(
@@ -188,13 +188,14 @@ impl Tab {
         }
         let path = self.files.path();
         let mut bar = row()
-            .mx(px(13.))
-            .h(px(38.))
+            .mx(px(12.))
+            .h(px(32.))
+            .my(px(2.))
             .px(px(5.))
             .gap(px(1.))
             .flex_shrink_0()
             .bg(rgb(BG))
-            .rounded(px(7.))
+            .rounded(px(4.))
             .overflow_hidden();
         if path == "." {
             return bar.child(div().pl(px(7.)).text_color(rgb(MUTED)).child("主目录"));
@@ -216,12 +217,12 @@ impl Tab {
                     .min_w_0()
                     .when(i == 0 || target.is_none(), |s| s.flex_shrink_0())
                     .when(i == 0, |s| s.min_w(px(23.)).justify_center())
-                    .text_color(rgb(if i == last { ACCENT } else { SUBTLE }))
+                    .text_color(rgb(if i == last { TEXT } else { SUBTLE }))
                     .tooltip(hint(target.unwrap_or(path)))
                     .child(div().min_w_0().truncate().child(label.to_string()))
                     .when(self.browse_available(), |s| {
                         s.cursor_pointer()
-                            .hover(|s| s.bg(rgb(RAISED)))
+                            .hover(|s| s.bg(rgb(HOVER)))
                             .on_click(cx.listener(move |ui, _, w, cx| {
                                 if let Some(route) = &route {
                                     ui.browse_route(route.clone());
@@ -232,6 +233,9 @@ impl Tab {
                             }))
                     }),
             );
+        }
+        if !self.browse_available() {
+            return bar;
         }
         bar.child(
             div()
@@ -295,7 +299,8 @@ impl Tab {
             )
     }
 
-    pub(crate) fn files_view(&self, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn files_view(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let offline = self.phase == Phase::Closed;
         let dir = self.files.directory.as_ref();
         let count = dir.map_or(0, |d| d.entries.len());
         let skipped = dir.map_or(0, |d| d.skipped);
@@ -311,11 +316,20 @@ impl Tab {
             },
         )
         .glyph("upload")
-        .primary(true)
-        .disabled_when(!available, "当前目录不可用，无法上传", 0.4)
-        .on_click(cx.listener(|this, _, window, cx| this.pick_file(None, window, cx)))
-        .h(px(30.))
-        .px(px(10.));
+        .compact()
+        .disabled_when(
+            !available,
+            if self.files.needs_decision() {
+                "请先处理前一项任务"
+            } else if self.files.editor.is_some() {
+                "请先完成当前编辑"
+            } else if !self.files.has_capacity() {
+                "此标签的等待队列已满"
+            } else {
+                "当前目录不可用，无法上传"
+            },
+        )
+        .on_click(cx.listener(|this, _, window, cx| this.pick_file(None, window, cx)));
         let count_label = if loading {
             "正在读取…".into()
         } else if skipped > 0 {
@@ -323,7 +337,7 @@ impl Tab {
         } else {
             format!("{count} 项")
         };
-        let list = div().px(px(9.)).flex_1().min_h_0().overflow_hidden();
+        let list = div().px(px(6.)).flex_1().min_h_0().overflow_hidden();
         let list = if count > 0 {
             let id = dir.unwrap().id;
             list.child(
@@ -348,9 +362,11 @@ impl Tab {
                     .size_full()
                     .gap(px(8.))
                     .text_color(rgb(MUTED))
-                    .child(icon("folder", MUTED, 25.))
+                    .child(icon("folder", MUTED, 22.))
                     .child(if loading {
                         "读取中…"
+                    } else if self.files.error.is_some() {
+                        "无法读取目录"
                     } else if dir.is_some() {
                         "此目录为空"
                     } else {
@@ -359,15 +375,18 @@ impl Tab {
             )
         };
         col()
-            .w(px(314.))
+            .w(px(metrics::files_width(
+                window.viewport_size().width.into(),
+            )))
+            .map(smoke_target!(Region("sftp")))
             .flex_shrink_0()
             .bg(rgb(PANEL))
             .border_l_1()
             .border_color(rgb(RULE))
             .child(
                 row()
-                    .h(px(54.))
-                    .px(px(16.))
+                    .h(px(36.))
+                    .px(px(12.))
                     .gap(px(9.))
                     .flex_shrink_0()
                     .child(
@@ -379,23 +398,27 @@ impl Tab {
                     .child(
                         div()
                             .flex_1()
-                            .text_size(px(11.))
+                            .text_size(px(metrics::META))
                             .text_color(rgb(MUTED))
-                            .child(if waiting > 0 {
+                            .truncate()
+                            .child(if offline {
+                                "断开前的目录".into()
+                            } else if waiting > 0 {
                                 format!("排队 {waiting}")
                             } else {
                                 "SFTP".into()
                             }),
                     )
-                    .child(upload),
+                    .when(!offline, |s| s.child(upload)),
             )
-            .child(self.toolbar(cx))
-            .child(div().h(px(6.)).flex_shrink_0())
+            .when(!offline, |s| s.child(self.toolbar(cx)))
             .child(self.address_bar(cx))
             .child(
                 row()
-                    .px(px(19.))
-                    .h(px(36.))
+                    .px(px(14.))
+                    .h(px(28.))
+                    .border_b_1()
+                    .border_color(rgb(RULE))
                     .flex_shrink_0()
                     .text_color(rgb(MUTED))
                     .text_size(px(metrics::META))
@@ -406,6 +429,9 @@ impl Tab {
                 s.child(self.file_error(error, cx))
             })
             .child(list)
-            .child(self.transfer_card(cx))
+            .when(
+                self.files.active.is_some() || self.files.report.is_some(),
+                |s| s.child(self.transfer_card(cx)),
+            )
     }
 }
