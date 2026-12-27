@@ -3,7 +3,7 @@
 mod list_state;
 pub use list_state::ListState;
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     fs::{self, File, OpenOptions},
     io::{ErrorKind, Read, Write},
     path::{Path, PathBuf},
@@ -18,7 +18,7 @@ use zeroize::Zeroizing;
 
 use crate::{Auth, Connection, Trust, validate_target};
 
-const SCHEMA: u32 = 1;
+const SCHEMA: u32 = 2;
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
 pub const FILENAME: &str = "profiles.toml";
 
@@ -114,16 +114,55 @@ struct Header {
     schema_version: u32,
 }
 
+/// Metadata stays separate from the connection snapshot. Existing layouts
+/// and histories refer only to the immutable ID.
+#[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Details {
+    pub tags: Vec<String>,
+    pub notes: String,
+    pub favorite: bool,
+    pub pinned: bool,
+    pub production: bool,
+    pub order: Option<u32>,
+}
+
+impl Details {
+    fn validate(&self) -> Result<()> {
+        ensure!(
+            self.notes.len() <= 2048 && !self.notes.contains(char::is_control),
+            "备注限 2048 字节且不可包含控制字符"
+        );
+        ensure!(
+            self.tags.len() <= 32
+                && self.tags.iter().all(|s| !s.trim().is_empty()
+                    && s.len() <= 96
+                    && !s.contains(char::is_control)),
+            "最多 32 个标签，每个标签上限 96 字节"
+        );
+        Ok(())
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Data {
     schema_version: u32,
     profiles: Vec<Profile>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    details: BTreeMap<ProfileId, Details>,
 }
 
 pub enum Change {
     Save(Profile),
     Delete(ProfileId),
+    Details(ProfileId, Details),
+    Move {
+        id: ProfileId,
+        group: String,
+        before: Option<ProfileId>,
+    },
+    Batch(Vec<Change>),
 }
 
 /// Only publish a new snapshot to the UI after the atomic replacement succeeds.
@@ -131,6 +170,8 @@ pub enum Change {
 #[derive(Default, Clone)]
 pub struct ProfileBook {
     profiles: Vec<Profile>,
+    details: BTreeMap<ProfileId, Details>,
+    version: u32,
     original: Option<Arc<str>>,
 }
 
@@ -142,7 +183,7 @@ impl ProfileBook {
         // Do not echo TOML parser diagnostics: they may include untrusted file contents.
         let header: Header = toml::from_str(&raw).map_err(parse_error)?;
         ensure!(
-            header.schema_version == SCHEMA,
+            (1..=SCHEMA).contains(&header.schema_version),
             "不支持 profiles.toml 版本 {}。请使用匹配的版本打开",
             header.schema_version
         );
@@ -154,8 +195,18 @@ impl ProfileBook {
                 .with_context(|| format!("profiles.toml 中的第 {} 项无效", index + 1))?;
             ensure!(seen.insert(profile.id), "profiles.toml 含重复的会话标识");
         }
+        ensure!(
+            data.schema_version >= 2 || data.details.is_empty(),
+            "扩展设置需要新版会话格式"
+        );
+        for (id, info) in &data.details {
+            ensure!(seen.contains(id), "扩展设置引用了不存在的会话");
+            info.validate()?;
+        }
         Ok(Self {
             profiles: data.profiles,
+            details: data.details,
+            version: data.schema_version,
             original: Some(raw.into()),
         })
     }
@@ -168,6 +219,11 @@ impl ProfileBook {
         self.profiles.iter().find(|p| p.id == id)
     }
 
+    pub fn details(&self, id: ProfileId) -> &Details {
+        static EMPTY: std::sync::LazyLock<Details> = std::sync::LazyLock::new(Details::default);
+        self.details.get(&id).unwrap_or(&EMPTY)
+    }
+
     pub fn filtered(&self, query: &str) -> Vec<&Profile> {
         let query = query.to_lowercase();
         let mut result = self
@@ -177,21 +233,28 @@ impl ProfileBook {
                 if query.trim().is_empty() {
                     return true;
                 }
+                let info = self.details(item.id);
                 let all = format!(
-                    "{}\n{}\n{}\n{}",
+                    "{}\n{}\n{}\n{}\n{}\n{}",
                     item.group,
                     item.name,
                     item.address(),
-                    item.port
+                    item.port,
+                    info.notes,
+                    info.tags.join(" ")
                 )
                 .to_lowercase();
                 query.split_whitespace().all(|word| all.contains(word))
             })
             .collect::<Vec<_>>();
         result.sort_by_cached_key(|p| {
+            let info = self.details(p.id);
             (
                 p.group.is_empty(),
-                p.group.clone(),
+                p.group.split('/').collect::<Vec<_>>(),
+                !info.pinned,
+                !info.favorite,
+                info.order.unwrap_or(u32::MAX),
                 p.name.to_lowercase(),
                 p.address(),
             )
@@ -199,31 +262,88 @@ impl ProfileBook {
         result
     }
 
-    /// Run on a blocking worker. All Nexterm writers lock the same sibling
-    /// file because replacing the TOML also changes its file identity.
-    pub fn commit(&self, directory: &Path, change: Change) -> Result<Self> {
-        let mut profiles = self.profiles.clone();
+    fn apply(&mut self, change: Change) -> Result<()> {
         match change {
             Change::Save(profile) => {
                 profile.validate()?;
-                if let Some(key) = &profile.key_path {
+                if let Some(key) = &profile.key_path
+                    && self
+                        .get(profile.id)
+                        .is_none_or(|old| old.key_path.as_ref() != Some(key))
+                {
                     check_key_file(key)?;
                 }
-                if let Some(old) = profiles.iter_mut().find(|p| p.id == profile.id) {
+                if let Some(old) = self.profiles.iter_mut().find(|p| p.id == profile.id) {
                     *old = profile;
                 } else {
-                    profiles.push(profile);
+                    self.profiles.push(profile);
                 }
             }
             Change::Delete(id) => {
                 ensure!(self.get(id).is_some(), "找不到要删除的会话，请刷新列表");
-                profiles.retain(|p| p.id != id);
+                self.profiles.retain(|p| p.id != id);
+                self.details.remove(&id);
             }
+            Change::Details(id, details) => {
+                ensure!(self.get(id).is_some(), "会话已移除");
+                details.validate()?;
+                if details == Details::default() {
+                    self.details.remove(&id);
+                } else {
+                    self.details.insert(id, details);
+                }
+            }
+            Change::Move { id, group, before } => {
+                ensure!(
+                    group.len() <= 512 && !group.contains(char::is_control),
+                    "分组无效"
+                );
+                ensure!(
+                    id != before.unwrap_or_default() && self.get(id).is_some(),
+                    "拖动已失效"
+                );
+                let mut peers: Vec<_> = self
+                    .filtered("")
+                    .into_iter()
+                    .filter(|p| p.group == group && p.id != id)
+                    .map(|p| p.id)
+                    .collect();
+                let index = if let Some(other) = before {
+                    peers
+                        .iter()
+                        .position(|p| *p == other)
+                        .context("目标已移动，请刷新列表")?
+                } else {
+                    peers.len()
+                };
+                peers.insert(index, id);
+                for (n, key) in peers.into_iter().enumerate() {
+                    self.details.entry(key).or_default().order = Some(n as u32);
+                }
+                self.profiles.iter_mut().find(|p| p.id == id).unwrap().group = group;
+            }
+            Change::Batch(_) => bail!("不可嵌套批量修改"),
         }
+        Ok(())
+    }
 
+    /// Run on a blocking worker. All Nexterm writers lock the same sibling
+    /// file because replacing the TOML also changes its file identity.
+    pub fn commit(&self, directory: &Path, change: Change) -> Result<Self> {
+        let mut next = self.clone();
+        match change {
+            Change::Batch(items) => {
+                for item in items {
+                    next.apply(item)?;
+                }
+            }
+            item => next.apply(item)?,
+        }
+        let extended = !next.details.is_empty() || self.version >= 2;
         let data = Data {
-            schema_version: SCHEMA,
-            profiles,
+            schema_version: if extended { SCHEMA } else { 1 },
+            profiles: next.profiles,
+            details: next.details,
         };
         let raw = toml::to_string_pretty(&data).context("无法编码会话配置")?;
         ensure!(raw.len() as u64 <= MAX_BYTES, "会话配置超过 4 MiB");
@@ -245,9 +365,24 @@ impl ProfileBook {
             read_file(&path)?.as_deref() == self.original.as_deref(),
             "会话配置已被其他程序修改，请刷新列表后重试"
         );
+        if self.version == 1
+            && extended
+            && let Some(previous) = &self.original
+        {
+            // Never replace an existing backup or follow a link.
+            let mut copy = NamedTempFile::new_in(directory)?;
+            copy.write_all(previous.as_bytes())?;
+            copy.as_file().sync_all()?;
+            copy.persist_noclobber(
+                directory.join(format!("profiles.v1-{}.bak", ProfileId::new_v4())),
+            )
+            .context("旧版配置备份失败，已取消升级")?;
+        }
         temp.persist(path).context("保存失败，原会话配置已保留")?;
         Ok(Self {
             profiles: data.profiles,
+            details: data.details,
+            version: data.schema_version,
             original: Some(raw.into()),
         })
     }

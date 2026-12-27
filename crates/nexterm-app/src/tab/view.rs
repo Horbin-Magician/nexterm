@@ -58,6 +58,7 @@ impl Tab {
             .bg(rgb(PANEL))
             .border_b_1()
             .border_color(rgb(RULE))
+            .when(self.production, |s| s.child(production_label()))
             .when(self.split, |s| {
                 s.child(
                     div()

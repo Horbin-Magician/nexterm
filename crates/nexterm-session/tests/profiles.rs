@@ -199,3 +199,76 @@ fn invalid_targets_and_missing_keys_do_not_replace_the_previous_file() {
     assert_eq!(loaded.get(item.id), Some(&item));
     assert!(loaded.commit(dir, Change::Delete(item.id)).is_ok());
 }
+
+#[test]
+fn metadata_upgrade_preserves_v1_and_batch_changes_are_atomic() {
+    use nexterm_session::profile::Details;
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let a = server("a");
+    let b = server("b");
+    let before = ProfileBook::default()
+        .commit(
+            dir,
+            Change::Batch(vec![Change::Save(a.clone()), Change::Save(b.clone())]),
+        )
+        .unwrap();
+    let v1 = fs::read(dir.join(FILENAME)).unwrap();
+    let mut info = Details {
+        tags: vec!["backend".into(), "蓝色".into()],
+        notes: "广州".into(),
+        production: true,
+        pinned: true,
+        ..Default::default()
+    };
+    let next = before
+        .commit(dir, Change::Details(b.id, info.clone()))
+        .unwrap();
+    assert_eq!(next.filtered("BACKEND 广州 蓝色"), [&b]);
+    assert_eq!(next.filtered(""), [&b, &a]);
+    let backup = fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .find(|e| e.path().extension().is_some_and(|x| x == "bak"))
+        .unwrap();
+    assert_eq!(fs::read(backup.path()).unwrap(), v1);
+    let loaded = ProfileBook::load(dir).unwrap();
+    assert_eq!(loaded.details(b.id), &info);
+    let v2 = fs::read(dir.join(FILENAME)).unwrap();
+    assert!(before.commit(dir, Change::Delete(a.id)).is_err());
+    assert!(
+        loaded
+            .commit(
+                dir,
+                Change::Batch(vec![Change::Delete(a.id), Change::Delete(a.id)])
+            )
+            .is_err()
+    );
+    assert_eq!(fs::read(dir.join(FILENAME)).unwrap(), v2);
+    info.pinned = false;
+    let moved = loaded
+        .commit(
+            dir,
+            Change::Batch(vec![
+                Change::Details(b.id, info),
+                Change::Move {
+                    id: b.id,
+                    group: a.group.clone(),
+                    before: Some(a.id),
+                },
+            ]),
+        )
+        .unwrap();
+    assert_eq!(moved.filtered(""), [&b, &a]);
+    let moved = moved
+        .commit(
+            dir,
+            Change::Move {
+                id: b.id,
+                group: "研发/服务/蓝色".into(),
+                before: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(moved.filtered("研发/服务/蓝色")[0].id, b.id);
+}

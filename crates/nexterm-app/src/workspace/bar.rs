@@ -134,6 +134,8 @@ impl Workspace {
             return;
         } else if command && m.shift && name == "n" && !e.is_held {
             self.new_window(None, w, cx);
+        } else if self.in_profiles() && command && m.shift && name == "o" {
+            self.open_organize(w, cx);
         } else if command && m.shift && name == "b" {
             self.open_layout_tools(w, cx);
         } else if self.pane == Pane::Terminal
@@ -201,6 +203,11 @@ impl Workspace {
         let badge = tab.badge();
         let profile = &tab.target.profile;
         let group = &self.groups[position];
+        let production = group
+            .tree
+            .ids()
+            .iter()
+            .any(|id| self.tab(*id, cx).is_some_and(|t| t.read(cx).production));
         let count = group.tree.ids().len();
         let number = if count > 1 {
             format!("#{} ×{}", id.0, count)
@@ -227,7 +234,7 @@ impl Workspace {
         if position < 9 {
             tip.push_str(&format!("    {}{}", shortcut::POSITION, position + 1));
         }
-        let percent = badge.percent.filter(|_| {
+        let percent = badge.percent.filter(|_| !production).filter(|_| {
             // Reserve the status, stable number and close target first. Use
             // a fixed 99% budget so a digit change cannot push the name around.
             badge.attention.is_none()
@@ -295,6 +302,7 @@ impl Workspace {
                     .justify_center()
                     .child(marker),
             )
+            .when(production, |s| s.child(production_label()))
             .child(
                 div()
                     .flex_shrink_0()
@@ -339,7 +347,11 @@ impl Workspace {
                     .hover(|s| s.bg(rgb(RAISED)))
                     .active(|s| s.bg(rgb(SELECTED)))
                     .child(icon("close", SUBTLE, 14.))
-                    .tooltip(hint(shortcut::CLOSE_TAB))
+                    .tooltip(hint(if count > 1 {
+                        "关闭整个分屏标签"
+                    } else {
+                        shortcut::CLOSE_TAB
+                    }))
                     .on_click(cx.listener(move |ui, _, w, cx| {
                         cx.stop_propagation();
                         ui.close_group(id, w, cx);

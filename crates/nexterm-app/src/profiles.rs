@@ -1,7 +1,9 @@
 //! The editable form, the committed book and a running login are distinct.
 //! Changing a profile never redirects a live terminal or a reconnect.
 mod controls;
+mod recent;
 pub(super) use controls::{Area, Controls, Issue, Slot};
+pub(crate) use recent::Recent;
 
 use std::{collections::HashSet, path::PathBuf};
 
@@ -196,6 +198,7 @@ pub(super) struct Profiles {
     pub search: Entity<Field>,
     pub collapsed: HashSet<String>,
     pub highlighted: Option<ProfileId>,
+    pub selected: HashSet<ProfileId>,
     pub scroll: gpui::ListState,
     pub reveal: std::cell::Cell<Option<usize>>,
     pub pending: Option<Navigation>,
@@ -222,6 +225,7 @@ impl Profiles {
             search,
             collapsed: HashSet::new(),
             highlighted: None,
+            selected: HashSet::new(),
             scroll: gpui::ListState::new(0, ListAlignment::Top, px(64.)),
             reveal: Default::default(),
             pending: None,
@@ -263,16 +267,43 @@ impl Profiles {
         let search = self.search.read(cx).text().trim();
         let matches = self.book.filtered(search);
         let mut rows = Vec::new();
-        for (ordinal, group) in matches.chunk_by(|a, b| a.group == b.group).enumerate() {
+        let mut headers = std::collections::HashMap::<&str, usize>::new();
+        for group in matches.chunk_by(|a, b| a.group == b.group) {
             let name = &group[0].group;
-            let collapsed = search.is_empty() && self.collapsed.contains(name);
-            rows.push(ProfileRow::Group {
-                name: name.clone(),
-                ordinal,
-                count: group.len(),
-                collapsed,
-            });
-            if !collapsed {
+            // Groups are sorted by path components. A collapsed ancestor hides
+            // all its descendants. Searching temporarily reveals all matches.
+            let mut hidden = false;
+            for end in name
+                .match_indices('/')
+                .map(|(i, _)| i)
+                .filter(|i| *i > 0)
+                .chain([name.len()])
+            {
+                let path = &name[..end];
+                let ordinal = headers.len();
+                let idx = *headers.entry(path).or_insert_with(|| {
+                    let index = rows.len();
+                    let collapsed = search.is_empty() && self.collapsed.contains(path);
+                    rows.push(ProfileRow::Group {
+                        name: path.to_owned(),
+                        ordinal,
+                        count: 0,
+                        collapsed,
+                    });
+                    index
+                });
+                if let ProfileRow::Group {
+                    count, collapsed, ..
+                } = &mut rows[idx]
+                {
+                    *count += group.len();
+                    if *collapsed {
+                        hidden = true;
+                        break;
+                    }
+                }
+            }
+            if !hidden {
                 rows.extend(group.iter().map(|entry| ProfileRow::Entry(entry.id)));
             }
         }
@@ -463,6 +494,10 @@ impl Workspace {
         let original = p.book.clone();
         let id = p.editor.id;
         let reload = change.is_none();
+        let bulk = matches!(
+            change,
+            Some(Change::Batch(_) | Change::Move { .. } | Change::Details(_, _))
+        );
         let delete = matches!(change, Some(Change::Delete(_)));
         let replace_editor = reload && (original.get(id).is_some() || p.modified(cx));
         let load_filter = reload && p.initial_filter.is_none();
@@ -472,6 +507,7 @@ impl Workspace {
                 .flatten();
             (
                 filter,
+                load_filter.then(|| nexterm_session::settings::Store::<Recent>::load(&directory)),
                 reload.then(|| nexterm_session::settings::Store::<nexterm_session::settings::Preferences>::load(&directory)),
                 reload.then(|| nexterm_session::settings::Store::<crate::workspace::layout::Layouts>::load(&directory)),
                 match change {
@@ -481,11 +517,16 @@ impl Workspace {
             )
         });
         cx.spawn_in(window, async move |view, cx| {
-            let (filter, preferences, layouts, result) = job
+            let (filter, recent, preferences, layouts, result) = job
                 .await
                 .context("配置任务未完成")
-                .unwrap_or_else(|err| (None, None, None, Err(err)));
+                .unwrap_or_else(|err| (None, None, None, None, Err(err)));
             let _ = view.update_in(cx, |ui, window, cx| {
+                if let Some(Ok(history)) = recent
+                    && !cx.has_global::<Recent>()
+                {
+                    cx.set_global(history.data);
+                }
                 if let Some(result) = layouts {
                     match result {
                         Ok(store) => {
@@ -518,6 +559,7 @@ impl Workspace {
                     Ok(book) => {
                         p.load_error = None;
                         p.book = book;
+                        p.selected.retain(|id| p.book.get(*id).is_some());
                         p.highlighted = None;
                         if delete {
                             p.editor.install(None, cx);
@@ -525,6 +567,12 @@ impl Workspace {
                             if ui.in_profiles() {
                                 ui.focus_editor(window, cx);
                             }
+                        } else if bulk {
+                            if let Some(profile) = p.book.get(id) {
+                                p.editor.install(Some(profile), cx);
+                            }
+                            p.selected.clear();
+                            p.notice = Some("会话设置已保存".into());
                         } else if reload {
                             if replace_editor {
                                 p.editor.install(p.book.get(id), cx);
@@ -534,7 +582,10 @@ impl Workspace {
                             if p.editor.name.read(cx).text().trim().is_empty() {
                                 p.editor.name.update(cx, |f, cx| f.set(&saved.name, cx));
                             }
-                            p.collapsed.remove(&saved.group);
+                            p.collapsed.retain(|group| {
+                                &saved.group != group
+                                    && !saved.group.starts_with(&format!("{group}/"))
+                            });
                             if p.book
                                 .filtered(p.search.read(cx).text())
                                 .iter()
@@ -552,6 +603,17 @@ impl Workspace {
                     }
                     Err(err) if reload => p.load_error = Some(format!("{err:#}")),
                     Err(err) => p.error = Some(Issue::general(format!("{err:#}"))),
+                }
+                for tab in &ui.tabs {
+                    let t = tab.read(cx);
+                    // Once marked, a live production target cannot lose its warning
+                    // merely because its saved profile is moved or reassigned.
+                    if !t.production && ui.profiles.book.details(t.target.profile.id).production {
+                        tab.update(cx, |t, cx| {
+                            t.production = true;
+                            cx.notify();
+                        });
+                    }
                 }
                 if load_filter && let Some(layout) = ui.take_pending_layout() {
                     ui.restore_layout(layout, window, cx);

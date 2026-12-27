@@ -1,6 +1,53 @@
 use super::*;
 
+use nexterm_session::profile::{Change, ProfileId};
+
+#[derive(Clone)]
+struct DragProfile(ProfileId, String, AnyWindowHandle);
+impl Render for DragProfile {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .max_w(px(256.))
+            .truncate()
+            .p(px(6.))
+            .bg(rgb(SELECTED))
+            .text_color(rgb(TEXT))
+            .child(self.1.clone())
+    }
+}
+
 impl Workspace {
+    fn move_profile(
+        &mut self,
+        drag: &DragProfile,
+        group: &str,
+        before: Option<ProfileId>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.stop_propagation();
+        if drag.2 != w.window_handle()
+            || before == Some(drag.0)
+            || self.profiles.busy
+            || self.profiles.pending.is_some()
+        {
+            return;
+        }
+        if self.profiles.modified(cx) {
+            self.profiles.notice = Some("请先保存会话，再调整分组".into());
+            cx.notify();
+            return;
+        }
+        self.sync_profiles(
+            Some(Change::Move {
+                id: drag.0,
+                group: group.to_owned(),
+                before,
+            }),
+            w,
+            cx,
+        );
+    }
     pub(super) fn sidebar(&self, w: &Window, cx: &mut Context<Self>) -> Div {
         let p = &self.profiles;
         let (count, rows) = p.rows(cx);
@@ -48,19 +95,29 @@ impl Workspace {
             });
         let tools = row()
             .h(px(42.))
-            .gap(px(8.))
+            .gap(px(3.))
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
+                    .truncate()
                     .text_color(rgb(SUBTLE))
                     .text_size(px(metrics::META))
-                    .child(if filtering {
+                    .child(if !p.selected.is_empty() {
+                        format!("已选 {} 项", p.selected.len())
+                    } else if filtering {
                         format!("搜索结果   {count} / {total}")
                     } else if p.search.read(cx).clone_focus().is_focused(w) {
-                        "名称、分组、主机、账号或端口".into()
+                        "名称、主机、标签…".into()
                     } else {
                         format!("已保存的会话   {total}")
                     }),
+            )
+            .child(
+                Button::icon("manage-profiles", "list")
+                    .selected(!p.selected.is_empty())
+                    .on_click(cx.listener(|d, _, w, cx| d.open_organize(w, cx)))
+                    .tooltip(hint("会话管理与最近连接 · 按住 Ctrl / ⌘ 多选")),
             )
             .child(self.layout_button(cx))
             .child(self.tools_button(cx))
@@ -118,7 +175,7 @@ impl Workspace {
                             let Some(profile) = d.profiles.book.get(*id) else {
                                 return div().into_any_element();
                             };
-                            d.profile_row(profile, cx).into_any_element()
+                            d.profile_row(profile, w, cx).into_any_element()
                         }
                         ProfileRow::Group {
                             name,
@@ -282,11 +339,27 @@ impl Workspace {
         let title = if name.is_empty() {
             "未分组".to_owned()
         } else {
-            name.clone()
+            name.rsplit('/')
+                .next()
+                .filter(|v| !v.is_empty())
+                .unwrap_or(&name)
+                .to_owned()
         };
+        let dest = name.clone();
         row()
             .id(SharedString::from(format!("group-{group}")))
-            .px(px(8.))
+            .pl(px(8. + group.matches('/').count().min(6) as f32 * 9.))
+            .pr(px(8.))
+            .on_drop(
+                cx.listener(move |ui, d: &DragProfile, w, cx| {
+                    ui.move_profile(d, &dest, None, w, cx)
+                }),
+            )
+            .tooltip(hint(if name.is_empty() {
+                "未分组".to_string()
+            } else {
+                name.clone()
+            }))
             .h(px(metrics::GROUP_ROW))
             .gap(px(6.))
             .flex_shrink_0()
@@ -323,12 +396,26 @@ impl Workspace {
             .collect()
     }
 
-    fn profile_row(&self, profile: &Profile, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn profile_row(&self, profile: &Profile, w: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let id = profile.id;
-        let selected = id == self.profiles.editor.id;
+        let marked = self.profiles.selected.contains(&id);
+        let selected = if self.profiles.selected.is_empty() {
+            id == self.profiles.editor.id
+        } else {
+            marked
+        };
+        let info = self.profiles.book.details(id);
+        let dest = profile.group.clone();
+        let drag_name = profile.name.clone();
         let active = self.live_tab_numbers(profile, cx);
         let candidate = self.profiles.highlighted == Some(id);
         let mut description = format!("{}\n{}", profile.name, endpoint::full(profile));
+        if !info.tags.is_empty() {
+            description.push_str(&format!("\n{}", info.tags.join(" · ")));
+        }
+        if !info.notes.is_empty() {
+            description.push_str(&format!("\n{}", info.notes));
+        }
         if !active.is_empty() {
             let ids = active
                 .iter()
@@ -352,11 +439,29 @@ impl Workspace {
             .flex_shrink_0()
             .justify_center()
             .gap(px(2.))
-            .pl(px(14.))
+            .pl(px(
+                14. + profile.group.matches('/').count().min(6) as f32 * 9.
+            ))
             .pr(px(10.))
             .rounded(px(metrics::COMPACT_RADIUS))
             .cursor_pointer()
             .tooltip(hint(description))
+            .on_drag(
+                DragProfile(id, drag_name, w.window_handle()),
+                |d, _, _, cx| cx.new(|_| d.clone()),
+            )
+            .on_drop(cx.listener(move |ui, d: &DragProfile, w, cx| {
+                ui.move_profile(d, &dest, Some(id), w, cx)
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |ui, _, w, cx| {
+                    if !ui.profiles.selected.contains(&id) {
+                        ui.profiles.selected = std::collections::HashSet::from([id]);
+                    }
+                    ui.open_organize(w, cx);
+                }),
+            )
             .when_else(
                 selected,
                 |s| {
@@ -384,7 +489,13 @@ impl Workspace {
             })
             .child(
                 row()
-                    .gap(px(6.))
+                    .gap(px(5.))
+                    .when(info.production, |s| s.child(production_label()))
+                    .when(info.pinned, |s| s.child(icon("parent", ACCENT, 12.)))
+                    .when(info.favorite, |s| {
+                        s.child(div().text_color(rgb(AMBER)).child("★"))
+                    })
+                    .when(marked, |s| s.child(icon("check", ACCENT, 12.)))
                     .child(
                         div()
                             .min_w_0()
@@ -423,6 +534,14 @@ impl Workspace {
                     .text_color(rgb(SUBTLE)),
             )
             .on_click(cx.listener(move |ui, event: &ClickEvent, window, cx| {
+                if event.modifiers().control || event.modifiers().platform {
+                    if !ui.profiles.selected.remove(&id) {
+                        ui.profiles.selected.insert(id);
+                    }
+                    cx.notify();
+                    return;
+                }
+                ui.profiles.selected.clear();
                 ui.navigate(Navigation::Select(id), window, cx);
                 if event.click_count() == 2
                     && ui.profiles.editor.id == id

@@ -319,6 +319,12 @@ impl Workspace {
             return;
         }
         match event {
+            TabEvent::Connected => {
+                let profile = &tab.read(cx).target.profile;
+                if self.profiles.book.get(profile.id) == Some(profile) {
+                    self.update_recents(Some(profile.id), cx);
+                }
+            }
             TabEvent::FirstLoginFailed(error) => {
                 // A background failure belongs to its own tab. It cannot
                 // replace a different form, focus, or in-progress login.

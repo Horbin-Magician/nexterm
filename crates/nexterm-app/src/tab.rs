@@ -60,6 +60,7 @@ enum Closing {
 }
 
 pub(crate) enum TabEvent {
+    Connected,
     Remove,
     Retain,
     FirstLoginFailed(Option<String>),
@@ -68,6 +69,7 @@ pub(crate) enum TabEvent {
 pub(crate) struct Tab {
     pub id: TabId,
     pub foreground: bool,
+    pub(crate) production: bool,
     pub(crate) sibling_visible: bool,
     pub(crate) split: bool,
     pub(crate) files_width: Option<u16>,
@@ -121,6 +123,7 @@ impl Tab {
             runtime,
             target,
             foreground: false,
+            production: false,
             sibling_visible: false,
             split: false,
             files_width: None,
@@ -409,6 +412,7 @@ impl Tab {
                     return;
                 };
                 self.phase = Phase::Live;
+                cx.emit(TabEvent::Connected);
                 // A watch update may arrive before the Ready event. Publish only
                 // this attempt's first frame and discard the previous screen.
                 self.frame = attempt.first_frame;

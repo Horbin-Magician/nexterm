@@ -28,9 +28,13 @@ impl Workspace {
     ) -> Entity<Tab> {
         let id = TabId(NEXT_PANE.fetch_add(1, Ordering::Relaxed));
         let runtime = self.runtime.clone();
+        let production = self.profiles.book.details(target.profile.id).production;
         let style = self.preferences.data.resolve(&target.profile);
         let tab = cx.new(|cx| Tab::new(id, runtime, target, w, cx));
-        tab.update(cx, |tab, cx| tab.apply_style(style, cx));
+        tab.update(cx, |tab, cx| {
+            tab.production = production;
+            tab.apply_style(style, cx);
+        });
         self.attach(tab.clone(), w, cx);
         tab
     }
@@ -140,7 +144,9 @@ impl Workspace {
                 return;
             }
         }
+        let production = source.read(cx).production;
         let tab = self.create_pane(target, w, cx);
+        tab.update(cx, |t, _| t.production |= production);
         let id = tab.read(cx).id;
         if let Some(axis) = axis {
             let group = self

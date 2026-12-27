@@ -137,3 +137,15 @@ pub fn line(
         .text_system()
         .shape_line(text.to_owned().into(), px(size), &[run], cell_width)
 }
+
+pub fn production_label() -> Div {
+    div()
+        .flex_shrink_0()
+        .px(px(4.))
+        .rounded(px(3.))
+        .bg(rgb(RED))
+        .text_color(rgb(INK))
+        .font_weight(FontWeight::BOLD)
+        .text_size(px(metrics::META))
+        .child("生产")
+}

@@ -1,6 +1,7 @@
 //! Window-owned tools. While a panel is open its text fields and actions are
 //! local. Losing focus disarms PTY input and discards any pending paste.
 mod layouts;
+mod organize;
 mod settings;
 use super::{Pane, Workspace};
 use crate::{field::Field, ui::*};
@@ -10,6 +11,7 @@ use nexterm_session::settings::Preferences;
 pub(super) enum Tool {
     Settings(Box<settings::Editor>),
     Layout(layouts::Editor),
+    Organize(organize::Editor),
 }
 
 impl Workspace {
@@ -80,6 +82,7 @@ impl Workspace {
         } else if key == "enter" && (modifiers.control || modifiers.platform) && !event.is_held {
             match self.tool {
                 Some(Tool::Settings(_)) => self.save_settings(w, cx),
+                Some(Tool::Organize(_)) => self.apply_organization(w, cx),
                 Some(Tool::Layout(_)) => self.edit_group(w, cx),
                 None => return,
             }
@@ -93,6 +96,7 @@ impl Workspace {
     pub(super) fn tool_view(&self, tool: &Tool, window: &Window, cx: &Context<Self>) -> Div {
         let body = match tool {
             Tool::Settings(editor) => self.settings_view(editor, window, cx),
+            Tool::Organize(editor) => self.organize_view(editor, window, cx),
             Tool::Layout(editor) => self.layout_view(editor, window, cx),
         };
         decision::overlay(CLOSE_SCRIM).child(
