@@ -5,7 +5,6 @@ use super::*;
 use anyhow::Context as _;
 use nexterm_session::{
     CancellationToken,
-    profile::backup::Rollback,
     settings::Store,
     updates::{self, Options, Package, Release},
 };
@@ -275,11 +274,9 @@ impl Workspace {
         self.tool_busy = true;
         self.tool_error = None;
         let check = package.clone();
-        let job = self.runtime.spawn_blocking(move || {
-            check.recheck()?;
-            Rollback::checkpoint(&dir)?;
-            Ok::<_, anyhow::Error>(())
-        });
+        let job = self
+            .runtime
+            .spawn_blocking(move || check.prepare_to_open(&dir));
         cx.spawn_in(w, async move |ui, cx| {
             let result = job.await.context(i18n::t("安装前检查中断")).and_then(|r| r);
             let _ = ui.update_in(cx, |d, _, cx| {

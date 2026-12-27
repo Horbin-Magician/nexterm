@@ -1,8 +1,10 @@
 use super::*;
+use crate::CancellationToken;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{fs, io::Write as _};
 use tempfile::{NamedTempFile, tempdir};
+use tokio::sync::watch;
 
 const FILE: &[u8] = b"test fixture, never install";
 fn digest(s: &[u8]) -> String {
@@ -124,21 +126,153 @@ fn stage_requires_verified_bytes_no_overwrite_recheck_after_tampering() {
     assert_eq!(fs::read(file).unwrap(), vec![1; FILE.len()]);
 }
 
+// Serve only synthetic bytes on loopback. No override of the public
+// release URL, HTTPS policy or approved origins is available in the app.
+#[tokio::test]
+async fn interrupted_or_cancelled_response_leaves_no_package_and_retry_works() {
+    use std::time::Duration;
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+        net::TcpListener,
+    };
+    let root = tempdir().unwrap();
+    let mut release = parse(&assets(false).0).unwrap();
+    let contents = vec![42u8; 1024 * 1024];
+    release.installer.size = contents.len() as u64;
+    release.installer.digest = Some(format!("sha256:{}", digest(&contents)));
+    let name = root.path().join(release.filename());
+    let client = Client::builder()
+        .no_proxy()
+        .redirect(redirect::Policy::none())
+        .build()
+        .unwrap();
+    for mode in ["interrupted", "stalled", "complete"] {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let url = format!("http://{}/fixture", listener.local_addr().unwrap());
+        let (resume, pause) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream = BufReader::new(stream);
+            loop {
+                let mut line = String::new();
+                assert!(stream.read_line(&mut line).await.unwrap() > 0);
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            let stream = stream.get_mut();
+            stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\nConnection: close\r\n\r\n",
+                )
+                .await
+                .unwrap();
+            stream.write_all(&vec![42u8; 600 * 1024]).await.unwrap();
+            if mode == "stalled" {
+                pause.await.unwrap();
+            }
+            if mode == "complete" {
+                stream.write_all(&vec![42u8; 424 * 1024]).await.unwrap();
+            }
+        });
+        let stop = CancellationToken::new();
+        let (progress, mut receiver) = watch::channel(0u64);
+        let response = async { Ok(client.get(url).send().await?) };
+        let transfer = release.stage(root.path(), progress, stop.clone(), response);
+        let watch = async {
+            receiver.changed().await.unwrap();
+            assert!(*receiver.borrow() >= 512 * 1024);
+            if mode == "stalled" {
+                assert!(!name.exists());
+                stop.cancel();
+            }
+        };
+        let (result, ()) = tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::join!(transfer, watch)
+        })
+        .await
+        .expect("download should terminate even if server stalls");
+        if mode == "stalled" {
+            resume.send(()).unwrap();
+        }
+        server.await.unwrap();
+        if mode == "complete" {
+            let package = result.unwrap();
+            package.recheck().unwrap();
+            assert_eq!(fs::read(&name).unwrap(), contents);
+        } else {
+            assert!(result.is_err());
+            assert!(!name.exists());
+            assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+        }
+    }
+}
+
+#[test]
+fn install_handoff_needs_a_checkpoint_and_can_restore_the_previous_schema() {
+    use crate::profile::{ProfileBook, backup::Rollback};
+    const LEGACY: &[u8] = include_bytes!("../../../../tests/fixtures/profiles/v1.toml");
+    const MIGRATED: &[u8] = include_bytes!("../../../../tests/fixtures/profiles/v3.toml");
+    let config = tempdir().unwrap();
+    let root = tempdir().unwrap();
+    let dir = config.path();
+    let target = dir.join("profiles.toml");
+    fs::write(&target, LEGACY).unwrap();
+    let mut tmp = NamedTempFile::new_in(root.path()).unwrap();
+    tmp.write_all(FILE).unwrap();
+    let package = download::finish(
+        tmp,
+        parse(&assets(false).0).unwrap(),
+        CancellationToken::new(),
+    )
+    .unwrap();
+    assert!(
+        package.prepare_to_open(&target).is_err(),
+        "invalid configuration directory"
+    );
+    fs::write(package.path(), vec![0; FILE.len()]).unwrap();
+    assert!(package.prepare_to_open(dir).is_err());
+    assert!(Rollback::available(dir).unwrap().is_empty());
+    assert_eq!(fs::read(&target).unwrap(), LEGACY);
+    fs::write(package.path(), FILE).unwrap();
+    package.prepare_to_open(dir).unwrap();
+    let copies = Rollback::available(dir).unwrap();
+    assert_eq!(copies.len(), 1);
+    assert_eq!(fs::read(&target).unwrap(), LEGACY);
+    // Simulate a subsequent migration followed by an aborted upgrade.
+    fs::write(&target, MIGRATED).unwrap();
+    let current = ProfileBook::load(dir).unwrap();
+    let old = Rollback::load(dir, &copies[0]).unwrap();
+    old.commit(&current, dir).unwrap();
+    assert_eq!(fs::read(&target).unwrap(), LEGACY);
+    assert!(!ProfileBook::load(dir).unwrap().entries().is_empty());
+    assert!(
+        Rollback::available(dir)
+            .unwrap()
+            .iter()
+            .any(|copy| fs::read(dir.join(copy)).unwrap() == MIGRATED)
+    );
+}
+
 #[tokio::test]
 #[ignore = "opt-in HTTPS check of the official latest release"]
 async fn official_latest() {
     if let Some(release) = check().await.unwrap() {
-        let client = client().unwrap();
-        let sums = bounded(asset_response(&client, &release.sums).await.unwrap(), 65536)
+        // Verify a real installer even when the published tag is the
+        // current build. Use a disposable directory and never launch it.
+        let root = tempdir().unwrap();
+        let (progress, rx) = watch::channel(0u64);
+        let package = release
+            .stage(
+                root.path(),
+                progress,
+                CancellationToken::new(),
+                release.verified_response(),
+            )
             .await
             .unwrap();
-        let data = bounded(
-            asset_response(&client, &release.manifest).await.unwrap(),
-            65536,
-        )
-        .await
-        .unwrap();
-        release.validate(&sums, &data).unwrap();
+        package.recheck().unwrap();
+        assert_eq!(*rx.borrow(), release.size());
         println!(
             "{} {} {} {}",
             release.version(),

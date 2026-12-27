@@ -22,6 +22,14 @@ impl Package {
     pub fn recheck(&self) -> Result<()> {
         verify_file(&self.path, &self.release, &CancellationToken::new())
     }
+
+    /// Never ask the OS to launch a package without keeping a local
+    /// checkpoint. A blocked or unwritable profile file stops the handoff.
+    pub fn prepare_to_open(&self, config: &Path) -> Result<()> {
+        self.recheck()?;
+        crate::profile::backup::Rollback::checkpoint(config)?;
+        Ok(())
+    }
 }
 
 fn verify_file(path: &Path, release: &Release, stop: &CancellationToken) -> Result<()> {
@@ -69,25 +77,21 @@ pub(super) fn finish(
 }
 
 impl Release {
-    async fn download_inner(
-        &self,
-        dir: &Path,
-        progress: watch::Sender<u64>,
-        stop: &CancellationToken,
-    ) -> Result<NamedTempFile> {
-        ensure!(
-            dir.is_absolute() && dir.is_dir(),
-            i18n::t("请选择可写的下载目录")
-        );
-        ensure!(
-            !dir.join(self.filename()).try_exists()?,
-            i18n::t("已有同名文件，请选择其他目录")
-        );
+    pub(super) async fn verified_response(&self) -> Result<Response> {
         let client = client()?;
         let sums = bounded(asset_response(&client, &self.sums).await?, 65536).await?;
         let manifest = bounded(asset_response(&client, &self.manifest).await?, 65536).await?;
         self.validate(&sums, &manifest)?;
-        let mut response = asset_response(&client, &self.installer).await?;
+        asset_response(&client, &self.installer).await
+    }
+
+    async fn receive(
+        &self,
+        dir: &Path,
+        progress: watch::Sender<u64>,
+        stop: &CancellationToken,
+        mut response: Response,
+    ) -> Result<NamedTempFile> {
         let file = NamedTempFile::new_in(dir).context(i18n::t("无法创建更新临时文件"))?;
         let mut writer = tokio::io::BufWriter::with_capacity(
             128 * 1024,
@@ -117,8 +121,8 @@ impl Release {
         writer.get_ref().sync_all().await?;
         Ok(file)
     }
-    /// Downloads are always explicit. Cancelling or closing the panel
-    /// removes the temporary bytes and cannot affect the running binary.
+    /// Closing the panel keeps downloading. Explicit cancellation drops
+    /// the staged bytes and never affects the currently running binary.
     pub async fn download(
         &self,
         dir: PathBuf,
@@ -126,10 +130,30 @@ impl Release {
         stop: CancellationToken,
     ) -> Result<Package> {
         ensure!(self.newer(), i18n::t("当前版本无需更新"));
+        self.stage(&dir, progress, stop, self.verified_response())
+            .await
+    }
+
+    pub(super) async fn stage(
+        &self,
+        dir: &Path,
+        progress: watch::Sender<u64>,
+        stop: CancellationToken,
+        response: impl Future<Output = Result<Response>>,
+    ) -> Result<Package> {
+        ensure!(
+            dir.is_absolute() && dir.is_dir(),
+            i18n::t("请选择可写的下载目录")
+        );
+        ensure!(
+            !dir.join(self.filename()).try_exists()?,
+            i18n::t("已有同名文件，请选择其他目录")
+        );
+        let receive = async { self.receive(dir, progress, &stop, response.await?).await };
         let file = tokio::select! {
             biased;
             _=stop.cancelled()=>bail!(i18n::t("已取消更新下载")),
-            result=tokio::time::timeout(Duration::from_secs(360),self.download_inner(&dir,progress,&stop))=>{
+            result=tokio::time::timeout(Duration::from_secs(360),receive)=>{
                 result.context(i18n::t("更新下载超时"))??
             }
         };
