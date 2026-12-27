@@ -43,6 +43,7 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --locked --all-targets --all-features -- -D warnings
       - run: cargo test --workspace --locked
+        timeout-minutes: 15
       - name: Install isolated SSH test fixture
         timeout-minutes: 3
         run: |
@@ -56,3 +57,138 @@ jobs:
           PYTHONUNBUFFERED: "1"
         run: python tests/m0.py
       - run: cargo build --workspace --release --locked
+      - name: Preserve the native release binary
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: binary-${{ matrix.os }}
+          path: |
+            target/release/nexterm.exe
+            target/release/nexterm
+          if-no-files-found: error
+          retention-days: 3
+
+  notices:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned audit tools
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo install cargo-about --locked --version 0.9.3 --features cli
+          cargo install cargo-audit --locked --version 0.23.0
+      - name: Inspect dependencies and generate notices
+        run: |
+          cargo fetch --locked
+          python3 packaging/notices.py
+          cargo audit
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: third-party-notices
+          path: target/notices/*.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  package:
+    needs: [build, notices]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: binary-${{ matrix.os }}
+          path: target/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: third-party-notices
+          path: target/notices
+      - if: runner.os == 'macOS'
+        run: chmod +x target/release/nexterm
+      - name: Build portable archives and installers, verify extracted version
+        run: python packaging/build.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packaged-${{ matrix.os }}
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  verify:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: packaged-*
+          path: dist
+          merge-multiple: true
+      - name: Verify commit, versions, inventory and checksums
+        run: |
+          python3 packaging/verify.py
+          (cd dist && sha256sum --check SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-release
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-release
+          path: dist
+      - name: Publish the verified tag and artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          (cd dist && sha256sum --check SHA256SUMS)
+          gh release create "$TAG" --verify-tag --draft --title "Nexterm $TAG" \
+            --notes-file "docs/releases/$TAG.md" dist/*
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" | jq -r --arg tag "$TAG" '.[] | select(.tag_name == $tag and .draft) | .id')
+          [[ "$id" =~ ^[0-9]+$ ]]
+          mkdir downloaded
+          gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets" > asset-list.json
+          for file in dist/*; do
+            name=$(basename "$file")
+            asset=$(jq -r --arg name "$name" '.[] | select(.name == $name) | .id' asset-list.json)
+            [[ "$asset" =~ ^[0-9]+$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/releases/assets/$asset" -H 'Accept: application/octet-stream' > "downloaded/$name"
+          done
+          cmp dist/SHA256SUMS downloaded/SHA256SUMS
+          (cd downloaded && sha256sum --check SHA256SUMS)
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -f make_latest=true --jq .html_url

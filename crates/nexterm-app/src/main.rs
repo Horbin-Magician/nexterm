@@ -19,6 +19,16 @@ use workspace::Workspace;
 gpui::actions!(nexterm, [FocusWorkspaceTools, QuitNexterm]);
 
 fn main() -> anyhow::Result<()> {
+    if matches!(
+        std::env::args_os()
+            .nth(1)
+            .as_deref()
+            .and_then(|s| s.to_str()),
+        Some("--version" | "-V")
+    ) {
+        println!("Nexterm {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(3)
         .enable_all()

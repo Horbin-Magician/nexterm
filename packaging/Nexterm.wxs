@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Nexterm" Language="1033" Version="$(var.Version)"
+           Manufacturer="Horbin" UpgradeCode="C909C837-6B7C-4221-A291-437FA8197B93">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
+             InstallPrivileges="limited" Platform="x64"/>
+    <MediaTemplate EmbedCab="yes"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer version is already installed."
+                  Schedule="afterInstallInitialize"/>
+    <Icon Id="Nexterm.exe" SourceFile="$(var.Icon)"/>
+    <Property Id="ARPPRODUCTICON" Value="Nexterm.exe"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Horbin-Magician/nexterm"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+          <Directory Id="INSTALLDIR" Name="Nexterm">
+            <Component Id="App" Guid="22F04EF4-D3A5-4ECE-B888-74418739B32F" Win64="yes">
+              <File Id="Binary" Source="$(var.Source)\nexterm.exe">
+                <Shortcut Id="Start" Name="Nexterm" Directory="ProgramMenuFolder"
+                          Advertise="no" WorkingDirectory="INSTALLDIR" Icon="Nexterm.exe"/>
+              </File>
+              <File Id="License" Source="$(var.Source)\LICENSE"/>
+              <File Id="Notices" Source="$(var.Source)\THIRD-PARTY-NOTICES.txt"/>
+              <File Id="Readme" Source="$(var.Source)\README.txt"/>
+              <File Id="Version" Source="$(var.Source)\version.json"/>
+              <RegistryValue Root="HKCU" Key="Software\Horbin\Nexterm"
+                             Name="Version" Value="[ProductVersion]" Type="string" KeyPath="yes"/>
+              <RemoveFolder Id="EmptyInstall" Directory="INSTALLDIR" On="uninstall"/>
+            </Component>
+          </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder"/>
+    </Directory>
+    <Feature Id="Nexterm" Title="Nexterm" Level="1">
+      <ComponentRef Id="App"/>
+    </Feature>
+  </Product>
+</Wix>
