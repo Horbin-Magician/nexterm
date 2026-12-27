@@ -27,10 +27,12 @@ URLS = {
 }
 
 
-def assets(cache: Path, fetch: bool, python=False, fullscreen=False):
+def assets(cache: Path, fetch: bool, python=False, fullscreen=False, shells=False):
     cache.mkdir(parents=True, exist_ok=True)
     hashes = Path(__file__).with_name("linux-assets.sha256").read_text().splitlines()
 
+    if shells:
+        hashes.extend(Path(__file__).with_name("linux-shells.sha256").read_text().splitlines())
     if fullscreen:
         hashes.extend(Path(__file__).with_name("linux-fullscreen.sha256").read_text().splitlines())
     if python:
@@ -104,7 +106,7 @@ export VIMINIT='set nocompatible number mouse=a ttymouse=sgr noswapfile viminfo=
 def overlay(packages, server, user):
     """Append a newc archive in RAM instead of unpacking Unix files onto Windows."""
     data = bytearray()
-    directories = {"usr", "usr/bin", "usr/lib", "usr/sbin", "etc"}
+    directories = {"bin", "usr", "usr/bin", "usr/lib", "usr/sbin", "etc"}
     inode = 0
 
     def put(name, body=b"", mode=stat.S_IFREG | 0o644):
@@ -124,7 +126,8 @@ def overlay(packages, server, user):
     for package in packages:
         with tarfile.open(package, "r:gz", ignore_zeros=True) as archive:
             for item in archive:
-                if not item.name.startswith(("usr/", "etc/terminfo/")):
+                if (not item.name.startswith(("usr/", "etc/terminfo/"))
+                        and item.name not in ("bin/bash", "bin/zsh", "bin/zsh-5.9")):
                     continue
                 if item.isfile() or item.islnk():
                     put(item.name, archive.extractfile(item).read(), stat.S_IFREG | (item.mode & 0o777))
@@ -146,11 +149,11 @@ def overlay(packages, server, user):
 
 
 @contextmanager
-def guest(root: Path, cache: Path, qemu=None, fetch=False, *, python=False, fullscreen=False):
+def guest(root: Path, cache: Path, qemu=None, fetch=False, *, python=False, fullscreen=False, shells=False):
     qemu = qemu or shutil.which("qemu-system-x86_64") or cache / "qemu/qemu-system-x86_64.exe"
     if not Path(qemu).is_file():
         raise RuntimeError("Specify --qemu with the path to qemu-system-x86_64")
-    packages = assets(cache, fetch, python, fullscreen)
+    packages = assets(cache, fetch, python, fullscreen, shells)
     with socket.socket() as local:
         local.bind(("127.0.0.1", 0))
         port = local.getsockname()[1]

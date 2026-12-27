@@ -15,10 +15,13 @@ def check(args):
     subprocess.run(cmd + ["--no-run"], cwd=PROJECT, check=True)
     with tempfile.TemporaryDirectory(prefix="nexterm-linux-") as directory:
         root = Path(directory).resolve()
-        with guest(root, target / "m2/linux", args.qemu, args.fetch, python=not args.minimal):
+        with guest(root, target / "m2/linux", args.qemu, args.fetch, python=not args.minimal,
+                   shells=args.shells):
             env = dict(os.environ, NEXTERM_LINUX_ROOT=str(root))
             if args.minimal:
                 env["NEXTERM_MINIMAL"] = "1"
+            if args.shells:
+                env["NEXTERM_SHELLS"] = "1"
             subprocess.run(cmd + ["--", "--ignored", "--nocapture"], cwd=PROJECT,
                            env=env, timeout=150, check=True)
             assert (root / "console.log").read_bytes().count(b"Accepted publickey for demo ") == 1
@@ -29,4 +32,6 @@ if __name__ == "__main__":
     parser.add_argument("--fetch", action="store_true")
     parser.add_argument("--qemu", type=Path)
     parser.add_argument("--minimal", action="store_true", help="also check refusal without Python")
+    parser.add_argument("--shells", action="store_true",
+                        help="exercise Bash/zsh hooks and the SFTP editor before monitoring")
     check(parser.parse_args())

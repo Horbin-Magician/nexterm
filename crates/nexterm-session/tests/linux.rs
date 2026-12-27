@@ -1,4 +1,6 @@
 //! Real Linux /proc and independent SSH channels against tests/linux_guest.py.
+#[path = "linux/interactive.rs"]
+mod interactive;
 use anyhow::{Context, Result, ensure};
 use nexterm_session::{
     Auth, CancellationToken, Connection, Event, Input, Session, Size, Trust,
@@ -45,6 +47,9 @@ async fn linux_snapshot_and_identity_bound_signal() -> Result<()> {
         anyhow::bail!("no shell")
     })
     .await??;
+    if std::env::var_os("NEXTERM_SHELLS").is_some() {
+        interactive::exercise(&session, &mut events).await?;
+    }
     let remote = session.operations().context("no channel handle")?;
     let mut simple = remote.monitor(&rt, 1, false)?;
     let first = sample(&mut simple).await?;
