@@ -209,6 +209,20 @@ pub(super) fn check_workspace(cx: &mut Cx, files_visible: bool) -> Result<()> {
     })?
 }
 
+pub(super) fn check_candidate(cx: &mut Cx) -> Result<()> {
+    cx.update(|_, cx| {
+        let candidate = cx.global::<Frame>().find(Target::Profile {
+            selected: false,
+            candidate: true,
+        })?;
+        ensure!(
+            candidate.size.height >= px(51.),
+            "clipped result {candidate:?}"
+        );
+        Ok(())
+    })?
+}
+
 pub(super) fn center(cx: &mut Cx, target: Target) -> Result<Point<Pixels>> {
     cx.update(|window, cx| {
         let frame = cx.global::<Frame>();

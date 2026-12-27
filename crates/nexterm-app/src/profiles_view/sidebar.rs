@@ -77,12 +77,14 @@ impl Workspace {
             .pb(px(12.))
             .flex_1()
             .min_h_0()
-            .track_scroll(&p.scroll)
-            .overflow_y_scroll()
+            .overflow_hidden()
             .when(!filtering && count > 0, |s| s.track_focus(groups));
         if let Some(error) = &p.load_error {
             list = list.child(
                 col()
+                    .id("profile-load-error")
+                    .max_h(px(130.))
+                    .overflow_y_scroll()
                     .flex_shrink_0()
                     .gap(px(8.))
                     .p(px(8.))
@@ -94,22 +96,46 @@ impl Workspace {
                     ),
             );
         }
+        // Preserve the two natural row heights. GPUI measures visible items
+        // and a small overscan, with a provisional estimate for offscreen rows.
+        if p.scroll.item_count() != rows.len() {
+            let old = p.scroll.logical_scroll_top();
+            p.scroll
+                .reset_with_uniform_height(rows.len(), px(metrics::PROFILE_ROW));
+            p.scroll.scroll_to(old);
+        }
+        if let Some(index) = p.reveal.take().filter(|index| *index < rows.len()) {
+            p.scroll.scroll_to_reveal_item(index);
+        }
         if count > 0 {
-            let mut group_index = 0;
-            for entry in rows {
-                list = list.child(match entry {
-                    ProfileRow::Entry(profile) => self.profile_row(profile, cx),
-                    ProfileRow::Group {
-                        name,
-                        count,
-                        collapsed,
-                    } => {
-                        let focus = groups.is_focused(w) && group_index == p.controls.group;
-                        group_index += 1;
-                        self.group_heading(name, count, collapsed, filtering, focus, cx)
-                    }
-                })
-            }
+            list = list.child(
+                gpui::list(
+                    p.scroll.clone(),
+                    cx.processor(move |d, index: usize, w, cx| match &rows[index] {
+                        ProfileRow::Entry(id) => {
+                            let Some(profile) = d.profiles.book.get(*id) else {
+                                return div().into_any_element();
+                            };
+                            d.profile_row(profile, cx).into_any_element()
+                        }
+                        ProfileRow::Group {
+                            name,
+                            count,
+                            collapsed,
+                            ordinal,
+                        } => {
+                            let controls = &d.profiles.controls;
+                            let focused = controls.handle(Area::Groups).is_focused(w)
+                                && controls.group == *ordinal;
+                            d.group_heading(name, *count, *collapsed, filtering, focused, cx)
+                                .into_any_element()
+                        }
+                    }),
+                )
+                .flex_1()
+                .min_h_0()
+                .w_full(),
+            );
         } else if p.load_error.is_none() {
             list = list.child(
                 col()

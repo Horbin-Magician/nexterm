@@ -179,13 +179,14 @@ pub(super) enum Navigation {
     Quit,
 }
 
-pub(super) enum ProfileRow<'a> {
+pub(super) enum ProfileRow {
     Group {
-        name: &'a str,
+        name: String,
+        ordinal: usize,
         count: usize,
         collapsed: bool,
     },
-    Entry(&'a Profile),
+    Entry(ProfileId),
 }
 
 pub(super) struct Profiles {
@@ -195,7 +196,8 @@ pub(super) struct Profiles {
     pub search: Entity<Field>,
     pub collapsed: HashSet<String>,
     pub highlighted: Option<ProfileId>,
-    pub scroll: ScrollHandle,
+    pub scroll: gpui::ListState,
+    pub reveal: std::cell::Cell<Option<usize>>,
     pub pending: Option<Navigation>,
     pub decision: crate::ui::DecisionFocus,
     return_focus: Option<FocusHandle>,
@@ -220,7 +222,8 @@ impl Profiles {
             search,
             collapsed: HashSet::new(),
             highlighted: None,
-            scroll: ScrollHandle::new(),
+            scroll: gpui::ListState::new(0, ListAlignment::Top, px(64.)),
+            reveal: Default::default(),
             pending: None,
             decision: Default::default(),
             return_focus: None,
@@ -247,7 +250,7 @@ impl Profiles {
 
     pub fn reset_results(&mut self) {
         self.highlighted = None;
-        self.scroll.scroll_to_top_of_item(0);
+        self.reveal_result(0);
     }
 
     pub fn clear_search(&mut self, cx: &mut App) {
@@ -256,20 +259,21 @@ impl Profiles {
     }
 
     /// Navigation and rendering must agree on which entries are visible.
-    pub fn rows(&self, cx: &App) -> (usize, Vec<ProfileRow<'_>>) {
+    pub fn rows(&self, cx: &App) -> (usize, Vec<ProfileRow>) {
         let search = self.search.read(cx).text().trim();
         let matches = self.book.filtered(search);
         let mut rows = Vec::new();
-        for group in matches.chunk_by(|a, b| a.group == b.group) {
+        for (ordinal, group) in matches.chunk_by(|a, b| a.group == b.group).enumerate() {
             let name = &group[0].group;
             let collapsed = search.is_empty() && self.collapsed.contains(name);
             rows.push(ProfileRow::Group {
-                name,
+                name: name.clone(),
+                ordinal,
                 count: group.len(),
                 collapsed,
             });
             if !collapsed {
-                rows.extend(group.iter().copied().map(ProfileRow::Entry));
+                rows.extend(group.iter().map(|entry| ProfileRow::Entry(entry.id)));
             }
         }
         (matches.len(), rows)
@@ -281,7 +285,7 @@ impl Profiles {
             .iter()
             .enumerate()
             .filter_map(|(index, row)| match row {
-                ProfileRow::Entry(p) => Some((index, p.id)),
+                ProfileRow::Entry(id) => Some((index, *id)),
                 ProfileRow::Group { .. } => None,
             })
             .collect();
@@ -305,8 +309,7 @@ impl Profiles {
     }
 
     fn reveal_result(&self, index: usize) {
-        self.scroll
-            .scroll_to_item(index + usize::from(self.load_error.is_some()));
+        self.reveal.set(Some(index));
     }
 
     fn clear_feedback(&mut self) {
@@ -519,9 +522,9 @@ impl Workspace {
                                 p.clear_search(cx);
                             }
                             if let Some(index) = p.rows(cx).1.iter().position(
-                                |row| matches!(row, ProfileRow::Entry(item) if item.id == id),
+                                |row| matches!(row, ProfileRow::Entry(item) if *item == id),
                             ) {
-                                p.scroll.scroll_to_item(index);
+                                p.reveal_result(index);
                             }
                             p.notice = Some("会话已保存".into());
                         }

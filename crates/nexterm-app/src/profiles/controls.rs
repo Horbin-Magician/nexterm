@@ -187,7 +187,7 @@ impl Profiles {
             .into_iter()
             .enumerate()
             .filter_map(|(index, row)| match row {
-                ProfileRow::Group { name, .. } => Some((index, name.to_string())),
+                ProfileRow::Group { name, .. } => Some((index, name)),
                 _ => None,
             })
             .collect()

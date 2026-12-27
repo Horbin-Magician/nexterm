@@ -16,7 +16,7 @@ async def launch(exe: Path, step: str, root: Path, output: Path):
     print(f"Opening GPUI window for {step}", flush=True)
     process = subprocess.Popen([str(exe), "--profile-" + step, str(root), str(output)])
     try:
-        code = await asyncio.to_thread(process.wait, timeout=None if step == "demo" else 90)
+        code = await asyncio.to_thread(process.wait, timeout=None if step == "demo" else 180 if step == "many" else 90)
     finally:
         if process.poll() is None:
             process.kill()

@@ -269,10 +269,11 @@ async fn test_password(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Resul
     let expected = fs::read_to_string(root.join("fingerprint"))?;
     let selected = find_profile(ui, cx, "开发机 Web")?;
     press(cx, FIND).await?;
-    ui.update_in(cx, |app, _, cx| {
-        app.profiles.collapsed.insert("开发环境".into());
-        cx.notify();
-    })?;
+    press(cx, "shift-tab").await?;
+    ensure!(ui.update_in(cx, |d, w, _| d.profiles.controls.active(w))? == Some(Area::Groups));
+    press(cx, "left").await?;
+    ensure!(ui.read_with(cx, |d, _| d.profiles.collapsed.contains("开发环境"))?);
+    press(cx, FIND).await?;
     press(cx, "down").await?;
     let archive = find_profile(ui, cx, "归档服务器")?;
     ensure!(
@@ -687,6 +688,11 @@ async fn many(ui: &Desk, cx: &mut Cx, out: &Path) -> Result<()> {
     text(cx, "node").await?;
     press(cx, "up").await?;
     capture(cx, out, "many-last.png").await?;
+    super::targets::check_candidate(cx)?;
+    press(cx, "down").await?;
+    settle(cx).await;
+    super::targets::check_candidate(cx)?;
+    press(cx, "up").await?;
     press(cx, "enter").await?;
     ensure!(
         ui.read_with(cx, |d, cx| d
