@@ -63,6 +63,21 @@ Mac 空历史组第 10 轮首次滚动时，RSS 增加超过 10 MB，从那时�
 
 [Windows 桌面](windows-server/0d59485/results.tsv)与[Mac 桌面](macos-arm64/0d59485/results.tsv)均为 32/32。两轮 Q08 客户端峰值差分别为 [−0.191 MiB](windows-server/0d59485/q08/summary.txt)和 [+7.547 MiB](macos-arm64/0d59485/q08/summary.txt)。[Windows 10 GiB](windows-server/0d59485/q08/10GiB/file-large.txt)使用稀疏源和服务端，[Mac 10 GiB](macos-arm64/0d59485/q08/10GiB/file-large.txt)使用普通文件，测试服务双向限速 64 MiB/s。完整传输字节数与三端摘要均已核验。
 
+## f869cba 的 128 行初始历史
+
+在 9d6c20f 限制新窗格第一次分配的历史行数之后，两台托管机分别从空历史和预填 180 行起步。每组运行 72 轮，间隔 20 秒。逐项核对周期序号、文件摘要和 5 个会话，关闭后会话、任务归零。每个链接收录样本、窗格状态与程序摘要。
+
+| 平台与作业 | 起始状态 | 历史行数 | 第 9 到 10 轮 RSS 之差 | 首末各六轮中位值（字节） | 变化 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [Windows Server](https://github.com/Horbin-Magician/nexterm/actions/runs/52173479166/job/161343052358) | [空](windows-server/f869cba/q09/cold/) | 0 → 126 | +2,035,712 | 46,811,136 / 19,886,080 | −57.518% |
+| Windows Server | [预填](windows-server/f869cba/q09/warm/) | 163 → 307 | −4,964,352 | 56,330,240 / 19,904,512 | −64.665% |
+| [macOS](https://github.com/Horbin-Magician/nexterm/actions/runs/52173479166/job/161343052383) | [空](macos-arm64/f869cba/q09/cold/) | 0 → 126 | +7,651,328 | 93,732,864 / 103,677,952 | **+10.610%** |
+| macOS | [预填](macos-arm64/f869cba/q09/warm/) | 163 → 307 | +196,608 | 104,144,896 / 105,889,792 | +1.675% |
+
+Mac 空历史组第 10 轮的增量小于 0d59485，首末两组中位值的变化仍超过 10%。这 72 轮未越过 128 行的下一次扩容。另见 [Windows 11 的 160 轮对照](windows-x64/addf6e3/README.md#应用内重复传输与重连)。这些结果均不满足 Q09 时长。
+
+[Windows](windows-server/f869cba/results.tsv)与[Mac](macos-arm64/f869cba/results.tsv)另跑了 32 组桌面测试，各 31 组通过。M0 启动时引用了测试组合命令未定义的 `gui` 选项。71ae0fd 修正了参数读取，[后续](#99335cd-的窗口激活对照)两端 32 组均通过。
+
 ## 99335cd 的窗口激活对照
 
 [Windows Server](https://github.com/Horbin-Magician/nexterm/actions/runs/52177068521/job/161351447033) 和 [Mac](https://github.com/Horbin-Magician/nexterm/actions/runs/52177068521/job/161351447038) 各用同一份 Release 测试程序先在后台测量，再用前台窗口重复。记录窗口在滚动起止时是否激活，仅统计 30 秒内不同的实际绘制位置。每行链接均含输入与帧统计、100 次键盘回显和输出负载结果。

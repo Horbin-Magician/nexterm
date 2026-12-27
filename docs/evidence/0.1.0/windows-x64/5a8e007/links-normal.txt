@@ -1,0 +1,21 @@
+Nexterm 0.1.0 (ui-smoke) 2526cd8f04888a3d71f9eb52f8532d257464e59b09da971dff7ffddfa6125a14
+Observed Nexterm window 2240x1400
+Client 1120.0x700.0 at 2.0x
+SSH authenticated, PTY and SFTP opened
+Terminal input delivered
+SSH PTY on login 95x26, after first command 95x26
+File manager opened
+SFTP transfer preview requested
+SFTP directory download
+Downloaded SHA-256 7c5925d97f58a267ce1af97676b978d8667799b980d4154e0fd7d29e512d9356
+File manager opened
+SFTP transfer preview requested
+SFTP directory upload
+Uploaded SHA-256 7c5925d97f58a267ce1af97676b978d8667799b980d4154e0fd7d29e512d9356
+SSH closed
+Observed Nexterm window 2240x1400
+Client 1120.0x700.0 at 2.0x
+Observed Nexterm window 2240x1400
+Client 1120.0x700.0 at 2.0x
+PASS --uri opens an unsaved draft, cancellation, discard and invalid query rejection
+PASS native input, one login, SFTP round trip, clean exit, profiles preserved
