@@ -31,6 +31,12 @@ def exercise(window, root, wait, events):
         for action in actions:
             window.key(action)
 
+    def picker(action):
+        result = window.call("picker-" + action).strip()
+        if result:
+            print(result, flush=True)
+        time.sleep(.28)
+
     def opened():
         wait("Observed the app's file dialog", lambda: panel() == "open")
         time.sleep(.7)
@@ -57,13 +63,13 @@ def exercise(window, root, wait, events):
         keys("remote", "space")  # Show files
     keys("tab", "tab", "down", "down", "enter")  # Third row, after the two folders
     opened()
-    keys("escape")
+    picker("cancel")
     closed()
     if suggested.exists() or "read-sample" in events():
         raise AssertionError("save panel cancel started a transfer")
     keys("escape", "toolbar", "tab", "tab", "down", "down", "enter")
     opened()
-    keys("enter")
+    picker("save")
     closed()
     wait("Suggested filename downloaded", suggested.is_file)
     assert suggested.read_bytes() == source.read_bytes() and events().count("read-sample") == 1
@@ -71,7 +77,7 @@ def exercise(window, root, wait, events):
     # A completed download adds a transfer card to the Tab cycle.
     keys("escape", "toolbar", "tab", "space")
     opened()
-    keys("escape")
+    picker("cancel")
     closed()
     if set(remote.iterdir()) != before:
         raise AssertionError("open panel cancel changed remote files")
@@ -85,13 +91,14 @@ def exercise(window, root, wait, events):
     opened()
     # Never click Upload until the OS itself reports just our fixture files.
     try:
-        keys("downloads")
+        picker("downloads")
         time.sleep(.7)
-        keys("all", "copy")
+        picker("all")
+        picker("copy")
         selection = window.call("selection", *map(str, paths)).strip()
         if selection != "verified":
             raise RuntimeError(f"unexpected file selection in NSOpenPanel: {selection}")
-        keys("enter")
+        picker("upload")
         closed()
         wait("Multi-select upload", lambda: all((remote / p.name).is_file() for p in paths))
         assert set(remote.iterdir()) == before | {remote / p.name for p in paths}

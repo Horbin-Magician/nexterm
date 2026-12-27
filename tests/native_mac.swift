@@ -11,7 +11,10 @@ func stop(_ text: String) -> Never {
 }
 
 let pid = pid_t(CommandLine.arguments[1])!
-let action = CommandLine.arguments[2]
+let requested = CommandLine.arguments[2]
+let picker = requested.hasPrefix("picker-")
+let action = picker ? String(requested.dropFirst("picker-".count)) : requested
+var recipient = pid
 guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else {
     stop("Nexterm process exited")
 }
@@ -41,7 +44,7 @@ func clients() -> [CGRect] {
 
 // Save/Open panels can be backed by an XPC service. Query only the AX
 // application associated with our PID. Do not ask for new permissions.
-if action == "panel" {
+if action == "panel" || picker {
     guard AXIsProcessTrusted() else { print("unavailable"); exit(0) }
     func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
         var value: CFTypeRef?
@@ -76,8 +79,51 @@ if action == "panel" {
     let count = clients().count
     let extra = list.count == 2 && count == 1
     let status = dialog || extra ? "open" : list.count == 1 && count == 1 ? "closed" : "unknown"
-    print(status, "clients=\(count)", shape.joined(separator: ","))
-    exit(0)
+    if !picker {
+        print(status, "clients=\(count)", "active=\(app.isActive)", shape.joined(separator: ","))
+        exit(0)
+    }
+    guard status == "open", ["save", "cancel", "upload", "downloads", "all", "copy"].contains(action)
+        else { stop("No file panel for this action") }
+
+    // The system can host the picker in a different process. Traverse only
+    // windows belonging to our app, and only press a named panel button.
+    let titles: [String: Set<String>] = [
+        "cancel": ["Cancel", "取消"], "save": ["Save", "保存"],
+        "upload": ["Upload", "上传", "Open", "打开"],
+    ]
+    var pending = list
+    var seen = Set<CFHashCode>()
+    var roles: [String: Int] = [:]
+    var matches: [AXUIElement] = []
+    var hosts = Set<pid_t>()
+    while let element = pending.popLast(), seen.count < 600 {
+        guard seen.insert(CFHash(element)).inserted else { continue }
+        let role = attribute(element, "AXRole") as? String ?? "-"
+        roles[role, default: 0] += 1
+        var owner: pid_t = 0
+        if AXUIElementGetPid(element, &owner) == .success && owner > 0 && owner != pid,
+           let host = NSRunningApplication(processIdentifier: owner),
+           host.bundleIdentifier?.lowercased() == "com.apple.appkit.xpc.openandsavepanelservice" {
+            hosts.insert(owner)
+        }
+        if role == "AXButton", let names = titles[action],
+           let title = attribute(element, "AXTitle") as? String, names.contains(title) {
+            matches.append(element)
+        }
+        let children = attribute(element, "AXChildren") as? [AXUIElement] ?? []
+        pending.append(contentsOf: children)
+    }
+    print("Picker", action, "roles", roles, "buttons", matches.count, "hosts", hosts.count)
+    guard matches.count <= 1, hosts.count <= 1 else { stop("Ambiguous picker target") }
+    if let button = matches.first {
+        let result = AXUIElementPerformAction(button, "AXPress" as CFString)
+        guard result == .success else { stop("AXPress failed: \(result.rawValue)") }
+        print("Pressed", action)
+        exit(0)
+    }
+    if let host = hosts.first { recipient = host }
+
 }
 if action == "selection" {
     // Only return a match for the complete set of known, disposable files.
@@ -112,7 +158,7 @@ guard canPost else { stop("Event posting not granted") }
 
 func post(_ event: CGEvent?) {
     guard let event = event, !app.isTerminated else { stop("Missing event or application") }
-    event.postToPid(pid)
+    event.postToPid(recipient)
     Thread.sleep(forTimeInterval: 0.025)
 }
 
@@ -125,8 +171,8 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
 }
 
 switch action {
-case "enter": key(36)
-case "escape": key(53)
+case "enter", "save", "upload": key(36)
+case "escape", "cancel": key(53)
 case "files": key(5, [.maskCommand, .maskShift])
 case "all": key(0, [.maskCommand])
 case "copy": key(8, [.maskCommand])
