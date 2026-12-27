@@ -188,6 +188,34 @@ fn trace_positions(
     Ok((count, max_gap))
 }
 
+// This timer is only used by the test input generator. With an 8 ms
+// sleep, event intervals frequently exceeded 70 ms on the virtual Mac.
+// Use an absolute Mach deadline there without changing thread priority.
+#[cfg(target_os = "macos")]
+fn wait_for_wheel(target: Instant) {
+    use mach2::mach_time::{mach_absolute_time, mach_timebase_info, mach_wait_until};
+    let mut scale = mach_timebase_info::default();
+    // SAFETY: scale is an initialized, writable timebase structure.
+    assert_eq!(unsafe { mach_timebase_info(&mut scale) }, 0);
+    assert!(scale.numer != 0 && scale.denom != 0);
+    let delay = target.saturating_duration_since(Instant::now());
+    if delay.is_zero() {
+        return;
+    }
+    let ticks = (delay.as_nanos() * u128::from(scale.denom)).div_ceil(u128::from(scale.numer));
+    // SAFETY: the argument is an absolute time in the same clock domain.
+    let status = unsafe {
+        let end = mach_absolute_time().saturating_add(u64::try_from(ticks).unwrap());
+        mach_wait_until(end)
+    };
+    assert_eq!(status, 0, "wheel timer interrupted");
+}
+
+#[cfg(not(target_os = "macos"))]
+fn wait_for_wheel(target: Instant) {
+    std::thread::sleep(target.saturating_duration_since(Instant::now()));
+}
+
 // Measure actual distinct painted scroll positions. Do not count queued
 // wheel events, draws of the same frame or unrelated UI repaints.
 async fn scrolling(ui: &Desk, tab: &Ui, cx: &mut Cx, out: &Path) -> Result<String> {
@@ -211,14 +239,13 @@ async fn scrolling(ui: &Desk, tab: &Ui, cx: &mut Cx, out: &Path) -> Result<Strin
     let begin = Instant::now();
     let duration = Duration::from_secs(30);
     // The Windows async timer can round 8 ms to a ~16 ms timeout.
-    // Use Rust's high resolution thread timer for this synthetic 125 Hz
-    // mouse. Do not change the system clock resolution or spin the CPU.
+    // Do not change the system clock resolution or spin the CPU.
     let source = runtime.spawn_blocking(move || {
         let mut next = begin;
         let period = Duration::from_millis(8);
         let mut produced = 0;
         loop {
-            std::thread::sleep(next.saturating_duration_since(Instant::now()));
+            wait_for_wheel(next);
             let at = Instant::now();
             next += period;
             if next <= at {

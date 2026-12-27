@@ -15,7 +15,7 @@ name = "key_echo"
 required-features = ["ui-smoke"]
 
 [features]
-ui-smoke = ["gpui_platform/test-support"]
+ui-smoke = ["gpui_platform/test-support", "dep:mach2"]
 
 [dependencies]
 i18n.workspace = true
@@ -42,6 +42,7 @@ tempfile.workspace = true
 tray-icon = { version = "0.29", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+mach2 = { version = "0.6", optional = true }
 image = {version = "0.25", default-features = false, features = ["png"]}
 
 [target.'cfg(windows)'.dependencies]
