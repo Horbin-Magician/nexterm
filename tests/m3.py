@@ -20,6 +20,9 @@ import sparse_fixture
 PAYLOAD = "部署 包.bin"
 FOLDER = "项目 资料"
 LARGE = "大文件.bin"
+# Reserve a long enough interval for 100 independent GUI echo samples
+# on a slow display. Apply the same rate to both Q08 sizes.
+PACED_MIB = 64
 
 
 def digest(path):
@@ -79,7 +82,9 @@ async def server(root, args, target):
             yield
     else:
         peer = sparse_fixture.SparsePeer() if args.large and args.sparse else None
-        async with fixture(root, write_delay=0 if args.large else 0.006, sparse_peer=peer):
+        rate = PACED_MIB * 1024**2 if args.large and args.paced else 0
+        async with fixture(root, write_delay=0 if args.large else 0.006, sparse_peer=peer,
+                           sftp_bytes_per_sec=rate):
             yield peer
 
 
@@ -221,6 +226,8 @@ async def run(args):
                 for name in ("connection", "authenticated", "shell", "sftp"):
                     assert events[name] == expected, (name, events)
                 if args.large:
+                    if args.paced:
+                        summary += f"\nSFTP test server limited to {PACED_MIB} MiB/s in both directions."
                     assert not list(root.rglob("*.part"))
                     if sparse_peer is not None:
                         summary += "\n" + sparse_peer.check(args.gib * 1024**3)
@@ -238,6 +245,8 @@ if __name__ == "__main__":
     backend = parser.add_mutually_exclusive_group()
     backend.add_argument("--linux", action="store_true", help="real internal-sftp in an isolated OpenSSH guest")
     backend.add_argument("--large", action="store_true", help="1 GiB in each direction, needs 4 GiB free")
+    parser.add_argument("--paced", action="store_true",
+                        help="limit the --large SFTP fixture to 64 MiB/s for slower displays")
     parser.add_argument("--sparse", action="store_true",
                         help="use sparse test files with --large, full SFTP byte count required")
     parser.add_argument("--gib", choices=(1, 10), type=int, default=1)
@@ -248,6 +257,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not args.linux and (args.fetch or args.qemu):
         parser.error("--fetch and --qemu apply to --linux")
+    if args.paced and not args.large:
+        parser.error("--paced requires --large")
     if args.sparse and not args.large:
         parser.error("--sparse requires --large")
     if args.demo and args.large:

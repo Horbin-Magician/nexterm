@@ -39,7 +39,8 @@ def smoke_output(target: Path, suite: str) -> Path:
 
 
 @asynccontextmanager
-async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *, bind="127.0.0.1", sparse_peer=None):
+async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *,
+                  bind="127.0.0.1", sparse_peer=None, sftp_bytes_per_sec=0):
     # AsyncSSH canonicalizes its chroot. macOS temp paths often start with
     # /var, a symlink to /private/var. Compare fault targets in the same
     # namespace so CLOSE actually performs the requested mutation.
@@ -148,7 +149,16 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
             super().__init__(channel, chroot=str(remote))
             sftp_channel = channel
             self.read_pass = 0
+            self.sftp_due = 0.
             record("sftp")
+
+        async def pace(self, size):
+            # Share a budget across pipelined requests. Allow a small burst
+            # instead of waking a coarse OS timer for every packet.
+            now = asyncio.get_running_loop().time()
+            self.sftp_due = max(now - .015, self.sftp_due) + size / sftp_bytes_per_sec
+            if self.sftp_due - now >= .015:
+                await asyncio.sleep(self.sftp_due - now)
 
         # Integration tests enable individual faults with marker files in
         # the parent of the SFTP root. A demo client cannot create them.
@@ -200,11 +210,15 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
             if (root / "slow-read").exists():
                 await asyncio.sleep(0.004)
             data = super().read(file_obj, offset, size)
+            if sftp_bytes_per_sec:
+                await self.pace(len(data))
             if sparse_peer is not None:
                 sparse_peer.downloaded += len(data)
             return data
 
         async def write(self, file_obj, offset, data):
+            if sftp_bytes_per_sec:
+                await self.pace(len(data))
             if offset == 0 and (root / "stage-group").exists():
                 record("draft-write")
             if sparse_peer is not None:

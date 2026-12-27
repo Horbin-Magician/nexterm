@@ -32,7 +32,7 @@ cargo build --workspace --release --locked
 
 - `tests/m0.py` 启动受控的 AsyncSSH 和文件服务，按测试分别创建主机和用户密钥。它单独运行依赖该服务的 `loopback` 测试。默认 Rust 测试输出中的忽略项应按用途分开执行。可将环境变量 `RUST_TEST_THREADS` 设为 `4` 限制并行量。
 - 需要图形桌面时运行 `python tests/desktop.py`，或用 `python tests/desktop.py --only m5 m6 m8-manage` 选择一组。`NEXTERM_SMOKE_COMPACT=1` 可复测 1024 × 653 窗口。界面基线另见[设计回归](docs/design/validation.md)。使用受控桌面，避免测试期间操作测试窗口。
-- `python tests/desktop.py --large` 加入 1 和 10 GiB 往返。普通数据约需 31 GiB 临时空间。可选 `--sparse` 降到约 12 GiB，仍会实际传输和校验全部字节。磁盘不足时检查 `results.tsv` 中的跳过记录。
+- `python tests/desktop.py --large` 加入 1 和 10 GiB 往返。普通数据约需 31 GiB 临时空间。macOS 托管机加 `--paced`，使两种文件大小的 SFTP 测试服务均限速 64 MiB/s，给 100 次独立回显留出时间。默认不限速。可选 `--sparse` 降到约 12 GiB，仍会实际传输和校验全部字节。磁盘不足时检查 `results.tsv` 中的跳过记录。
 - Windows 外部输入回归先用 `cargo build --locked --features ui-smoke --bin nexterm`，再运行 `python tests/native_window.py`。脚本仅向自己的测试窗口投递按键和点击，临时目录作为会话配置与下载起点。实际发行 ZIP 的 `--packaged` 路径限单独的 GitHub 托管作业，使用一次性账户。macOS 先[检查事件权限](https://developer.apple.com/documentation/coregraphics/cgpreflightposteventaccess%28%29)再向[本次程序](https://developer.apple.com/documentation/coregraphics/cgevent/posttopid%28_%3A%29)投递。权限缺失时只确认 CLI 启动没有自动登录、程序退出并保留配置，额外操作明确记录为跳过。
 - 性能、稳定性、Windows Credential Manager 与 macOS Keychain、受限 QEMU Linux 来宾复测见[平台验证](docs/verification.md)。凭据库用例仅在可用的隔离账户中执行。`--fetch` 需要联网下载固定摘要的来宾资源。
 - 窗口脚本会重新构建启用 `ui-smoke` 的可执行文件。`--prebuilt` 只接受同版本的 Release 测试程序。`tests/quality.py` 还需要以相同参数构建 `--example key_echo`。发布前重新执行普通的 `cargo build --workspace --release --locked`。
@@ -59,7 +59,7 @@ python packaging/build.py
 
 各平台写入 `dist`，包含 ZIP、MSI 或 DMG 及清单。把同一次提交的两套产物放在一个干净的 `dist`，运行 `python packaging/verify.py` 校验版本、架构、锁文件摘要、实际文件及 ZIP 内容，生成 `SHA256SUMS`。本机默认只验证包内容与程序版本。真实安装、卸载和故障模拟仅在专用 GitHub 托管环境运行。
 
-分支构建与 Pull Request 不创建 Release。维护者可在 Actions 手动启用 `desktop_metrics` 运行桌面与性能检查，或在分支推送的最后一条提交信息加入 `[desktop-metrics]`。同时加 `[desktop-soak]` 可把加速回收测试从 3 轮扩到 72 轮，仍然不等同于 72 小时。仅推送形如 `vX.Y.Z` 且匹配项目版本的发布标签才进入发布流程。发布说明位于 `docs/releases/vX.Y.Z.md`。
+分支构建与 Pull Request 不创建 Release。维护者可在 Actions 手动启用 `desktop_metrics` 运行桌面与性能检查，或在分支推送的最后一条提交信息加入 `[desktop-metrics]`。同时加 `[desktop-soak]` 会运行两组各 72 轮、间隔 20 秒的加速回收测试。第二组用 `--warm-history` 预先填入滚动历史以比较缓存占用。两者均不满足 72 小时验收条件。仅推送形如 `vX.Y.Z` 且匹配项目版本的发布标签才进入发布流程。发布说明位于 `docs/releases/vX.Y.Z.md`。
 
 [发布脚本](packaging/publish.py)先检查远端标签与构建提交，再创建 [GitHub 草稿](https://cli.github.com/manual/gh_release_create)。公开前比对每个[附件](https://docs.github.com/en/rest/releases/assets)的状态、名称、大小和 SHA-256，重新下载校验，并复核提交和附件列表。可用 `python tests/release_publish.py` 在本地离线检查发布和恢复行为。
 
