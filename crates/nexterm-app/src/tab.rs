@@ -163,7 +163,7 @@ impl Tab {
                 self.retry_focus = Default::default();
             }
             self.retry_secret.update(cx, |field, cx| {
-                field.take(cx);
+                field.clear_secret(Some("切换页面后已清空凭据"), cx);
             });
             self.files.close_details();
             self.files.leave_tools();

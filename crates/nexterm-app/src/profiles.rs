@@ -102,7 +102,9 @@ impl Editor {
         for field in [&value.host, &value.port, &value.user] {
             cx.subscribe(field, |ui, _, _: &Edited, cx| {
                 if !ui.profiles.editor.secret.read(cx).text().is_empty() {
-                    ui.profiles.editor.clear_secret(cx);
+                    ui.profiles
+                        .editor
+                        .clear_secret(Some("连接目标已更改，凭据已清空"), cx);
                 }
             })
             .detach();
@@ -156,16 +158,14 @@ impl Editor {
         ] {
             field.update(cx, |f, cx| f.set(text, cx));
         }
-        self.clear_secret(cx);
+        self.clear_secret(None, cx);
         self.id = item.map_or_else(ProfileId::new_v4, |p| p.id);
         self.method = item.map_or(Method::Password, |p| p.auth);
         self.identity = item.and_then(|p| p.key_path.clone());
     }
 
-    pub fn clear_secret(&self, cx: &mut App) {
-        self.secret.update(cx, |f, cx| {
-            f.take(cx);
-        });
+    pub fn clear_secret(&self, reason: Option<&'static str>, cx: &mut App) {
+        self.secret.update(cx, |f, cx| f.clear_secret(reason, cx));
     }
 }
 
@@ -424,7 +424,7 @@ impl Workspace {
                     let name = p.editor.name.read(cx).text().trim();
                     let name = format!("{} 副本", if name.is_empty() { &item.name } else { name });
                     p.editor.id = ProfileId::new_v4();
-                    p.editor.clear_secret(cx);
+                    p.editor.clear_secret(Some("复制会话时未复制凭据"), cx);
                     p.editor.name.update(cx, |field, cx| field.set(&name, cx));
                     p.editor.name.read(cx).clone_focus().focus(window, cx);
                 }
@@ -569,7 +569,9 @@ impl Workspace {
                 match result {
                     Ok(Some(paths)) => {
                         ui.profiles.editor.identity = paths.into_iter().next();
-                        ui.profiles.editor.clear_secret(cx);
+                        ui.profiles
+                            .editor
+                            .clear_secret(Some("私钥文件已更改，口令已清空"), cx);
                         ui.profiles.clear_feedback();
                     }
                     Err(err) => ui.profiles.error = Some(Issue::at(Slot::Identity, err)),

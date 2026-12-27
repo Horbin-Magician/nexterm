@@ -80,7 +80,7 @@ async fn setup(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path, demo: bool) -> R
         if demo {
             e.method = Method::Key;
             e.identity = Some(root.join("client_key"));
-            e.clear_secret(cx);
+            e.clear_secret(None, cx);
         }
         cx.notify();
     })?;
@@ -125,6 +125,11 @@ async fn setup(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path, demo: bool) -> R
             && app.profiles.editor.secret.read(cx).text().is_empty())?,
         "credential followed the edited account"
     );
+    ensure!(ui.read_with(
+        cx,
+        |app, cx| app.profiles.editor.secret.read(cx).placeholder() == "连接目标已更改，凭据已清空"
+    )?);
+    capture(cx, out, "credential-cleared.png").await?;
     navigate(ui, cx, Navigation::Quit)?;
     ensure!(
         ui.read_with(cx, |app, _| app.profiles.pending == Some(Navigation::Quit))?,
@@ -135,6 +140,9 @@ async fn setup(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path, demo: bool) -> R
     press(cx, "tab").await?;
     keyboard_form(ui, cx, &form.port.to_string(), out).await?;
     text(cx, "test-only-credential").await?;
+    ensure!(ui.read_with(cx, |app, cx| {
+        app.profiles.editor.secret.read(cx).placeholder().is_empty()
+    })?);
     saved(ui, cx, 1).await?;
     for (idx, (name, group, key)) in [
         ("构建节点", "开发环境", "client_key"),
@@ -764,6 +772,7 @@ async fn keyboard_form(ui: &Desk, cx: &mut Cx, port: &str, out: &Path) -> Result
             let p = &d.profiles;
             p.editor.method == Method::Key
                 && p.editor.secret.read(cx).text().is_empty()
+                && p.editor.secret.read(cx).placeholder() == "认证方式已切换，凭据已清空"
                 && p.controls.active(w) == Some(Area::Identity)
         })?,
         "keyboard auth change missed the picker or retained a secret"

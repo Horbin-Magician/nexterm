@@ -122,7 +122,9 @@ impl Workspace {
                     .read(cx)
                     .clone_focus()
                     .is_focused(window);
-                self.profiles.editor.clear_secret(cx);
+                self.profiles
+                    .editor
+                    .clear_secret(Some("离开会话页后已清空凭据"), cx);
                 self.profiles.pending = None;
             }
             Pane::Queue => self.queue.blur(),

@@ -12,6 +12,7 @@ pub struct Field {
     focus: FocusHandle,
     value: Zeroizing<String>,
     hint: &'static str,
+    cleared: Option<&'static str>,
     secret: bool,
     leading: Option<&'static str>,
     cursor: usize,
@@ -47,6 +48,7 @@ impl Field {
             focus: cx.focus_handle().tab_index(index).tab_stop(true),
             value: Zeroizing::new(value.to_string()),
             hint,
+            cleared: None,
             secret,
             leading: None,
             cursor: value.len(),
@@ -80,6 +82,7 @@ impl Field {
     }
 
     pub fn set(&mut self, value: &str, cx: &mut Context<Self>) {
+        self.cleared = None;
         self.value = Zeroizing::new(value.to_owned());
         self.cursor = value.len();
         self.anchor = self.cursor;
@@ -88,7 +91,21 @@ impl Field {
         cx.notify();
     }
 
+    /// Explain a clear only while this field remains empty. The message
+    /// never contains the credential, its length or its target.
+    pub fn clear_secret(&mut self, reason: Option<&'static str>, cx: &mut Context<Self>) {
+        debug_assert!(self.secret);
+        if !self.take(cx).is_empty() {
+            self.cleared = reason;
+        }
+    }
+
+    pub fn placeholder(&self) -> &'static str {
+        self.cleared.unwrap_or(self.hint)
+    }
+
     pub fn take(&mut self, cx: &mut Context<Self>) -> Zeroizing<String> {
+        self.cleared = None;
         self.marked = None;
         self.cursor = 0;
         self.anchor = 0;
@@ -133,6 +150,7 @@ impl Field {
         next.push_str(&clean);
         next.push_str(&self.value[dest.end..]);
         if next != self.value {
+            self.cleared = None;
             cx.emit(Edited);
         }
         self.value = next;
@@ -257,7 +275,7 @@ impl Field {
         }
         let empty = self.value.is_empty();
         let content = if empty {
-            self.hint.to_owned()
+            self.placeholder().to_owned()
         } else if self.secret {
             "•".repeat(self.value.chars().count())
         } else {

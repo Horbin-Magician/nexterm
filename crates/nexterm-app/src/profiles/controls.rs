@@ -166,7 +166,8 @@ impl Profiles {
     pub fn change_method(&mut self, method: Method, cx: &mut Context<Workspace>) {
         if method != self.editor.method && !self.busy && self.pending.is_none() {
             self.editor.method = method;
-            self.editor.clear_secret(cx);
+            self.editor
+                .clear_secret(Some("认证方式已切换，凭据已清空"), cx);
             self.clear_feedback();
             cx.notify();
         }
