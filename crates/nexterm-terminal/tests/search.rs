@@ -183,3 +183,31 @@ fn frozen_result_excerpt_is_bounded_utf8_and_stops_at_hard_lines() {
         .matches[0];
     assert_eq!(doc.excerpt(hit).unwrap(), "after");
 }
+
+#[test]
+fn palette_and_cursor_reports_survive_every_split_in_all_codecs() {
+    for encoding in [Encoding::Utf8, Encoding::Gbk, Encoding::Gb18030] {
+        let bytes = encoding
+            .encode(
+                "\x1b[31m红\x1b[94mB\x1b[38;5;202;48;5;238mC\x1b[38;2;12;34;56mD\x1b[0mE\x1b[6n",
+            )
+            .unwrap();
+        for cut in 0..=bytes.len() {
+            let mut codec = Codec::new(encoding);
+            let mut terminal = Terminal::new(Size::default());
+            let mut reply = terminal.feed(&codec.decode(&bytes[..cut], false));
+            reply.extend(terminal.feed(&codec.decode(&bytes[cut..], true)));
+            let f = terminal.frame();
+            assert_eq!(reply, b"\x1b[1;7R");
+            assert_eq!(f.line(0), "红BCDE");
+            assert_eq!(f.cursor, Some((6, 0)));
+            let row = &f.rows[0];
+            assert_eq!(row[0].style.foreground, 0xf57c85);
+            assert_eq!(row[1].style.foreground, 0xa4c6ff);
+            assert_eq!(row[2].style.foreground, 0xff5f00);
+            assert_eq!(row[2].style.background, 0x444444);
+            assert_eq!(row[3].style.foreground, 0x0c2238);
+            assert!(row[4].style.default_foreground && row[4].style.default_background);
+        }
+    }
+}
