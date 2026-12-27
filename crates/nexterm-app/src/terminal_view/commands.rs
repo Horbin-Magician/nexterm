@@ -346,11 +346,7 @@ impl Tab {
     }
 
     pub(super) fn zoom_by(&mut self, delta: i32, cx: &mut Context<Self>) {
-        self.surface.zoom = if delta == 0 {
-            0
-        } else {
-            (self.surface.zoom + delta).clamp(-5, 17)
-        };
+        self.surface.adjust_zoom(delta);
         self.terminal_notice(
             i18n::fmt!(
                 "字号 {:.0} px",

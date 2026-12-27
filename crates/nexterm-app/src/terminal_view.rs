@@ -19,7 +19,7 @@ use ime::Composition;
 use menu::Menu;
 use pointer::Drag;
 
-const FONT_SIZE: f32 = 15.;
+const FONT_SIZE: u16 = 15;
 
 #[derive(Clone, Copy)]
 pub(super) struct Geometry {
@@ -103,8 +103,23 @@ impl Surface {
         metrics::prefer_terminal_only(window.viewport_size().width.into(), cell.into())
     }
 
+    fn zoomed_size(&self, steps: i32) -> i32 {
+        (i32::from(self.style.size.unwrap_or(FONT_SIZE)) + steps).clamp(10, 48)
+    }
+
     fn font_size(&self) -> f32 {
-        (self.style.size.map(f32::from).unwrap_or(FONT_SIZE) + self.zoom as f32).clamp(10., 48.)
+        self.zoomed_size(self.zoom) as f32
+    }
+
+    fn adjust_zoom(&mut self, delta: i32) {
+        let steps = if delta == 0 {
+            0
+        } else {
+            (self.zoom + delta).clamp(-5, 17)
+        };
+        // Retain only the visible change. Reversing the wheel at an absolute
+        // limit must resize on the first tick, even with a custom base size.
+        self.zoom = self.zoomed_size(steps) - self.zoomed_size(0);
     }
 
     fn end_drag(&mut self) {
@@ -423,4 +438,32 @@ fn paint_cursor(bounds: Bounds<Pixels>, shape: CursorShape, window: &mut Window)
         _ => return,
     }
     window.paint_quad(fill(caret, rgb(ACCENT)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Surface;
+
+    #[test]
+    fn zoom_reverses_on_the_first_step_at_both_limits() {
+        for base in 10u16..=40 {
+            let mut surface = Surface::default();
+            surface.style.size = Some(base);
+            let size = f32::from(base);
+            for (step, bound) in [(-1, (size - 5.).max(10.)), (1, (size + 17.).min(48.))] {
+                for _ in 0..25 {
+                    surface.adjust_zoom(step);
+                }
+                assert_eq!(surface.font_size(), bound);
+                surface.adjust_zoom(-step);
+                assert_eq!(
+                    surface.font_size(),
+                    bound - step as f32,
+                    "base {base}, step {step}"
+                );
+                surface.adjust_zoom(0);
+                assert_eq!(surface.font_size(), size);
+            }
+        }
+    }
 }

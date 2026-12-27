@@ -393,6 +393,36 @@ pub(super) async fn zoom_extremes(ui: &Ui, cx: &mut Cx, out: &Path) -> Result<()
         press(cx, if mac { "cmd-0" } else { "ctrl-0" }).await?;
         wait_frame(ui, cx, "restore PTY", |f| f.size == initial.size).await?;
     }
+    // Repeated keyboard input at the absolute font limit must not consume
+    // any part of the next wheel event. Exercise both ends of the settings.
+    let saved = ui.read_with(cx, |t, _| t.surface.style.clone())?;
+    let zoom = Modifiers {
+        control: !mac,
+        platform: mac,
+        ..Default::default()
+    };
+    for (base, key, steps, peak, reverse, expected) in [
+        (10, if mac { "cmd--" } else { "ctrl--" }, 3, 15., 1., 16.),
+        (40, if mac { "cmd-=" } else { "ctrl-=" }, 12, 70., -1., 68.),
+    ] {
+        let mut style = saved.clone();
+        style.size = Some(base);
+        ui.update_in(cx, |tab, _, cx| tab.apply_style(style, cx))?;
+        for _ in 0..steps {
+            press(cx, key).await?;
+        }
+        until(ui, cx, "custom zoom limit", |t| {
+            t.surface.grid.is_some_and(|g| g.height == px(peak))
+        })
+        .await?;
+        wheel(cx, initial.point(1, 1), reverse, zoom)?;
+        until(ui, cx, "first reverse wheel step", |t| {
+            t.surface.grid.is_some_and(|g| g.height == px(expected))
+        })
+        .await?;
+    }
+    ui.update_in(cx, |tab, _, cx| tab.apply_style(saved, cx))?;
+    wait_frame(ui, cx, "restore base font", |f| f.size == initial.size).await?;
     Ok(())
 }
 
