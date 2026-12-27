@@ -63,6 +63,10 @@ async fn local_shell_cjk_resize_exit_and_close() {
         if !matches!(ready, Event::Ready | Event::Frame(_)) {
             panic!("unexpected initial state")
         }
+        // Updates prioritizes the latest frame over Ready. A late consumer
+        // can see the entire prompt in the first event and never get another
+        // frame until it issues the resize.
+        let mut first = Some(ready);
         // Observe the first prompt before resizing. Some shells restore their
         // saved dimensions during startup, and PSReadLine can flush early input.
         let mut resized = false;
@@ -70,7 +74,11 @@ async fn local_shell_cjk_resize_exit_and_close() {
         let mut submitted = false;
         let matched = timeout(Duration::from_secs(25), async {
             loop {
-                match events.next().await.expect("PTY worker ended") {
+                let event = match first.take() {
+                    Some(event) => event,
+                    None => events.next().await.expect("PTY worker ended"),
+                };
+                match event {
                     Event::Frame(frame) => {
                         screen = frame.text().replace('\n', "");
                         if !resized {
