@@ -13,6 +13,7 @@ import time
 import tomllib
 import zipfile
 
+import msi
 import window_check
 
 HERE = Path(__file__).resolve().parent
@@ -97,14 +98,8 @@ def windows(tmp, binary):
         raise ValueError("packaged executable changed")
     verify_resources(source, extracted.parent)
     window_check.exercise(extracted)
-    # WiX 3 is available on GitHub's windows-2025 image. Developers can set WIX_BIN.
-    wix = Path(os.getenv("WIX_BIN", Path(os.environ.get("WIX", r"C:\Program Files (x86)\WiX Toolset v3.14")) / "bin"))
-    obj = tmp / "Nexterm.wixobj"
     installer = DIST / f"{BASE}.msi"
-    run(wix / "candle.exe", "-nologo", "-arch", "x64", f"-dSource={source}", f"-dVersion={VERSION}",
-        f"-dIcon={HERE / 'Nexterm.ico'}",
-        "-out", obj, HERE / "Nexterm.wxs")
-    run(wix / "light.exe", "-nologo", "-spdb", "-out", installer, obj)
+    msi.compile_package(source, VERSION, tmp / "Nexterm.wixobj", installer)
     # Only exercise a real install on a disposable hosted CI machine.
     if window_check.hosted():
         destination = Path(os.environ["LOCALAPPDATA"]) / "Nexterm/nexterm.exe"
@@ -139,6 +134,7 @@ def windows(tmp, binary):
         else:
             raise RuntimeError("MSI left an SSH handler behind")
         window_check.preserved()
+        msi.test_upgrade(tmp, source, VERSION, installer, destination, verify_resources)
     return [archive, installer]
 
 
