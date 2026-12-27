@@ -10,7 +10,11 @@ use anyhow::{Context as _, Result, ensure};
 use gpui::*;
 use nexterm_session::{Collision, Operation};
 
-use super::{Cx, Ui, capture, press, settle, terminal, text, until};
+use super::{
+    Cx, Ui, capture, press, settle,
+    targets::{self, Target, click},
+    terminal, text, until,
+};
 use crate::{files::Status, tab::Phase};
 
 const FILE: &str = "部署 包.bin";
@@ -110,24 +114,18 @@ pub(super) async fn entry(ui: &Ui, cx: &mut Cx, name: &str) -> Result<()> {
     .await
 }
 
-// Relative logical pixels. A negative y is measured from the window bottom.
-pub(super) async fn click(cx: &mut Cx, from_right: f32, y: f32) -> Result<()> {
-    settle(cx).await;
-    let size = cx.update(|w, _| w.viewport_size())?;
-    let point = point(
-        size.width - px(from_right),
-        if y < 0. {
-            size.height + px(y)
-        } else {
-            px(y + 36.)
-        },
-    );
-    terminal::drag(cx, point, point, 1, false)?;
-    Ok(())
+fn file_target(ui: &Ui, cx: &mut Cx, name: &str) -> Result<Target> {
+    ui.read_with(cx, |tab, _| {
+        let dir = tab.files.directory.as_ref()?;
+        let index = dir.entries.iter().position(|entry| entry.name == name)?;
+        Some(Target::Entry(tab.id, dir.id, index))
+    })?
+    .context("missing file in the current listing")
 }
 
-pub(super) async fn button(cx: &mut Cx) -> Result<()> {
-    click(cx, 42., -58.).await
+async fn open_folder(ui: &Ui, cx: &mut Cx, name: &str) -> Result<()> {
+    let target = file_target(ui, cx, name)?;
+    click(cx, target).await
 }
 
 pub(super) async fn pick(
@@ -138,22 +136,14 @@ pub(super) async fn pick(
 ) -> Result<()> {
     let target = if let Some(name) = down {
         entry(ui, cx, name).await?;
-        let i = ui
-            .read_with(cx, |app, _| {
-                app.files
-                    .directory
-                    .as_ref()
-                    .and_then(|d| d.entries.iter().position(|e| e.name == name))
-            })?
-            .context("file disappeared")?;
-        (158., 242. + i as f32 * 36.)
+        file_target(ui, cx, name)?
     } else {
-        (51., 82.)
+        Target::Button("upload")
     };
     ui.update_in(cx, |app, _, _| {
         app.files.test_picker = Some(local.map(|p| vec![p]))
     })?;
-    click(cx, target.0, target.1).await?;
+    click(cx, target).await?;
     until(ui, cx, "picker returned", |app| {
         app.files.test_picker.is_none()
     })
@@ -184,21 +174,21 @@ async fn navigation(ui: &Ui, cx: &mut Cx, out: &Path) -> Result<()> {
     pick(ui, cx, None, None).await?;
     ensure!(ui.read_with(cx, |app, _| !app.files.transferring()
         && app.files.report.is_none())?);
-    click(cx, 180., 242.).await?; // docs
+    open_folder(ui, cx, "docs").await?;
     directory(ui, cx, "/docs").await?;
     enter_path(cx, "项目 资料").await?;
     directory(ui, cx, FOLDER).await?;
-    click(cx, 287., 127.).await?;
+    click(cx, Target::Navigation("back")).await?;
     directory(ui, cx, "/docs").await?;
-    click(cx, 254., 127.).await?;
+    click(cx, Target::Navigation("arrow")).await?;
     directory(ui, cx, FOLDER).await?;
-    click(cx, 221., 127.).await?;
+    click(cx, Target::Navigation("parent")).await?;
     directory(ui, cx, "/docs").await?;
-    click(cx, 179., 127.).await?;
+    click(cx, Target::Navigation("home")).await?;
     directory(ui, cx, "/").await?;
     enter_path(cx, "~/docs/项目 资料").await?;
     directory(ui, cx, FOLDER).await?;
-    click(cx, 233., 169.).await?; // docs breadcrumb
+    click(cx, Target::Crumb(1)).await?; // docs breadcrumb
     directory(ui, cx, "/docs").await?;
     press(cx, ADDRESS).await?;
     text(cx, "/never-submit").await?;
@@ -212,6 +202,8 @@ async fn navigation(ui: &Ui, cx: &mut Cx, out: &Path) -> Result<()> {
     enter_path(cx, "/private").await?;
     until(ui, cx, "denied navigation", |app| app.files.error.is_some()).await?;
     directory(ui, cx, "/docs").await?;
+    capture(cx, out, "denied.png").await?;
+    targets::center(cx, Target::Error("directory"))?;
     ui.update_in(cx, |app, _, cx| {
         app.list_directory("/logs".to_owned());
         cx.notify();
@@ -226,7 +218,7 @@ async fn navigation(ui: &Ui, cx: &mut Cx, out: &Path) -> Result<()> {
     settle(cx).await;
     ensure!(ui.read_with(cx, |app, _| app.files.error.is_none())?);
     let current = ui.read_with(cx, |app, _| app.files.directory.as_ref().unwrap().id)?;
-    click(cx, 146., 127.).await?;
+    click(cx, Target::Navigation("refresh")).await?;
     until(ui, cx, "refresh without moving", |app| {
         app.files
             .directory
@@ -235,16 +227,12 @@ async fn navigation(ui: &Ui, cx: &mut Cx, out: &Path) -> Result<()> {
     })
     .await?;
     capture(cx, out, "browser.png").await?;
-    click(cx, 185., 242.).await?;
+    open_folder(ui, cx, "历史版本").await?;
     directory(ui, cx, "/docs/项目 资料/历史版本").await?;
     settle(cx).await;
-    let width = cx.update(|w, _| w.viewport_size().width)?;
-    terminal::wheel(
-        cx,
-        point(width - px(160.), px(327.)),
-        -28.,
-        Modifiers::default(),
-    )?;
+    let first = file_target(ui, cx, "build-000.json")?;
+    let at = targets::center(cx, first)?;
+    terminal::wheel(cx, at, -28., Modifiers::default())?;
     until(ui, cx, "scroll a long listing", |app| {
         app.files.scroll_y() < px(-80.)
     })
@@ -255,7 +243,7 @@ async fn navigation(ui: &Ui, cx: &mut Cx, out: &Path) -> Result<()> {
             app.files.directory.as_ref().unwrap().id,
         )
     })?;
-    click(cx, 146., 127.).await?;
+    click(cx, Target::Navigation("refresh")).await?;
     until(ui, cx, "refresh preserves scroll", |app| {
         app.files.scroll_y() == offset
             && app
@@ -265,15 +253,15 @@ async fn navigation(ui: &Ui, cx: &mut Cx, out: &Path) -> Result<()> {
                 .is_some_and(|d| d.id != previous_id)
     })
     .await?;
-    click(cx, 287., 127.).await?;
+    click(cx, Target::Navigation("back")).await?;
     directory(ui, cx, FOLDER).await?;
     ensure!(ui.read_with(cx, |app, _| app.files.scroll_y() == px(0.))?);
-    click(cx, 254., 127.).await?;
+    click(cx, Target::Navigation("arrow")).await?;
     until(ui, cx, "forward restores scroll", |app| {
         app.files.scroll_y() == offset
     })
     .await?;
-    click(cx, 287., 127.).await?;
+    click(cx, Target::Navigation("back")).await?;
     directory(ui, cx, FOLDER).await
 }
 
@@ -291,31 +279,31 @@ async fn local(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> 
     )
     .await?;
     capture(cx, out, "upload.png").await?;
-    click(cx, 179., 127.).await?;
+    click(cx, Target::Navigation("home")).await?;
     directory(ui, cx, "/").await?;
     progress(ui, cx).await?;
-    button(cx).await?;
+    click(cx, Target::Button("cancel-file")).await?;
     report(ui, cx, Status::Cancelled).await?;
     ensure!(!folder.join(FILE).exists());
     capture(cx, out, "cancelled.png").await?;
-    button(cx).await?;
+    click(cx, Target::Button("retry-file")).await?;
     progress(ui, cx).await?;
     ui.update_in(cx, |app, w, cx| app.toggle_files(w, cx))?;
     ensure!(ui.read_with(cx, |app, _| app.files.badge().is_some())?);
     ui.update_in(cx, |app, w, cx| app.toggle_files(w, cx))?;
     report(ui, cx, Status::Success).await?;
     directory(ui, cx, "/").await?;
-    button(cx).await?; // 查看目录
+    click(cx, Target::Button("locate-file")).await?; // 查看目录
     directory(ui, cx, FOLDER).await?;
     entry(ui, cx, FILE).await?;
     pick(ui, cx, Some(root.join("download.bin")), Some(FILE)).await?;
     progress(ui, cx).await?;
     settle(cx).await;
     capture(cx, out, "download.png").await?;
-    button(cx).await?;
+    click(cx, Target::Button("cancel-file")).await?;
     report(ui, cx, Status::Cancelled).await?;
     ensure!(!root.join("download.bin").exists());
-    button(cx).await?;
+    click(cx, Target::Button("retry-file")).await?;
     progress(ui, cx).await?;
     report(ui, cx, Status::Success).await?;
 
@@ -323,16 +311,23 @@ async fn local(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> 
     pick(ui, cx, Some(root.join("同名.txt")), None).await?;
     report(ui, cx, Status::Conflict).await?;
     capture(cx, out, "conflict.png").await?;
-    click(cx, 184., -58.).await?;
+    click(cx, Target::Button("skip-file")).await?;
     report(ui, cx, Status::Skipped).await?;
     pick(ui, cx, Some(root.join("同名.txt")), None).await?;
     report(ui, cx, Status::Conflict).await?;
-    button(cx).await?;
+    click(cx, Target::Button("keep-both")).await?;
     report(ui, cx, Status::Success).await?;
     entry(ui, cx, "同名 (1).txt").await?;
     pick(ui, cx, Some(root.join("同名.txt")), Some("同名.txt")).await?;
     report(ui, cx, Status::Conflict).await?;
-    click(cx, 121., -58.).await?;
+    click(cx, Target::Button("rename-file")).await?;
+    ensure!(
+        ui.update_in(cx, |t, w, cx| t
+            .files
+            .editor_focus(cx)
+            .is_some_and(|h| h.is_focused(w)))?,
+        "rename field did not receive focus"
+    );
     text(cx, "../never-submit.txt").await?;
     press(cx, "enter").await?;
     report(ui, cx, Status::Conflict).await?;
@@ -348,7 +343,7 @@ async fn local(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> 
     ensure!(!folder.join("sample.bin").exists());
     capture(cx, out, "disk-full.png").await?;
     fs::remove_file(full)?;
-    button(cx).await?;
+    click(cx, Target::Button("retry-file")).await?;
     report(ui, cx, Status::Success).await?;
     entry(ui, cx, "sample.bin").await?;
     pick(ui, cx, Some(root.join("新说明.txt")), None).await?;
@@ -370,7 +365,7 @@ async fn local(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> 
     terminal::resize(ui, cx, 760., 550.).await?;
     pick(ui, cx, Some(root.join("同名.txt")), None).await?;
     report(ui, cx, Status::Conflict).await?;
-    click(cx, 121., -58.).await?;
+    click(cx, Target::Button("rename-file")).await?;
     text(cx, "归档 01.txt").await?;
     capture(cx, out, "rename-small.png").await?;
     press(cx, "enter").await?;
@@ -378,7 +373,7 @@ async fn local(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> 
     entry(ui, cx, "归档 01.txt").await?;
     ensure!(fs::read(folder.join("归档 01.txt"))? == b"local copy");
     terminal::resize(ui, cx, 1120., 700.).await?;
-    click(cx, 179., 127.).await?;
+    click(cx, Target::Navigation("home")).await?;
     directory(ui, cx, "/").await?;
 
     // A disconnect in the data phase is retryable only after orphan review.
@@ -416,12 +411,12 @@ async fn local(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> 
         orphans.push(orphan);
         ui.update_in(cx, |app, _, _| app.retry_file(Collision::Ask))?;
         ensure!(ui.read_with(cx, |app, _| !app.files.transferring())?);
-        button(cx).await?;
+        click(cx, Target::Button("skip-file")).await?;
         until(ui, cx, "review before retry", |app| {
             app.files.report.as_ref().is_some_and(|r| r.can_retry())
         })
         .await?;
-        button(cx).await?;
+        click(cx, Target::Button("retry-file")).await?;
         report(ui, cx, Status::Success).await?;
         entry(ui, cx, source).await?;
     }
@@ -443,7 +438,7 @@ async fn local(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> 
         "unsafe blind retry"
     );
     capture(cx, out, "review.png").await?;
-    button(cx).await?;
+    click(cx, Target::Button("skip-file")).await?;
     until(ui, cx, "review dismissed", |app| app.files.report.is_none()).await?;
     shell(ui, cx, "echo 已核对", "reply=已核对").await?;
     Ok("Navigation, cancelled picker, concurrent PTY, upload/download progress, cancel + retry, skip/keep both/rename, disk full, empty file, lost RENAME acknowledgement, explicit reconnect and review".into())
@@ -451,9 +446,9 @@ async fn local(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> 
 
 async fn linux(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> {
     directory(ui, cx, "/home/demo").await?;
-    click(cx, 221., 127.).await?;
+    click(cx, Target::Navigation("parent")).await?;
     directory(ui, cx, "/home").await?;
-    click(cx, 179., 127.).await?;
+    click(cx, Target::Navigation("home")).await?;
     directory(ui, cx, "/home/demo").await?;
     pick(ui, cx, Some(root.join(FILE)), None).await?;
     report(ui, cx, Status::Success).await?;
@@ -466,7 +461,7 @@ async fn linux(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> 
     report(ui, cx, Status::Success).await?;
     pick(ui, cx, Some(root.join(FILE)), None).await?;
     report(ui, cx, Status::Conflict).await?;
-    button(cx).await?;
+    click(cx, Target::Button("keep-both")).await?;
     report(ui, cx, Status::Success).await?;
     entry(ui, cx, "部署 包 (1).bin").await?;
     pick(ui, cx, Some(root.join("空 文件.dat")), None).await?;

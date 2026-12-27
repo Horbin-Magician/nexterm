@@ -20,6 +20,13 @@ CARGO = shutil.which("cargo") or str(
 )
 
 
+def smoke_output(target: Path, suite: str) -> Path:
+    """Keep captures for separate runs without moving Cargo's binary or QEMU cache."""
+    output = Path(os.getenv("NEXTERM_SMOKE_OUTPUT", target)).resolve() / suite
+    output.mkdir(parents=True, exist_ok=True)
+    return output
+
+
 @asynccontextmanager
 async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003):
     remote = root / "remote"
@@ -225,8 +232,7 @@ async def gui(args):
     executable = "nexterm.exe" if os.name == "nt" else "nexterm"
     target = Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve()
     binary = target / "debug" / executable
-    out = target / "m0"
-    out.mkdir(parents=True, exist_ok=True)
+    out = smoke_output(target, "m0")
     with tempfile.TemporaryDirectory(prefix="nexterm-") as temp:
         root = Path(temp)
         async with fixture(root, bench=args.bench):

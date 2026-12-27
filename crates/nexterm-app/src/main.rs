@@ -41,6 +41,19 @@ fn main() -> anyhow::Result<()> {
                 window_min_size: Some(size(px(760.), px(550.))),
                 ..Default::default()
             };
+            // Native UI regression captures must not take keyboard input
+            // away from the desktop while the scripted events are running.
+            #[cfg(feature = "ui-smoke")]
+            let options = if smoke::background_run() {
+                WindowOptions {
+                    focus: false,
+                    inactive_frame_interval: None,
+                    ..options
+                }
+            } else {
+                options
+            };
+            let activate = options.focus;
             let task = cx.open_window(options, move |window, cx| {
                 cx.new(|cx| Workspace::new(handle, window, cx))
             });
@@ -51,7 +64,9 @@ fn main() -> anyhow::Result<()> {
                 }
             })
             .detach();
-            cx.activate(true);
+            if activate {
+                cx.activate(true);
+            }
         });
     runtime.shutdown_timeout(std::time::Duration::from_secs(3));
     Ok(())

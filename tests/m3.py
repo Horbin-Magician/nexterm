@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import tempfile
 
-from m0 import CARGO, PROJECT, fixture
+from m0 import CARGO, PROJECT, fixture, smoke_output
 
 PAYLOAD = "部署 包.bin"
 FOLDER = "项目 资料"
@@ -116,8 +116,7 @@ def peak_rss_mib(proc):
 async def run(args):
     target = Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve()
     binary = target / "debug" / ("nexterm.exe" if os.name == "nt" else "nexterm")
-    output = target / "m3"
-    output.mkdir(parents=True, exist_ok=True)
+    output = smoke_output(target, "m3")
     with tempfile.TemporaryDirectory(prefix="nexterm-m3-") as directory:
         root = Path(directory)
         async with server(root, args, target):

@@ -6,7 +6,11 @@ use anyhow::{Result, ensure};
 use gpui::*;
 use nexterm_session::{Frame, Tracking};
 
-use super::{Cx, Ui, capture, press, settle, text, until};
+use super::{
+    Cx, Ui, capture, press, settle,
+    targets::{self, Target},
+    text, until,
+};
 use crate::{tab::Phase, terminal_view::Geometry};
 
 const COPY: &str = if cfg!(target_os = "macos") {
@@ -320,10 +324,10 @@ async fn local(ui: &Ui, cx: &mut Cx, out: &Path) -> Result<String> {
     let at = grid1.point(16, row) + point(px(1.), px(12.));
     clipboard(ui, cx, "")?;
     menu(cx, at, false).await?;
-    let copy = at + point(px(45.), px(22.));
+    let copy = targets::center(cx, Target::CopyMenuItem)?;
     mouse_move(cx, copy, Modifiers::default(), false)?;
     capture(cx, out, "menu.png").await?;
-    drag(cx, copy, copy, 1, false)?;
+    targets::click(cx, Target::CopyMenuItem).await?;
     expect_clipboard(ui, cx, "中文输入测试").await?;
     clipboard(ui, cx, "echo menu-paste")?;
     menu(cx, at, false).await?;

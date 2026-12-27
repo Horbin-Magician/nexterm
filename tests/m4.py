@@ -12,7 +12,7 @@ import tempfile
 import tomllib
 from uuid import uuid4
 
-from m0 import CARGO, PROJECT, fixture
+from m0 import CARGO, PROJECT, fixture, smoke_output
 from m3 import digest, verify
 
 
@@ -114,8 +114,7 @@ async def launch(binary, root, output, mode, demo=False):
 async def run(args):
     target = Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve()
     binary = target / "debug" / ("nexterm.exe" if os.name == "nt" else "nexterm")
-    output = target / "m4"
-    output.mkdir(parents=True, exist_ok=True)
+    output = smoke_output(target, "m4")
     with tempfile.TemporaryDirectory(prefix="nexterm-m4-") as directory:
         root = Path(directory).resolve()
         async with servers(root, args, target):

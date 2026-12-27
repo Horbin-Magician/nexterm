@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from m0 import CARGO, PROJECT, fixture
+from m0 import CARGO, PROJECT, fixture, smoke_output
 
 
 @asynccontextmanager
@@ -26,11 +26,10 @@ async def server(args, root, cache):
 async def run(args):
     target = Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve()
     binary = target / "debug" / ("nexterm.exe" if os.name == "nt" else "nexterm")
-    output = target / "m2"
-    output.mkdir(parents=True, exist_ok=True)
+    output = smoke_output(target, "m2")
     with tempfile.TemporaryDirectory(prefix="nexterm-m2-") as directory:
         root = Path(directory)
-        async with server(args, root, output / "linux"):
+        async with server(args, root, target / "m2/linux"):
             mode = "--terminal-demo" if args.demo else "--terminal-linux" if args.linux else "--terminal"
             proc = subprocess.Popen([str(binary), mode, str(root), str(output)])
             try:

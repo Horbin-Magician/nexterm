@@ -20,6 +20,7 @@ use crate::{
 mod files;
 mod profiles;
 mod tabs;
+pub(crate) mod targets;
 mod terminal;
 
 /// Redirect the entire profile store before loading or drawing the first
@@ -56,6 +57,14 @@ pub(super) fn test_directory() -> Option<std::path::PathBuf> {
     .then(|| root.into())
 }
 
+pub(super) fn background_run() -> bool {
+    std::env::var_os("NEXTERM_SMOKE_BACKGROUND").is_some()
+        && test_directory().is_some()
+        && std::env::args_os()
+            .nth(1)
+            .is_some_and(|m| !m.to_string_lossy().ends_with("-demo"))
+}
+
 pub fn start(window: &Window, cx: &mut Context<Workspace>) {
     let args = std::env::args_os().collect::<Vec<_>>();
     let [_, mode, root, output] = args.as_slice() else {
@@ -73,6 +82,7 @@ pub fn start(window: &Window, cx: &mut Context<Workspace>) {
     let mode = mode.to_string_lossy().into_owned();
     let root = std::path::PathBuf::from(root);
     let output = std::path::PathBuf::from(output);
+    cx.set_global(targets::Frame::default());
     cx.spawn_in(window, async move |ui, cx| {
         let result = if mode.starts_with("--tabs-") {
             tabs::run(&mode, &ui, cx, &root, &output).await
@@ -227,7 +237,10 @@ async fn capture(cx: &mut AsyncWindowContext, output: &Path, filename: &str) -> 
     cx.background_executor()
         .timer(Duration::from_millis(220))
         .await;
-    let image = cx.update(|window, _| window.render_to_image())??;
+    let (image, layout) = cx.update(|window, cx| -> Result<_> {
+        let image = window.render_to_image()?;
+        Ok((image, targets::snapshot(window, cx)?))
+    })??;
     ensure!(
         image.width() > 400 && image.height() > 300,
         "invalid window dimensions"
@@ -237,6 +250,7 @@ async fn capture(cx: &mut AsyncWindowContext, output: &Path, filename: &str) -> 
         "blank frame"
     );
     image.save(output.join(filename))?;
+    fs::write(output.join(filename).with_extension("layout.tsv"), layout)?;
     Ok(())
 }
 
@@ -268,6 +282,16 @@ async fn run(
     until_root(ui, cx, "empty profiles", |ui| !ui.profiles.busy).await?;
     if !demo && !bench {
         capture(cx, output, "login.png").await?;
+        targets::click(cx, targets::Target::Button("save-profile")).await?;
+        ensure!(
+            ui.read_with(cx, |d, _| d.profiles.error.is_some()
+                && d.profiles.book.entries().is_empty())?,
+            "missing validation feedback"
+        );
+        capture(cx, output, "validation.png").await?;
+        targets::center(cx, targets::Target::Error("profile"))?;
+        let host = ui.read_with(cx, |d, _| d.profiles.editor.host.clone())?;
+        targets::click_field(cx, host).await?;
         let form = login_form(ui, cx, root).await?;
         ensure!(
             form.host == profile.host && form.port == port && form.user == profile.user,
@@ -298,9 +322,9 @@ async fn run(
     if !bench {
         wait_for(ui, cx, "host key prompt", |ui| ui.pending_host.is_some()).await?;
         capture(cx, output, "fingerprint.png").await?;
-        // Match the fixture's independently supplied key before the exact
-        // same action as the trust button. Never affect the user's database.
-        ui.update_in(cx, |ui, _, cx| {
+        // Check the disposable host before allowing the real button click.
+        cx.update(|w, cx| w.dispatch_keystroke(Keystroke::parse("enter").unwrap(), cx))?;
+        ui.read_with(cx, |ui, _| {
             ensure!(
                 ui.pending_host
                     .as_ref()
@@ -311,9 +335,9 @@ async fn run(
                 "wrong fingerprint or endpoint shown"
             );
             ensure!(!root.join("known_hosts").exists(), "saved before consent");
-            ui.decide_host_key(true, cx);
             Ok::<_, anyhow::Error>(())
         })??;
+        targets::click(cx, targets::Target::Button("trust-key")).await?;
     }
     wait_for(ui, cx, "open PTY and SFTP", |ui| {
         ui.files.directory.is_some()

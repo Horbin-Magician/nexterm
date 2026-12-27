@@ -56,6 +56,7 @@ impl Tab {
         };
         row()
             .id(("entry", index))
+            .map(smoke_target!(Entry(self.id, id, index)))
             .w_full()
             .h(px(36.))
             .px(px(9.))
@@ -108,7 +109,9 @@ impl Tab {
         route: Option<Route>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let button = small_button(glyph).tooltip(hint(title));
+        let button = small_button(glyph)
+            .map(smoke_target!(Navigation(glyph)))
+            .tooltip(hint(title));
         if self.browse_available()
             && let Some(route) = route
         {
@@ -200,6 +203,7 @@ impl Tab {
             bar = bar.child(
                 row()
                     .id(("crumb", i))
+                    .map(smoke_target!(Crumb(i)))
                     .rounded(px(4.))
                     .px(px(5.))
                     .h(px(26.))
@@ -238,6 +242,7 @@ impl Tab {
         let retry = self.files.history.failed.clone();
         row()
             .id("directory-error")
+            .map(smoke_target!(Error("directory")))
             .mx(px(14.))
             .mb(px(5.))
             .px(px(7.))

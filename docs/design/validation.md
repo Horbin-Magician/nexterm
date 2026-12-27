@@ -2,7 +2,21 @@
 
 [总览](README.md) · [审计发现](ui-audit.md) · [现有键位](inventory.md) · [实施顺序](migration.md) · [历史证据](evidence.md)
 
-**这是后续执行清单。** 下表以“现有”表示已有测试入口或历史证据，“补测”表示需要新增用例或人工操作。本轮未构建或运行客户端，没有把提案图作为通过证据。
+下表以“现有”表示审计时已有的测试入口或历史证据，“补测”表示需要新增的用例或人工操作。结果以实际运行记录为准，提案图不作为通过证据。
+
+## 配对采集
+
+用同一套 Rust 工具链和安装了 AsyncSSH 的 Python 环境，在对应版本各运行一次。目标必须是新目录。下列命令默认串行执行 M0 协议、M0–M4 原生窗口、三轮 M4 回显。加 `--linux` 需要已有来宾资源，`--large` 另测 1 GiB 双向传输。仅检查布局可选 `--rounds 0`。
+
+```sh
+python tests/ui_regression.py capture target/design/d0 --linux
+python tests/ui_regression.py capture target/design/d1 --linux
+python tests/ui_regression.py compare target/design/d0 target/design/d1
+```
+
+采集器通过 `NEXTERM_SMOKE_OUTPUT` 分离图片、日志、几何记录和延迟样本，来宾缓存仍在原路径。仅自动化模式使用 `NEXTERM_SMOKE_BACKGROUND=1`，让测试窗口不主动抢占系统键盘焦点。对照两次采集应保持这个选项一致。夹具仍派发 GPUI 鼠标、键盘及组合输入事件。点击前按最新绘制帧里的控件身份查找裁剪后中心，查无、重复和过期目标都失败。终端字符操作以字格坐标为准。
+
+比较器检查采集完成标志、图片尺寸、同帧布局和焦点记录、固定登录页图像与延迟阈值。其余图片的像素差异会列出供复核。布局有意变更后可单独加 `--latency-only` 比较回显，几何和视觉仍需对照本表核验。只在一次性测试环境中采集，禁止对真实主机和剪贴板内容录屏。
 
 ## 先固定比较条件
 

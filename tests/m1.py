@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import tomllib
 
-from m0 import CARGO, PROJECT, fixture
+from m0 import CARGO, PROJECT, fixture, smoke_output
 
 
 async def launch(exe: Path, step: str, root: Path, output: Path):
@@ -44,8 +44,7 @@ def read_book(root: Path):
 async def run(demo=False, demo_check=False):
     target = Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve()
     binary = target / "debug" / ("nexterm.exe" if os.name == "nt" else "nexterm")
-    output = target / "m1"
-    output.mkdir(parents=True, exist_ok=True)
+    output = smoke_output(target, "m1")
     with tempfile.TemporaryDirectory(prefix="nexterm-m1-") as path:
         root = Path(path)
         async with fixture(root, write_delay=0.020):

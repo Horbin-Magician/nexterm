@@ -9,7 +9,11 @@ use nexterm_session::{
 use std::{fs, path::Path};
 use zeroize::Zeroizing;
 
-use super::{Cx, Desk, Ui, active, capture, login_form, press, settle, text, until, until_root};
+use super::{
+    Cx, Desk, Ui, active, capture, login_form, press, settle,
+    targets::{Target, click},
+    text, until, until_root,
+};
 use crate::{
     profiles::Navigation,
     tab::{Page, Phase},
@@ -91,7 +95,7 @@ async fn setup(ui: &Desk, cx: &mut Cx, root: &Path, demo: bool) -> Result<()> {
             .name
             .update(cx, |f, cx| f.set("开发机 Web", cx));
     })?;
-    navigate(ui, cx, Navigation::New)?;
+    click(cx, Target::Button("new-profile")).await?;
     ensure!(
         ui.read_with(cx, |app, _| app.profiles.pending == Some(Navigation::New))?,
         "unsaved changes not protected"
@@ -99,6 +103,8 @@ async fn setup(ui: &Desk, cx: &mut Cx, root: &Path, demo: bool) -> Result<()> {
     press(cx, "escape").await?;
     press(cx, SAVE).await?;
     saved(ui, cx, 1).await?;
+    let secret = ui.read_with(cx, |d, _| d.profiles.editor.secret.clone())?;
+    super::targets::click_field(cx, secret).await?;
     press(cx, "shift-tab").await?;
     press(cx, "left").await?;
     press(cx, "right").await?;
@@ -137,7 +143,7 @@ async fn setup(ui: &Desk, cx: &mut Cx, root: &Path, demo: bool) -> Result<()> {
     .into_iter()
     .enumerate()
     {
-        navigate(ui, cx, Navigation::Duplicate)?;
+        click(cx, Target::Button("duplicate-profile")).await?;
         ui.update_in(cx, |app, _, cx| {
             let e = &mut app.profiles.editor;
             ensure!(
@@ -158,11 +164,16 @@ async fn setup(ui: &Desk, cx: &mut Cx, root: &Path, demo: bool) -> Result<()> {
         press(cx, SAVE).await?;
         saved(ui, cx, idx + 2).await?;
     }
-    navigate(ui, cx, Navigation::Delete)?;
+    click(cx, Target::Button("remove-profile")).await?;
     press(cx, "escape").await?;
     saved(ui, cx, 4).await?;
-    navigate(ui, cx, Navigation::Delete)?;
-    ui.update_in(cx, |app, w, cx| app.confirm_navigation(w, cx))?;
+    click(cx, Target::Button("remove-profile")).await?;
+    press(cx, "enter").await?;
+    ensure!(
+        ui.read_with(cx, |d, _| d.profiles.pending == Some(Navigation::Delete))?,
+        "Enter approved deletion"
+    );
+    click(cx, Target::Button("confirm-change")).await?;
     saved(ui, cx, 3).await?;
     ensure!(
         root.join("client_key").exists(),
@@ -252,6 +263,7 @@ async fn test_password(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Resul
         ui.read_with(cx, |app, _| app.profiles.highlighted == Some(build))?,
         "keyboard navigation did not follow the filtered list"
     );
+    capture(cx, out, "search-candidate.png").await?;
     press(cx, "up").await?;
     ensure!(
         ui.read_with(cx, |app, _| app.profiles.highlighted == Some(selected))?,
@@ -283,6 +295,16 @@ async fn test_password(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Resul
         app.profiles.clear_search(cx);
         Ok::<_, anyhow::Error>(())
     })??;
+    ensure!(
+        ui.update_in(cx, |d, w, cx| d
+            .profiles
+            .editor
+            .secret
+            .read(cx)
+            .clone_focus()
+            .is_focused(w))?,
+        "selected password profile lost credential focus"
+    );
     capture(cx, out, "profiles.png").await?;
     cx.update(|window, _| window.resize(size(px(760.), px(550.))))?;
     capture(cx, out, "compact.png").await?;
@@ -557,6 +579,14 @@ pub(super) async fn run(mode: &str, ui: &Desk, cx: &mut Cx, root: &Path, out: &P
                     .is_some_and(|e| e.contains("777")))?,
                 "unsupported version accepted"
             );
+            capture(cx, out, "invalid-store.png").await?;
+            click(cx, Target::Button("save-profile")).await?;
+            ensure!(
+                ui.read_with(cx, |d, _| d.profiles.error.is_none() && !d.profiles.busy)?,
+                "disabled Save fired"
+            );
+            let host = ui.read_with(cx, |d, _| d.profiles.editor.host.clone())?;
+            super::targets::click_field(cx, host).await?;
             login_form(ui, cx, root).await?;
             press(cx, SAVE).await?;
             ensure!(

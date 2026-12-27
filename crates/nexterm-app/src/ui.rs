@@ -1,6 +1,22 @@
 use gpui::{prelude::*, *};
 use std::borrow::Cow;
 
+// Keep probe data, allocations and test-only types out of normal builds.
+// Used in GPUI builder chains, e.g. .map(smoke_target!(Tab(id))).
+macro_rules! smoke_target {
+    ($($target:tt)+) => {
+        |element| {
+            #[cfg(feature = "ui-smoke")]
+            let element = $crate::smoke::targets::mark(
+                element,
+                $crate::smoke::targets::Target::$($target)+,
+            );
+            element
+        }
+    };
+}
+pub(crate) use smoke_target;
+
 pub const BG: u32 = nexterm_session::BACKGROUND;
 pub const PANEL: u32 = 0x161c25;
 pub const RAISED: u32 = 0x202937;
@@ -107,6 +123,7 @@ pub fn button(
     let fg = if primary { INK } else { TEXT };
     row()
         .id(id)
+        .map(smoke_target!(Button(id)))
         .justify_center()
         .gap(px(7.))
         .h(px(34.))

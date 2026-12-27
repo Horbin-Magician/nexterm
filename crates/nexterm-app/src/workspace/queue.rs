@@ -203,6 +203,7 @@ impl Workspace {
             );
         let owner = col()
             .id(("queue-owner", key.job.0))
+            .map(smoke_target!(QueueOwner(key)))
             .gap(px(4.))
             .w(px(if compact { 145. } else { 200. }))
             .min_w_0()
@@ -275,6 +276,7 @@ impl Workspace {
                 s.child(
                     row()
                         .id(("queue-action", key.job.0))
+                        .map(smoke_target!(QueueAction(key, act)))
                         .gap(px(5.))
                         .h(px(30.))
                         .px(px(10.))
@@ -408,6 +410,7 @@ impl Workspace {
             filter = filter.child(
                 row()
                     .id(name)
+                    .when(kind == Filter::Attention, smoke_target!(AttentionFilter))
                     .px(px(12.))
                     .gap(px(8.))
                     .rounded(px(6.))

@@ -50,6 +50,7 @@ impl Menu {
             menu = menu.child(
                 row()
                     .id(("term-menu", i))
+                    .when(item == Item::Copy, smoke_target!(CopyMenuItem))
                     .h(px(33.))
                     .px(px(10.))
                     .rounded(px(5.))

@@ -392,6 +392,7 @@ impl Render for Workspace {
         let root = col()
             .relative()
             .size_full()
+            .map(smoke_target!(Frame))
             .track_focus(&self.root_focus)
             .bg(rgb(BG))
             .text_color(rgb(TEXT))

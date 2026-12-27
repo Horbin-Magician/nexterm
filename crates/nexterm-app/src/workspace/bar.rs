@@ -141,6 +141,7 @@ impl Workspace {
         }
         row()
             .id(("session-tab", id.0))
+            .map(smoke_target!(Tab(id)))
             .h(px(34.))
             .flex_1()
             .min_w_0()
@@ -194,6 +195,7 @@ impl Workspace {
             .child(
                 row()
                     .id(("close-tab", id.0))
+                    .map(smoke_target!(CloseTab(id)))
                     .size(px(21.))
                     .flex_shrink_0()
                     .rounded(px(4.))

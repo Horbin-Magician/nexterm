@@ -15,6 +15,7 @@ use crate::{
 fn action(id: &'static str, label: &'static str, primary: bool) -> Stateful<Div> {
     row()
         .id(id)
+        .map(smoke_target!(Button(id)))
         .h(px(29.))
         .px(px(11.))
         .rounded(px(6.))

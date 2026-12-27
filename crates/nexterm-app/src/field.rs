@@ -295,6 +295,10 @@ impl Render for Field {
         let field = cx.entity();
         div()
             .track_focus(&self.focus)
+            .map(smoke_target!(Field {
+                index: self.focus.tab_index,
+                focused: self.focus.is_focused(window)
+            }))
             .h(px(39.))
             .w_full()
             .px(px(11.))

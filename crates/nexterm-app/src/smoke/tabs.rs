@@ -1,8 +1,10 @@
 //! Native, isolated acceptance tests for the window, not a mock tab switcher.
 use super::{
     Cx, Desk, Ui, active, capture,
-    files::{button, directory, enter_path, entry, pick, progress, report, shell},
-    press, settle, terminal, text, until, until_root, wait_with_limit,
+    files::{directory, enter_path, entry, pick, progress, report, shell},
+    press, settle,
+    targets::{Target, click},
+    text, until, until_root, wait_with_limit,
 };
 use crate::{
     files::{Stage, Status},
@@ -98,13 +100,6 @@ async fn restore(desk: &Desk, cx: &mut Cx, out: &Path) -> Result<String> {
     );
     capture(cx, out, "restore.png").await?;
     Ok("Search and group collapse restored in another process. No tabs reopened.".into())
-}
-
-async fn click(cx: &mut Cx, x: f32, y: f32) -> Result<()> {
-    settle(cx).await;
-    let p = point(px(x), px(y));
-    terminal::drag(cx, p, p, 1, false)?;
-    Ok(())
 }
 
 fn selected(desk: &Desk, cx: &mut Cx, id: TabId) -> Result<()> {
@@ -300,8 +295,15 @@ async fn isolation(desk: &Desk, cx: &mut Cx, tabs: &[Ui; 5], out: &Path) -> Resu
         t.frame.as_ref().is_some_and(|f| f.offset > 0)
     })
     .await?;
-    click(cx, 143., 23.).await?;
+    click(cx, Target::Tab(TabId(1))).await?;
     selected(desk, cx, TabId(1))?;
+    ensure!(
+        a.update_in(cx, |t, w, cx| t
+            .files
+            .editor_focus(cx)
+            .is_some_and(|h| h.is_focused(w)))?,
+        "path draft lost focus on tab switch"
+    );
     text(cx, "s").await?;
     press(cx, "enter").await?;
     directory(a, cx, "/logs").await?;
@@ -382,7 +384,7 @@ async fn transfers(
     progress(a, cx).await?;
     let batch = ["排队取消.txt", "版本.txt", "说明.txt"].map(|name| root.join(name));
     a.update_in(cx, |t, _, _| t.files.test_picker = Some(Some(batch.into())))?;
-    click(cx, 1060., 119.).await?;
+    click(cx, Target::Button("upload")).await?;
     until(a, cx, "selected batch", |t| t.files.waiting_count() == 3).await?;
     let waiting = job(a, cx, "排队取消.txt", Stage::Waiting)?;
     ensure!(a.read_with(cx, |t, _| t.files.waiting_count() == 3)?);
@@ -401,9 +403,9 @@ async fn transfers(
     capture(cx, out, "queue.png").await?;
     // The first two rows have the very same remote path, on distinct hosts.
     // Cancel a queued item on #1, then the active transfer belonging to #2.
-    click(cx, 1040., 411.).await?;
+    click(cx, Target::QueueAction(waiting, Action::Cancel)).await?;
     ensure!(job(a, cx, "排队取消.txt", Stage::Done(Status::Cancelled))? == waiting);
-    click(cx, 1040., 333.).await?;
+    click(cx, Target::QueueAction(second_attempt, Action::Cancel)).await?;
     report(b, cx, Status::Cancelled).await?;
     ensure!(job(a, cx, FILE, Stage::Running)? == first);
     ensure!(job(b, cx, FILE, Stage::Done(Status::Cancelled))? == second_attempt);
@@ -418,17 +420,22 @@ async fn transfers(
         Action::Cancel,
     )?;
     ensure!(job(a, cx, FILE, Stage::Running)? == first);
-    click(cx, 1040., 488.).await?;
+    click(cx, Target::QueueAction(second_attempt, Action::Retry)).await?;
     progress(b, cx).await?;
-    ensure!(job(b, cx, FILE, Stage::Running)?.job != second_attempt.job);
+    let retried = job(b, cx, FILE, Stage::Running)?;
+    ensure!(retried.job != second_attempt.job);
     action(desk, cx, second_attempt, Action::Cancel)?;
     action(desk, cx, second_attempt, Action::Retry)?;
     action(desk, cx, second_attempt, Action::Visit)?;
     ensure!(desk.read_with(cx, |d, _| d.pane == Pane::Queue)?);
     ensure!(b.read_with(cx, |t, _| t.files.outstanding() == 1)?);
     // Click the owner column to return directly to #2.
-    click(cx, 626., 333.).await?;
+    click(cx, Target::QueueOwner(retried)).await?;
     selected(desk, cx, TabId(2))?;
+    ensure!(
+        b.update_in(cx, |t, w, _| t.focus.is_focused(w))?,
+        "queue owner did not restore terminal focus"
+    );
     b.update_in(cx, |t, _, cx| {
         t.transfer(second.join("下载副本.bin"), Some(FILE.into()))?;
         cx.notify();
@@ -449,10 +456,10 @@ async fn transfers(
     ensure!(c.read_with(cx, |t, _| t.files.outstanding() == 2)?);
     // Closing a background tab must not change foreground selection.
     select(desk, cx, 3, TabId(4)).await?;
-    click(cx, 593., 23.).await?;
+    click(cx, Target::CloseTab(TabId(3))).await?;
     ensure!(desk.read_with(cx, |d, _| d.confirmation.is_some()
         && d.selected == Some(TabId(4)))?);
-    click(cx, 696., 427.).await?;
+    click(cx, Target::Button("approve-close")).await?;
     until_root(desk, cx, "background transfer close", |d| d.tabs.len() == 4).await?;
     selected(desk, cx, TabId(4))?;
     until_root(desk, cx, "release background tab", |_| {
@@ -480,7 +487,7 @@ async fn transfers(
     ensure!(!root.join("remote/docs/说明.txt").exists());
     action(desk, cx, conflict, Action::Visit)?;
     selected(desk, cx, TabId(1))?;
-    button(cx).await?;
+    click(cx, Target::Button("keep-both")).await?;
     drain(a, cx).await?;
     entry(a, cx, "说明.txt").await?;
     ensure!(a.read_with(cx, |t, _| {
@@ -630,8 +637,8 @@ async fn denied_cleanup(
     fs::write(root.join("reported-orphan"), cleanup)?;
     fs::remove_file(root.join("deny-cleanup"))?;
     press(cx, QUEUE).await?;
-    click(cx, 333., 144.).await?; // 待处理
-    click(cx, 943., 87.).await?; // 清除记录
+    click(cx, Target::AttentionFilter).await?; // 待处理
+    click(cx, Target::Button("clear-history")).await?; // 清除记录
     ensure!(desk.read_with(cx, |d, cx| {
         d.tabs
             .iter()
@@ -640,7 +647,8 @@ async fn denied_cleanup(
             == 1
     })?);
     ensure!(owner.read_with(cx, |t, _| t.files.needs_decision())?);
-    click(cx, 1040., 251.).await?; // 查看
+    let retained = job(owner, cx, "sample.bin", Stage::Done(Status::Cancelled))?;
+    click(cx, Target::QueueAction(retained, Action::Visit)).await?; // 查看
     selected(desk, cx, TabId(4))?;
     capture(cx, out, "cleanup.png").await?;
     press(cx, CLOSE).await?;

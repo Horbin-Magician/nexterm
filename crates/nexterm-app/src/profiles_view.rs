@@ -307,6 +307,10 @@ impl Workspace {
         let color = if selected { ACCENT } else { TEXT };
         row()
             .id(SharedString::from(format!("profile-{id}")))
+            .map(smoke_target!(Profile {
+                selected,
+                candidate: self.profiles.highlighted == Some(id)
+            }))
             .w_full()
             .h(px(57.))
             .flex_shrink_0()
@@ -478,7 +482,10 @@ impl Workspace {
                 )
             });
         let feedback = if let Some(err) = &p.error {
-            div().text_color(rgb(RED)).child(err.clone())
+            div()
+                .map(smoke_target!(Error("profile")))
+                .text_color(rgb(RED))
+                .child(err.clone())
         } else if let Some(note) = &p.notice
             && !dirty
         {
