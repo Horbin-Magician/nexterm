@@ -758,8 +758,23 @@ async fn local(desk: &Desk, cx: &mut Cx, root: &Path, out: &Path, demo: bool) ->
     baseline(desk, cx, start).await?;
     let mut samples = Vec::new();
     for i in 0..20 {
+        if i == 0 {
+            cx.update(|w, _| w.resize(size(px(760.), px(550.))))?;
+            settle(cx).await;
+        }
         let t = open(desk, cx, root, "开发机", false).await?;
         ready(&t, cx).await?;
+        if i == 0 {
+            capture(cx, out, "narrow-first-open.png").await?;
+            super::targets::check_workspace(cx, false)?;
+            ensure!(t.read_with(cx, |t, _| t.files.directory.is_some())?);
+            click(cx, Target::Button("toggle-files")).await?;
+            settle(cx).await;
+            super::targets::check_workspace(cx, true)?;
+            cx.update(|w, _| w.resize(size(px(1120.), px(700.))))?;
+            settle(cx).await;
+            super::targets::check_workspace(cx, true)?;
+        }
         ensure!(t.read_with(cx, |t, _| t.id.0 == 6 + i
             && t.files.rows().next().is_none()
             && t.generation == 1)?);

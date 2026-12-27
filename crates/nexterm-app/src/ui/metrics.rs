@@ -31,6 +31,29 @@ pub const TERM_VERTICAL: f32 = 10.;
 pub const FILE_ROW: f32 = 32.;
 pub const NARROW: f32 = 960.;
 
+/// A one-time preference for new tabs, never a resize policy.
+pub fn prefer_terminal_only(view_width: f32, cell: f32) -> bool {
+    view_width - files_width(view_width) - TERM_LEFT - TERM_RIGHT < 80. * cell
+}
+
 pub fn files_width(view_width: f32) -> f32 {
     if view_width < 1024. { 280. } else { 304. }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{files_width, prefer_terminal_only};
+
+    #[test]
+    fn preserve_exactly_eighty_columns_at_the_panel_breakpoint() {
+        assert_eq!(files_width(1023.), 280.);
+        assert_eq!(files_width(1024.), 304.);
+        assert!(prefer_terminal_only(760., 8.25));
+        assert!(!prefer_terminal_only(1120., 8.25));
+        for width in [960., 1023., 1024., 1120.] {
+            let exact = (width - files_width(width) - 28.) / 80.;
+            assert!(!prefer_terminal_only(width, exact));
+            assert!(prefer_terminal_only(width, exact + 0.01));
+        }
+    }
 }

@@ -72,6 +72,13 @@ impl Surface {
             .is_some_and(|p| p.preview_visible())
     }
 
+    pub(super) fn prefer_terminal_only(&self, window: &Window) -> bool {
+        let cell = line(window, "M", font(MONO), self.font_size(), TEXT, None)
+            .width
+            .max(px(1.));
+        metrics::prefer_terminal_only(window.viewport_size().width.into(), cell.into())
+    }
+
     fn font_size(&self) -> f32 {
         FONT_SIZE + self.zoom as f32
     }

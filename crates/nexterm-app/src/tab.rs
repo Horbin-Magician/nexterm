@@ -352,7 +352,15 @@ impl Tab {
                 // A watch update may arrive before the Ready event. Publish only
                 // this attempt's first frame and discard the previous screen.
                 self.frame = attempt.first_frame;
+                // Decide once, before the first live frame. Keep listing the
+                // directory even when it is initially outside the viewport.
+                let hidden = if attempt.retry {
+                    self.files.hidden
+                } else {
+                    self.surface.prefer_terminal_only(window)
+                };
                 self.files.connected(attempt.retry);
+                self.files.hidden = hidden && !self.files.needs_decision();
                 self.surface.reset_session();
                 if self.foreground {
                     self.focus.focus(window, cx);
