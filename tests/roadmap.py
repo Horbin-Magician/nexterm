@@ -154,6 +154,8 @@ Host lab
             marker = root / (args.suite + ".passed")
             if code or not marker.is_file():
                 raise RuntimeError(f"{args.suite} failed, exit {code}")
+            if args.suite == "m5":
+                assert "unexpected-input" not in (root / "events").read_text().splitlines()
             if args.suite == "m8-manage":
                 events = (root / "events").read_text().splitlines()
                 assert events.count("correct-cd") == 1 and events.count("hook") == 1 and events.count("unhook") == 1

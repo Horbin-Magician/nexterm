@@ -160,9 +160,14 @@ async def terminal(binary, output, probe, *, qemu=None, fetch=False):
                 "schema_version = 1\n[settings.terminal]\nhistory = 100000\n")
             async with fixture(root):
                 await asyncio.to_thread(subprocess.run, argv, timeout=150, check=True)
+            if marker.is_file():
+                tokens = [e for e in (root / "events").read_text().splitlines() if e.startswith("quality-")]
+                assert tokens == ["quality-stream", "quality-responsive", "quality-exit"], tokens
         if not marker.is_file():
             reason = output / "failure.txt"
             message = reason.read_text(encoding="utf-8") if reason.exists() else "no marker"
+            if probe == "output":
+                print((root / "events").read_text(encoding="ascii")[-512:], flush=True)
             raise RuntimeError(f"client did not complete {probe}: {message}")
         message = marker.read_text(encoding="utf-8")
         print(message, flush=True)

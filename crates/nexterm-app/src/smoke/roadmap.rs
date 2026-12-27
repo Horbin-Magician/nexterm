@@ -39,6 +39,28 @@ pub(super) async fn terminal(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) ->
             == Some("Error"))?,
         "copy wrong match"
     );
+    // The command after closing the search must reach the shell unchanged.
+    // Clicking non-field controls used to let the PTY claim subsequent text.
+    press(cx, all).await?;
+    text(cx, "never-submit").await?;
+    until(tab, cx, "editing after copy", |t| {
+        t.find_status() == "0 / 0"
+    })
+    .await?;
+    press(cx, all).await?;
+    text(cx, "Error").await?;
+    until(tab, cx, "restored query", |t| t.find_status() == "1 / 3").await?;
+    for (id, expected) in [("find-prev", "3 / 3"), ("find-next", "1 / 3")] {
+        targets::click(cx, targets::Target::Button(id)).await?;
+        until(tab, cx, "button navigation", |t| {
+            t.find_status() == expected
+        })
+        .await?;
+        ensure!(
+            tab.update_in(cx, |t, w, _| !t.focus.is_focused(w))?,
+            "search navigation gave focus to PTY"
+        );
+    }
     targets::click(cx, targets::Target::Button("find-case")).await?;
     until(tab, cx, "M5 case", |t| t.find_status() == "1 / 1").await?;
     targets::click(cx, targets::Target::Button("find-regex")).await?;

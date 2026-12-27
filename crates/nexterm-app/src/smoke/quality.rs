@@ -333,8 +333,21 @@ pub(super) async fn output(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> R
             == history + rows as usize))?,
         "find bar resize lost retained rows"
     );
+    ensure!(
+        tab.update_in(cx, |t, w, _| !t.find_open() && t.focus.is_focused(w))?,
+        "focus not restored after search"
+    );
     let scroll = scrolling(tab, cx, out).await?;
+    fs::write(out.join("scroll.txt"), &scroll)?;
     tab.update_in(cx, |t, _, _| t.send(Input::View(ViewAction::Bottom)))?;
+    wait_for(tab, cx, "back at prompt", |t| {
+        t.surface
+            .painted
+            .as_ref()
+            .is_some_and(|(f, _)| f.offset == 0 && f.text().contains("q05-complete"))
+    })
+    .await?;
+    super::files::shell(tab, cx, "echo responsive", "reply=responsive").await?;
     text(cx, "exit").await?;
     press(cx, "enter").await?;
     until(tab, cx, "stream exit", |t| t.phase == Phase::Closed).await?;

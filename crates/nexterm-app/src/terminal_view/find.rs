@@ -440,20 +440,29 @@ impl Tab {
                 Button::new("find-prev", "↑")
                     .compact()
                     .ghost()
-                    .on_click(cx.listener(|t, _, _, cx| t.move_find(true, cx)))
+                    .on_click(cx.listener(|t, _, w, cx| {
+                        t.move_find(true, cx);
+                        t.focus_find(w, cx);
+                    }))
                     .tooltip(hint(i18n::t("上一个  Shift+Enter"))),
             )
             .child(
                 Button::new("find-next", "↓")
                     .compact()
                     .ghost()
-                    .on_click(cx.listener(|t, _, _, cx| t.move_find(false, cx)))
+                    .on_click(cx.listener(|t, _, w, cx| {
+                        t.move_find(false, cx);
+                        t.focus_find(w, cx);
+                    }))
                     .tooltip(hint(i18n::t("下一个  Enter"))),
             )
             .child(
                 Button::icon("find-copy", "copy")
                     .disabled_when(f.result.matches.is_empty(), i18n::t("没有匹配项"))
-                    .on_click(cx.listener(|t, _, _, cx| t.copy_match(cx)))
+                    .on_click(cx.listener(|t, _, w, cx| {
+                        t.copy_match(cx);
+                        t.focus_find(w, cx);
+                    }))
                     .map(smoke_target!(Button("find-copy")))
                     .when(!f.result.matches.is_empty(), |s| {
                         s.tooltip(hint(i18n::t("复制当前匹配")))

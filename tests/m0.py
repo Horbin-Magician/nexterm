@@ -301,6 +301,9 @@ PAGE 4096
                     break
                 except asyncssh.TerminalSizeChanged:
                     record("resized")
+            if (root / "quality").exists():
+                allowed = {"q05-stream": "stream", "echo responsive": "responsive", "exit": "exit"}
+                record("quality-" + allowed.get(line.strip(), "unexpected-input"))
             if not line or line.strip() == "exit":
                 break
             command = line.strip()

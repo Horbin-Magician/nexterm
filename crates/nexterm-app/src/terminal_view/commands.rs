@@ -389,6 +389,7 @@ impl Tab {
         let active = visible
             && self.phase == Phase::Live
             && window.is_window_active()
+            && !self.find_open()
             && !self.files.navigating()
             && self.focus.is_focused(window);
         if self.surface.focused != active {

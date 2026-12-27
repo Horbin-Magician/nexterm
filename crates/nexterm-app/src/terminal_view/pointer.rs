@@ -143,7 +143,11 @@ impl Tab {
         let (Some(grid), Some(button)) = (self.surface.grid, button(e.button)) else {
             return;
         };
-        self.focus.focus(window, cx);
+        if self.find_open() {
+            self.focus_find(window, cx);
+        } else {
+            self.focus.focus(window, cx);
+        }
         self.surface.notice = None;
         self.surface.end_drag();
         if button == Button::Left

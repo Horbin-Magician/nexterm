@@ -279,8 +279,12 @@ impl EntityInputHandler for Tab {
 
 impl Tab {
     pub(super) fn accepts_text(&self) -> bool {
+        // A click on a toolbar control may briefly focus its parent. Keep
+        // commits, terminal control keys and paste out of the PTY for the
+        // entire lifetime of the search, including those focus transitions.
         self.foreground
             && self.page == Page::Terminal
+            && !self.find_open()
             && self.phase == Phase::Live
             && !self.blocked()
             && !self.files.navigating()
