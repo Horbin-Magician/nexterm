@@ -342,6 +342,7 @@ pub(super) async fn connect(
     events: mpsc::Sender<Event>,
     stop: CancellationToken,
 ) -> Result<Vec<Client>> {
+    let multi = route.hops.len() > 1;
     let mut clients = Vec::new();
     for hop in route.hops {
         let name = crate::proxy::address(&hop.connection.host, hop.connection.port);
@@ -353,7 +354,13 @@ pub(super) async fn connect(
             stop.clone(),
         )
         .await
-        .with_context(|| format!("SSH {name}"))?;
+        .map_err(|error| {
+            if multi {
+                error.context(format!("SSH {name}"))
+            } else {
+                error
+            }
+        })?;
         clients.push(client);
     }
     Ok(clients)

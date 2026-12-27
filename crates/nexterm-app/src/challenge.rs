@@ -160,6 +160,28 @@ impl Tab {
             );
         decision::panel("challenge-title", 490., "lock", ACCENT, "SSH 交互认证")
             .track_focus(&round.token)
+            .capture_key_down(cx.listener(|tab, event: &KeyDownEvent, w, cx| {
+                if event.keystroke.key != "tab" || event.prefer_character_input {
+                    return;
+                }
+                let Some(round) = &tab.challenge else { return };
+                let count = round.fields.len();
+                if count > 0 {
+                    let current = round
+                        .fields
+                        .iter()
+                        .position(|f| f.read(cx).clone_focus().is_focused(w))
+                        .unwrap_or(0);
+                    let next = if event.keystroke.modifiers.shift {
+                        (current + count - 1) % count
+                    } else {
+                        (current + 1) % count
+                    };
+                    round.fields[next].read(cx).clone_focus().focus(w, cx);
+                }
+                w.prevent_default();
+                cx.stop_propagation();
+            }))
             .child(body)
             .child(actions)
     }

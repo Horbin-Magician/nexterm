@@ -23,6 +23,22 @@ async def check(args):
                 (root / "本地 目录").mkdir()
             if args.suite == "m7-mfa":
                 (root / "mfa").touch()
+            if args.suite == "m7-config":
+                (root / "known_hosts").write_text("demo.example " + (root / "server_key.pub").read_text())
+                (root / "config").write_text("""
+Host jump
+    HostName jump.example
+    User demo
+    Port 2222
+Host lab
+    HostName ::1
+    User test
+    ProxyJump jump
+    ServerAliveInterval 15
+    Include unsupported
+Host lab
+    Port 2022
+""")
             proc = subprocess.Popen([binary, "--" + args.suite, root, output])
             try:
                 code = await asyncio.to_thread(proc.wait, timeout=120)
@@ -68,12 +84,24 @@ async def check(args):
                 assert events.count("shell") == 2, events
                 assert events.count("connection") == 3, events
                 assert events.count("single-command") == 1, events
+            if args.suite == "m7-config":
+                data = (root / "profiles.toml").read_bytes()
+                assert len(tomllib.loads(data.decode())["profiles"]) == 3
+                assert (root / "secret").read_bytes() not in data
+                assert not (root / "events").exists()
+                assert (root / "known_hosts").read_text().startswith("demo.example ")
+            if args.suite == "m7-lock":
+                events = (root / "events").read_text().splitlines()
+                assert events.count("authenticated") == events.count("shell") == 1, events
+                assert "unexpected-input" not in events
+                for config in root.glob("*.toml"):
+                    assert b"disposable-passphrase" not in config.read_bytes()
             print("PASS", marker.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=["m5", "m6", "m7", "m7-mfa", "m7-retry"])
+    parser.add_argument("suite", choices=["m5", "m6", "m7", "m7-mfa", "m7-retry", "m7-config", "m7-lock"])
     parser.add_argument("--release", action="store_true")
     options = parser.parse_args()
     subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke"] +

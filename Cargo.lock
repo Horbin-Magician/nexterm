@@ -222,6 +222,7 @@ dependencies = [
  "blake2",
  "cpufeatures",
  "password-hash",
+ "zeroize",
 ]
 
 [[package]]
@@ -3601,11 +3602,13 @@ name = "nexterm-app"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "argon2",
  "directories",
  "gpui",
  "gpui_platform",
  "nexterm-session",
  "serde",
+ "subtle",
  "tempfile",
  "tokio",
  "unicode-segmentation",

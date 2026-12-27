@@ -3,6 +3,7 @@
 mod bar;
 mod closing;
 pub(crate) mod layout;
+pub(crate) mod lock;
 mod panes;
 pub(crate) mod queue;
 mod tools;
@@ -51,6 +52,10 @@ pub struct Workspace {
     pub(super) primary: bool,
     pending_layout: Option<layout::Layout>,
     root_focus: FocusHandle,
+    tool_focus: FocusHandle,
+    pub(crate) locked: bool,
+    unlock: Entity<crate::field::Field>,
+    unlock_message: Option<String>,
     resume_search: bool,
     quitting: bool,
 }
@@ -70,6 +75,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        Self::init_lock(window, cx);
         let mut view = Self {
             runtime,
             directory: Self::config_directory(),
@@ -90,13 +96,18 @@ impl Workspace {
             layouts: Default::default(),
             layout_error: None,
             primary,
+            locked: false,
+            unlock: crate::field::Field::new(cx, 1, "解锁口令", "", true),
+            unlock_message: None,
             pending_layout: None,
             root_focus: cx.focus_handle(),
+            tool_focus: cx.focus_handle().tab_index(1000).tab_stop(false),
             resume_search: false,
             quitting: false,
         };
         view.focus_editor(window, cx);
         view.sync_profiles(None, window, cx);
+        view.refresh_guard(window, cx);
         cx.observe_window_activation(window, |ui, w, cx| {
             if !w.is_window_active() {
                 if let Some(request) = &mut ui.confirmation {
@@ -135,7 +146,7 @@ impl Workspace {
     }
 
     fn blocked(&self) -> bool {
-        self.confirmation.is_some() || self.quitting || self.tool.is_some()
+        self.locked || self.confirmation.is_some() || self.quitting || self.tool.is_some()
     }
 
     pub(super) fn in_profiles(&self) -> bool {
@@ -438,6 +449,9 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.locked {
+            return self.locked_view(window, cx);
+        }
         let root = col()
             .relative()
             .size_full()
@@ -462,6 +476,9 @@ impl Render for Workspace {
             .on_drop(
                 cx.listener(|ui, drag: &windows::TabDrag, w, cx| ui.drop_group(drag, None, w, cx)),
             )
+            .on_any_mouse_down(|_, _, cx| lock::touch(cx))
+            .on_mouse_move(|_, _, cx| lock::touch(cx))
+            .on_scroll(|_, _, cx| lock::touch(cx))
             .capture_key_down(cx.listener(Self::shortcut))
             .capture_key_up(cx.listener(Self::decision_key_up))
             .on_key_down(cx.listener(Self::profile_key))

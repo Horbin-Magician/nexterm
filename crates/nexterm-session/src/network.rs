@@ -62,6 +62,10 @@ impl Policy {
         self.retries = self.retries.or(parent.retries);
         self.backoff = self.backoff.or(parent.backoff);
     }
+    pub fn with_defaults(mut self) -> Self {
+        self.inherit(&Self::DEFAULTS);
+        self
+    }
     pub fn limit(self) -> Duration {
         Duration::from_secs(self.timeout.unwrap_or(15).into())
     }

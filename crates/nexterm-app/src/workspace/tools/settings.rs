@@ -417,6 +417,10 @@ impl Workspace {
             )
             .child(
                 decision::actions()
+                    .child(
+                        Button::new("connection-options", "连接与安全")
+                            .on_click(cx.listener(|ui, _, w, cx| ui.open_network(w, cx))),
+                    )
                     .child(Button::new("style-reset", "还原此层").ghost().on_click(
                         cx.listener(move |ui, _, w, cx| ui.switch_scope(scope, true, w, cx)),
                     ))

@@ -106,6 +106,7 @@ impl Workspace {
     }
 
     pub(super) fn shortcut(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        super::lock::touch(cx);
         let name = e.keystroke.key.as_str();
         let m = e.keystroke.modifiers;
         let mac = cfg!(target_os = "macos");
@@ -114,6 +115,12 @@ impl Workspace {
         } else {
             m.control && !m.platform
         };
+        if command && m.shift && !m.alt && !e.is_held && name == "k" {
+            self.request_lock(w, cx);
+            cx.stop_propagation();
+            w.prevent_default();
+            return;
+        }
         if self.tool.is_some() {
             self.tool_key(e, w, cx);
             return;
@@ -134,7 +141,9 @@ impl Workspace {
             self.queue_key(e, w, cx);
         } else if e.prefer_character_input || m.alt {
             return;
-        } else if command && m.shift && name == "l" && !e.is_held {
+        } else if command && m.shift && name == "i" && !e.is_held {
+            self.open_network(w, cx);
+        } else if command && m.shift && name == "u" && !e.is_held {
             self.open_local(w, cx);
         } else if command && m.shift && name == "n" && !e.is_held {
             self.new_window(None, w, cx);

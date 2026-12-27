@@ -1,5 +1,6 @@
 //! Window-owned tools. While a panel is open its text fields and actions are
 //! local. Losing focus disarms PTY input and discards any pending paste.
+mod connections;
 mod layouts;
 pub(super) mod local;
 mod organize;
@@ -10,7 +11,9 @@ use gpui::{prelude::*, *};
 use nexterm_session::settings::Preferences;
 
 pub(super) enum Tool {
+    Connections(Box<connections::Editor>),
     Settings(Box<settings::Editor>),
+    Lock(super::lock::Setup),
     Layout(layouts::Editor),
     Local(local::Editor),
     Organize(organize::Editor),
@@ -34,14 +37,15 @@ impl Workspace {
         }))
     }
 
-    fn open_tool(
+    pub(super) fn open_tool(
         &mut self,
         tool: Tool,
         focus: Option<FocusHandle>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.quitting
+        if self.locked
+            || self.quitting
             || self.confirmation.is_some()
             || self.profiles.pending.is_some()
             || self.tool_busy
@@ -58,7 +62,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn close_tool(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_tool(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.tool_busy {
             return;
         }
@@ -79,12 +83,34 @@ impl Workspace {
             // A write in progress owns the dialog.
         } else if event.prefer_character_input {
             return;
+        } else if key == "tab" && !modifiers.control && !modifiers.platform && !modifiers.alt {
+            // The page remains painted behind this overlay. Skip the underlying
+            // page's tab stops in both directions, including when wrapping.
+            let first = w.focused(cx);
+            for _ in 0..128 {
+                if modifiers.shift {
+                    w.focus_prev(cx)
+                } else {
+                    w.focus_next(cx)
+                }
+                if self.tool_focus.contains_focused(w, cx) {
+                    break;
+                }
+                if first == w.focused(cx) {
+                    break;
+                }
+            }
+            if !self.tool_focus.contains_focused(w, cx) {
+                self.tool_focus.focus(w, cx);
+            }
         } else if key == "escape" {
             self.close_tool(w, cx);
         } else if key == "enter" && (modifiers.control || modifiers.platform) && !event.is_held {
             match self.tool {
+                Some(Tool::Connections(_)) => self.save_connection_panel(w, cx),
                 Some(Tool::Settings(_)) => self.save_settings(w, cx),
                 Some(Tool::Organize(_)) => self.apply_organization(w, cx),
+                Some(Tool::Lock(_)) => self.start_guard(w, cx),
                 Some(Tool::Local(_)) => self.launch_shell(w, cx),
                 Some(Tool::Layout(_)) => self.edit_group(w, cx),
                 None => return,
@@ -98,19 +124,26 @@ impl Workspace {
 
     pub(super) fn tool_view(&self, tool: &Tool, window: &Window, cx: &Context<Self>) -> Div {
         let body = match tool {
+            Tool::Connections(editor) => self.connection_panel(editor, window, cx),
             Tool::Settings(editor) => self.settings_view(editor, window, cx),
             Tool::Organize(editor) => self.organize_view(editor, window, cx),
             Tool::Local(editor) => self.local_view(editor, window, cx),
+            Tool::Lock(editor) => self.setup_guard(editor, window, cx),
             Tool::Layout(editor) => self.layout_view(editor, window, cx),
         };
-        decision::overlay(CLOSE_SCRIM).child(
-            body.when_some(self.tool_error.as_ref(), |s, err| {
-                s.child(form::error(err.clone()))
-            })
-            .when(self.tool_busy, |s| {
-                s.child(div().text_color(rgb(SUBTLE)).child("处理中…"))
-            }),
-        )
+        decision::overlay(CLOSE_SCRIM)
+            .tab_index(1000)
+            .tab_group()
+            .tab_stop(false)
+            .track_focus(&self.tool_focus)
+            .child(
+                body.when_some(self.tool_error.as_ref(), |s, err| {
+                    s.child(form::error(err.clone()))
+                })
+                .when(self.tool_busy, |s| {
+                    s.child(div().text_color(rgb(SUBTLE)).child("处理中…"))
+                }),
+            )
     }
 
     pub(crate) fn apply_preferences(&mut self, cx: &mut Context<Self>) {

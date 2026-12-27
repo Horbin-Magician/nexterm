@@ -5,6 +5,11 @@ impl Workspace {
         let p = &self.profiles;
         let e = &p.editor;
         let use_key = e.method == Method::Key;
+        let credential = e
+            .profile(cx)
+            .ok()
+            .and_then(|profile| p.book.network.reference(&profile))
+            .and_then(|id| p.book.network.vault.get(&id));
         let error_at = p.error.as_ref().and_then(|issue| issue.field);
         let field = |label, field: &Entity<Field>, slot| {
             form::labeled(label, field, error_at == Some(slot), w, cx)
@@ -74,7 +79,9 @@ impl Workspace {
                 s.child(line(
                     Slot::Secret.row(use_key),
                     field(
-                        if use_key {
+                        if credential.is_some() {
+                            "留空使用系统凭据，输入仅用于本次"
+                        } else if use_key {
                             "私钥口令（可选）"
                         } else {
                             "密码"
@@ -83,6 +90,13 @@ impl Workspace {
                         Slot::Secret,
                     ),
                 ))
+            })
+            .when_some(credential, |s, item| {
+                s.child(
+                    div()
+                        .text_color(rgb(SUBTLE))
+                        .child(format!("系统凭据  ·  {}", item.label)),
+                )
             })
             .when(!e.method.accepts_secret(), |s| {
                 s.child(
@@ -146,6 +160,11 @@ impl Workspace {
                     .text_color(rgb(color))
                     .text_size(px(metrics::META))
                     .child(state.to_owned()),
+            )
+            .child(
+                Button::icon("advanced-connection", "settings")
+                    .on_click(cx.listener(|ui, _, w, cx| ui.open_network(w, cx)))
+                    .tooltip(hint("连接与安全 · 跳板、凭据与导入")),
             )
             .when(existing, |s| {
                 s.child(

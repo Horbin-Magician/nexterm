@@ -37,9 +37,9 @@ impl Workspace {
         Button::icon("local-terminal", "terminal")
             .on_click(cx.listener(|d, _, w, cx| d.open_local(w, cx)))
             .tooltip(hint(if cfg!(target_os = "macos") {
-                "本地终端  ⇧⌘L"
+                "本地终端  ⇧⌘U"
             } else {
-                "本地终端  Ctrl+Shift+L"
+                "本地终端  Ctrl+Shift+U"
             }))
     }
 

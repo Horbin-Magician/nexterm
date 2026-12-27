@@ -221,7 +221,7 @@ pub(super) async fn local(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Re
     use super::until_root;
     until_root(ui, cx, "profile book", |d| !d.profiles.busy).await?;
     let mac = cfg!(target_os = "macos");
-    press(cx, if mac { "cmd-shift-l" } else { "ctrl-shift-l" }).await?;
+    press(cx, if mac { "cmd-shift-u" } else { "ctrl-shift-u" }).await?;
     text(cx, &root.join("本地 目录").display().to_string()).await?;
     capture(cx, out, "local-picker.png").await?;
     targets::click(cx, targets::Target::Button("open-local")).await?;
@@ -360,6 +360,155 @@ pub(super) async fn retry(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Re
     fs::write(
         root.join("m7-retry.passed"),
         "Disconnection, backoff 1s / 2s, recovery after an extra reset, no replay, stop before next login",
+    )?;
+    Ok(())
+}
+
+pub(super) async fn config(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    use super::until_root;
+    use targets::{Target::Button, click};
+    let mac = cfg!(target_os = "macos");
+    let open = if mac { "cmd-shift-i" } else { "ctrl-shift-i" };
+    until_root(ui, cx, "book", |d| !d.profiles.busy).await?;
+    super::login_form(ui, cx, root).await?;
+    press(cx, if mac { "cmd-s" } else { "ctrl-s" }).await?;
+    until_root(ui, cx, "save", |d| {
+        !d.profiles.busy && d.profiles.book.entries().len() == 1
+    })
+    .await?;
+    press(cx, open).await?;
+    text(cx, "8").await?;
+    for v in ["21", "4", "3", "2"] {
+        press(cx, "tab").await?;
+        text(cx, v).await?;
+    }
+    click(cx, Button("net-socks")).await?;
+    text(cx, "127.0.0.1").await?;
+    capture(cx, out, "settings.png").await?;
+    click(cx, Button("network-apply")).await?;
+    until_root(ui, cx, "network", |d| {
+        !d.profiles.book.network.links.is_empty()
+    })
+    .await?;
+    ui.read_with(cx, |d, _| {
+        let b = &d.profiles.book;
+        let p = &b.entries()[0];
+        ensure!(b.network.resolve(p).retries == Some(3));
+        ensure!(
+            b.network
+                .plan(b, p)?
+                .describe()
+                .starts_with("SOCKS5 127.0.0.1:1080")
+        );
+        Ok::<_, anyhow::Error>(())
+    })??;
+    let original = fs::read(root.join("profiles.toml"))?;
+    press(cx, open).await?;
+    click(cx, Button("net-credentials")).await?;
+    capture(cx, out, "credentials.png").await?;
+    click(cx, Button("net-hosts")).await?;
+    settle(cx).await;
+    click(cx, Button("host-entry")).await?;
+    click(cx, Button("key-remove")).await?;
+    capture(cx, out, "remove.png").await?;
+    press(cx, "escape").await?;
+    for confirm in [false, true] {
+        press(cx, open).await?;
+        click(cx, Button("net-import")).await?;
+        press(cx, if mac { "cmd-a" } else { "ctrl-a" }).await?;
+        text(cx, &root.join("config").display().to_string()).await?;
+        click(cx, Button("network-apply")).await?;
+        settle(cx).await;
+        if !confirm {
+            capture(cx, out, "import.png").await?;
+            press(cx, "escape").await?;
+            ensure!(original == fs::read(root.join("profiles.toml"))?);
+        } else {
+            click(cx, Button("network-apply")).await?;
+            until_root(ui, cx, "imported", |app| {
+                app.profiles.book.entries().len() == 3
+            })
+            .await?;
+        }
+    }
+    fs::write(
+        root.join("m7-config.passed"),
+        "Connection editor, SOCKS5, credential view, cancel host removal, preview and atomic SSH Config import",
+    )?;
+    Ok(())
+}
+
+pub(super) async fn lock(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    use super::until_root;
+    use std::time::Duration;
+    run(ui, cx, root, out, true, false).await?;
+    let tab = &active(ui, cx)?;
+    until(tab, cx, "lock ready", |t| {
+        t.phase == Phase::Live && t.frame.is_some()
+    })
+    .await?;
+    let mac = cfg!(target_os = "macos");
+    press(cx, if mac { "cmd-shift-n" } else { "ctrl-shift-n" }).await?;
+    cx.background_executor()
+        .timer(Duration::from_millis(400))
+        .await;
+    let all = |cx: &mut Cx, locked: bool| -> Result<bool> {
+        let current = ui.read_with(cx, |d, _| d.locked == locked)?;
+        cx.update(|w, cx| {
+            let windows = cx.windows();
+            current
+                && windows.len() == 2
+                && windows
+                    .into_iter()
+                    .filter(|h| *h != w.window_handle())
+                    .all(|h| {
+                        h.downcast::<crate::workspace::Workspace>()
+                            .and_then(|win| win.read_with(cx, |ui, _| ui.locked == locked).ok())
+                            .unwrap_or(false)
+                    })
+        })
+    };
+    ensure!(all(cx, false)?);
+    let key = if mac { "cmd-shift-k" } else { "ctrl-shift-k" };
+    let pass = "disposable-passphrase";
+    press(cx, key).await?;
+    text(cx, pass).await?;
+    press(cx, "tab").await?;
+    text(cx, pass).await?;
+    press(cx, if mac { "cmd-enter" } else { "ctrl-enter" }).await?;
+    until_root(ui, cx, "manual lock", |d| d.locked).await?;
+    settle(cx).await;
+    ensure!(all(cx, true)?);
+    capture(cx, out, "locked.png").await?;
+    text(cx, "echo never-submit").await?;
+    press(cx, "enter").await?;
+    cx.background_executor()
+        .timer(Duration::from_millis(2450))
+        .await;
+    ensure!(all(cx, true)?);
+    text(cx, pass).await?;
+    press(cx, "enter").await?;
+    until_root(ui, cx, "unlocked", |d| !d.locked).await?;
+    settle(cx).await;
+    ensure!(all(cx, false)?);
+    ui.read_with(cx, |d, cx| d.simulate_idle(cx))?;
+    until_root(ui, cx, "idle lock", |d| d.locked).await?;
+    ensure!(all(cx, true)?);
+    text(cx, pass).await?;
+    press(cx, "enter").await?;
+    until_root(ui, cx, "unlocked again", |d| !d.locked).await?;
+    text(cx, "echo same-tab").await?;
+    press(cx, "enter").await?;
+    until(tab, cx, "same session", |t| {
+        t.generation == 1
+            && t.frame
+                .as_ref()
+                .is_some_and(|f| f.text().contains("reply=same-tab"))
+    })
+    .await?;
+    fs::write(
+        root.join("m7-lock.passed"),
+        "Manual and idle lock across two windows, wrong passphrase, no PTY input while locked, original session retained",
     )?;
     Ok(())
 }
