@@ -147,6 +147,7 @@ impl Tab {
             self.retry_secret.update(cx, |field, cx| {
                 field.take(cx);
             });
+            self.files.close_details();
             self.surface.reset_input();
         }
         self.terminal_activity(window, cx);

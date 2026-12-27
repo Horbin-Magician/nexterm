@@ -4,7 +4,6 @@ use super::{Pane, Workspace, queue::Key};
 use crate::{profiles::Navigation, tab::TabId, ui::*};
 use gpui::{prelude::*, *};
 
-#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Confirmation {
     target: Option<TabId>,
     warned: Vec<Key>,
@@ -159,7 +158,7 @@ impl Workspace {
         } else {
             format!("关闭 Nexterm 的全部 {} 个标签？", self.tabs.len())
         };
-        let mut details = decision::body("close-details");
+        let mut details = request.focus.body("close-details");
         for tab in &self.tabs {
             let t = tab.read(cx);
             if request.target.is_some_and(|id| id != t.id) {

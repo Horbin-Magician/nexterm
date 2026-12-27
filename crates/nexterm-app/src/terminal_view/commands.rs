@@ -20,6 +20,7 @@ pub(super) struct QueuedPaste {
     breaks: usize,
     preview_end: Option<usize>,
     focus: PasteFocus,
+    scroll: ScrollHandle,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -88,7 +89,16 @@ impl Tab {
             self.terminal_notice("请先选择要复制的文本", cx);
             return;
         };
-        self.terminal_notice("已复制选区", cx);
+        self.copy_local(text, "已复制选区", cx);
+    }
+
+    pub(crate) fn copy_local(
+        &mut self,
+        text: String,
+        notice: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        self.terminal_notice(notice, cx);
         #[cfg(feature = "ui-smoke")]
         if self.surface.test_clipboard.is_some() {
             self.surface.test_clipboard = Some(text);
@@ -152,6 +162,7 @@ impl Tab {
                 breaks: clean.matches('\n').count(),
                 preview_end: None,
                 focus: PasteFocus::Cancel,
+                scroll: ScrollHandle::new(),
                 text: Zeroizing::new(clean),
                 generation: self.generation,
                 mode,
@@ -212,6 +223,7 @@ impl Tab {
         };
         let endpoint = endpoint::full(&self.target.profile);
         let details = decision::body("paste-details")
+            .track_scroll(&paste.scroll)
             .child(
                 div()
                     .font_family(MONO)
@@ -292,7 +304,14 @@ impl Tab {
             return;
         };
         let m = e.keystroke.modifiers;
-        if e.is_held || e.prefer_character_input || m.alt || self.surface.ime.active() {
+        if e.prefer_character_input || m.alt || self.surface.ime.active() {
+            return;
+        }
+        if decision::scroll(&paste.scroll, &e.keystroke.key) {
+            cx.notify();
+            return;
+        }
+        if e.is_held {
             return;
         }
         match e.keystroke.key.as_str() {
@@ -326,6 +345,9 @@ impl Tab {
     }
 
     pub(crate) fn terminal_activity(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !window.is_window_active() {
+            self.files.blur_details();
+        }
         if !window.is_window_active()
             && let Some(paste) = &mut self.surface.pending_paste
         {
@@ -377,7 +399,9 @@ impl Tab {
             m.control
         };
         let shortcut = command && !m.alt && (cfg!(target_os = "macos") || m.shift);
-        if self.surface.menu.is_some() {
+        if self.detail_down(event, window, cx) {
+            // Local decisions consume input before PTY shortcuts and text.
+        } else if self.surface.menu.is_some() {
             self.menu_key(name, shortcut, cx);
         } else if self.surface.pending_paste.is_some() && self.page == Page::Terminal {
             self.paste_key(event, command, cx);

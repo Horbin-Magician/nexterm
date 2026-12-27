@@ -4,6 +4,22 @@ use gpui::{prelude::*, *};
 use nexterm_session::{Tracking, ViewAction};
 
 impl Tab {
+    fn tab_key_up(&mut self, e: &KeyUpEvent, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.foreground || self.blocked() {
+            return;
+        }
+        if self.detail_up(e, w, cx) {
+            w.prevent_default();
+            cx.stop_propagation();
+        } else if let Some(key) = &mut self.pending_host {
+            if let Some(approve) = key.focus.up(e) {
+                self.decide_host_key(approve, cx);
+            }
+            w.prevent_default();
+            cx.stop_propagation();
+        }
+    }
+
     fn header(&self, cx: &mut Context<Self>) -> Div {
         let label = self.target.profile.address();
         let live = self.phase == Phase::Live;
@@ -171,6 +187,7 @@ impl Render for Tab {
                             .when(!self.files.hidden, |s| s.child(self.files_view(cx))),
                     )
                     .child(footer)
+                    .when(self.files.in_dialog(), |s| s.child(self.detail_dialog(cx)))
             }
         }
     }

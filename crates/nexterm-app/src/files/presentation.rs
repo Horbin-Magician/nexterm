@@ -1,7 +1,8 @@
 //! Interpret existing job state once for the panel, queue and tab strip.
 //! No retry, cancellation or reconciliation decisions are made here.
-use super::{Stage, Status, transfer::Job};
-use crate::ui::{ACCENT, AMBER, RED, SUBTLE};
+use super::{Row, Stage, Status, destination, transfer::Job};
+use crate::ui::*;
+use gpui::{prelude::*, *};
 use nexterm_session::Operation;
 
 #[derive(Debug, PartialEq)]
@@ -65,9 +66,84 @@ impl Stage {
     }
 }
 
+impl Row<'_> {
+    pub fn source(&self) -> String {
+        match self.operation {
+            Operation::Upload { local, .. } => local.display().to_string(),
+            Operation::Download { remote, .. } | Operation::List(remote) => remote.clone(),
+        }
+    }
+
+    pub fn paths(&self) -> String {
+        let mut paths = format!("{}\n{}", self.source(), destination(self.operation));
+        if let Some(path) = self.cleanup {
+            paths.push('\n');
+            paths.push_str(path);
+        }
+        paths
+    }
+
+    pub fn details(&self) -> Div {
+        let upload = matches!(self.operation, Operation::Upload { .. });
+        let state = self
+            .stage
+            .present(self.operation, self.total, self.cleanup.is_some());
+        let field = |label: &'static str, path: String, color| {
+            col()
+                .flex_shrink_0()
+                .gap(px(3.))
+                .child(
+                    div()
+                        .text_size(px(metrics::META))
+                        .text_color(rgb(color))
+                        .child(label),
+                )
+                .child(div().font_family(MONO).child(path))
+        };
+        col()
+            .gap(px(10.))
+            .flex_shrink_0()
+            .when_some(state.note, |s, note| {
+                s.child(div().text_color(rgb(AMBER)).child(note))
+            })
+            .when(!self.detail.is_empty(), |s| {
+                s.child(div().text_color(rgb(SUBTLE)).child(self.detail.to_string()))
+            })
+            .child(field(
+                if upload {
+                    "本地来源"
+                } else {
+                    "远程来源"
+                },
+                self.source(),
+                SUBTLE,
+            ))
+            .child(field(
+                if upload {
+                    "远程目标"
+                } else {
+                    "本地目标"
+                },
+                destination(self.operation),
+                SUBTLE,
+            ))
+            .when_some(self.cleanup, |s, path| {
+                s.child(field(
+                    if upload {
+                        "远程临时文件"
+                    } else {
+                        "本地临时文件"
+                    },
+                    path.to_string(),
+                    AMBER,
+                ))
+            })
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Operation, Stage, Status};
 
     #[test]
     fn preserve_commit_uncertainty_even_with_a_cleanup_problem() {

@@ -282,6 +282,7 @@ impl Tab {
             && self.page == Page::Terminal
             && self.phase == Phase::Live
             && !self.blocked()
+            && !self.files.in_dialog()
             && self.surface.pending_paste.is_none()
             && self.surface.menu.is_none()
             && self.surface.history.is_none()

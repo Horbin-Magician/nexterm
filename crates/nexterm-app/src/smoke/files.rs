@@ -428,6 +428,22 @@ async fn local(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> 
     pick(ui, cx, Some(root.join("commit.txt")), None).await?;
     until(ui, cx, "transport loss", |app| app.phase == Phase::Closed).await?;
     report(ui, cx, Status::Review).await?;
+    ui.update_in(cx, |app, _, _| {
+        app.surface.test_clipboard = Some(String::new())
+    })?;
+    click(cx, Target::Button("file-details")).await?;
+    capture(cx, out, "offline-paths.png").await?;
+    press(cx, "tab").await?;
+    super::activate(cx).await?;
+    ensure!(
+        ui.read_with(cx, |t, _| t.phase == Phase::Closed
+            && !t.files.in_dialog()
+            && t.surface
+                .test_clipboard
+                .as_deref()
+                .is_some_and(|value| value.lines().nth(1) == Some("/commit.txt")))?,
+        "offline transfer destination was not copied"
+    );
     ui.update_in(cx, |app, w, cx| app.reconnect(w, cx))?;
     ready(ui, cx).await?;
     report(ui, cx, Status::Review).await?;
@@ -438,6 +454,21 @@ async fn local(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> 
         "unsafe blind retry"
     );
     capture(cx, out, "review.png").await?;
+    open_folder(ui, cx, "docs").await?;
+    directory(ui, cx, "/docs").await?;
+    click(cx, Target::Button("skip-file")).await?;
+    press(cx, "tab").await?;
+    press(cx, "enter").await?;
+    ensure!(
+        ui.read_with(cx, |t, _| t.files.in_dialog() && t.files.needs_decision())?,
+        "abandoned an unobserved commit without separate approval"
+    );
+    capture(cx, out, "abandon.png").await?;
+    press(cx, "escape").await?;
+    report(ui, cx, Status::Review).await?;
+    click(cx, Target::Button("locate-file")).await?;
+    directory(ui, cx, "/").await?;
+    entry(ui, cx, "commit.txt").await?;
     click(cx, Target::Button("skip-file")).await?;
     until(ui, cx, "review dismissed", |app| app.files.report.is_none()).await?;
     shell(ui, cx, "echo 已核对", "reply=已核对").await?;

@@ -3,7 +3,7 @@ use nexterm_session::{Collision, Operation};
 
 use crate::{
     files::{
-        Stage, Status,
+        Detail, JobId, Stage, Status,
         editor::Edit,
         transfer::{Job, Report, destination, name, readable, remote_dir},
     },
@@ -44,6 +44,17 @@ fn heading(op: &Operation, title: &'static str, color: u32) -> Div {
 }
 
 impl Tab {
+    fn details_button(&self, id: JobId, cx: &mut Context<Self>) -> Stateful<Div> {
+        let generation = self.generation;
+        action("file-details", "详情", false)
+            .tooltip(hint("查看来源、目标与临时文件路径"))
+            .on_click(cx.listener(move |ui, _, w, cx| {
+                if ui.generation == generation && ui.files.rows().any(|r| r.id == id) {
+                    ui.open_detail(Detail::Transfer(id), w, cx);
+                }
+            }))
+    }
+
     fn active_card(&self, card: Div, job: &Job, cx: &mut Context<Self>) -> Div {
         let id = job.id;
         let stage = job.stage();
@@ -99,6 +110,7 @@ impl Tab {
                             job.speed()
                         },
                     ))
+                    .child(self.details_button(id, cx))
                     .when(stage == Stage::Running, |s| {
                         s.child(action("cancel-file", "取消", false).on_click(cx.listener(
                             move |ui, _, _, cx| {
@@ -115,16 +127,29 @@ impl Tab {
         let state =
             Stage::Done(report.status).present(&report.operation, None, report.cleanup.is_some());
         let close = !report.needs_decision();
-        let head = heading(&report.operation, state.title, state.color).when(close, |s| {
-            s.child(
-                small_button("dismiss-report", "close")
-                    .tooltip(hint("关闭提示"))
-                    .on_click(cx.listener(|ui, _, _, cx| {
-                        ui.dismiss_report();
-                        cx.notify();
-                    })),
-            )
-        });
+        let id = report.id;
+        let generation = self.generation;
+        let observation = self.files.observed_target();
+        let current = move |t: &Tab| {
+            t.foreground
+                && t.generation == generation
+                && t.files.report.as_ref().is_some_and(|r| r.id == id)
+        };
+        let head = heading(&report.operation, state.title, state.color)
+            .child(self.details_button(id, cx))
+            .when(close, |s| {
+                s.child(
+                    small_button("dismiss-report", "close")
+                        .tooltip(hint("关闭提示"))
+                        .on_click(cx.listener(move |ui, _, _, cx| {
+                            if !current(ui) || ui.files.needs_decision() {
+                                return;
+                            }
+                            ui.dismiss_report();
+                            cx.notify();
+                        })),
+                )
+            });
         let dest = destination(&report.operation);
         let info = match report.status {
             Status::Success => format!("100%   ·   {}   ·   {dest}", readable(report.bytes)),
@@ -189,8 +214,10 @@ impl Tab {
                     .child(
                         small_button("copy-cleanup", "copy")
                             .tooltip(hint("复制临时路径"))
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
+                            .on_click(cx.listener(move |ui, _, _, cx| {
+                                if current(ui) {
+                                    ui.copy_local(path.clone(), "已复制临时路径", cx);
+                                }
                             })),
                     ),
             );
@@ -233,7 +260,13 @@ impl Tab {
             );
         }
         if !self.browse_available() {
-            return card;
+            return card.when(report.needs_decision(), |s| {
+                s.child(
+                    div()
+                        .text_color(rgb(AMBER))
+                        .child("可在详情中复制路径。请重连后核对，关闭标签会丢失记录。"),
+                )
+            });
         }
         let check = report.status == Status::Review || report.cleanup.is_some();
         let conflict = report.status == Status::Conflict && !check;
@@ -266,6 +299,9 @@ impl Tab {
                             .tooltip(hint(dir.clone()))
                             .on_click(cx.listener(
                                 move |ui, _, _, cx| {
+                                    if !current(ui) {
+                                        return;
+                                    }
                                     ui.locate_upload();
                                     cx.notify();
                                 },
@@ -274,19 +310,25 @@ impl Tab {
                     })
                     .when(check || conflict, |s| {
                         s.child(action("skip-file", dismiss, false).on_click(cx.listener(
-                            |ui, _, _, cx| {
-                                ui.dismiss_report();
-                                cx.notify();
+                            move |ui, _, w, cx| {
+                                ui.resolve_report(id, generation, observation, w, cx)
                             },
                         )))
                     })
                     .when(conflict, |s| {
-                        s.child(action("rename-file", "另存为", false).on_click(
-                            cx.listener(|ui, _, w, cx| ui.open_editor(Edit::Rename, w, cx)),
-                        ))
+                        s.child(action("rename-file", "另存为", false).on_click(cx.listener(
+                            move |ui, _, w, cx| {
+                                if current(ui) {
+                                    ui.open_editor(Edit::Rename, w, cx)
+                                }
+                            },
+                        )))
                         .child(
                             action("keep-both", "保留两份", true).on_click(cx.listener(
-                                |ui, _, _, cx| {
+                                move |ui, _, _, cx| {
+                                    if !current(ui) {
+                                        return;
+                                    }
                                     ui.retry_file(Collision::KeepBoth);
                                     cx.notify();
                                 },
@@ -297,7 +339,10 @@ impl Tab {
                         s.child(
                             action("retry-file", "重试", true)
                                 .tooltip(hint("从头重新传输"))
-                                .on_click(cx.listener(|ui, _, _, cx| {
+                                .on_click(cx.listener(move |ui, _, _, cx| {
+                                    if !current(ui) {
+                                        return;
+                                    }
                                     ui.retry_file(Collision::Ask);
                                     cx.notify();
                                 })),

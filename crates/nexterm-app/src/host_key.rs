@@ -24,19 +24,6 @@ impl Tab {
         }
     }
 
-    pub(super) fn tab_key_up(&mut self, e: &KeyUpEvent, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.foreground || self.blocked() {
-            return;
-        }
-        if let Some(key) = &mut self.pending_host {
-            if let Some(approve) = key.focus.up(e) {
-                self.decide_host_key(approve, cx);
-            }
-            w.prevent_default();
-            cx.stop_propagation();
-        }
-    }
-
     pub(super) fn connecting_view(&self, cx: &mut Context<Self>) -> Div {
         let center = col()
             .flex_1()
@@ -52,7 +39,9 @@ impl Tab {
         };
         let generation = self.generation;
         let endpoint = endpoint::address(&self.target.profile.user, &key.host, key.port);
-        let details = decision::body("trust-details")
+        let details = key
+            .focus
+            .body("trust-details")
             .child(
                 div()
                     .font_family(MONO)

@@ -2,25 +2,35 @@
 //! the request and revalidates it on release. Never use this to approve paste.
 use super::*;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Default)]
 pub struct DecisionFocus {
     approve: bool,
     pressed: Option<bool>,
+    scroll: ScrollHandle,
 }
 
 impl DecisionFocus {
-    pub fn selected(self, approve: bool) -> bool {
+    pub fn body(&self, id: &'static str) -> Stateful<Div> {
+        body(id).track_scroll(&self.scroll)
+    }
+
+    pub fn selected(&self, approve: bool) -> bool {
         self.approve == approve
     }
 
     pub fn down(&mut self, e: &KeyDownEvent) -> Option<bool> {
         let key = &e.keystroke;
         let m = key.modifiers;
-        if e.is_held || e.prefer_character_input || m.control || m.alt || m.platform {
-            self.pressed = None;
+        self.pressed = None;
+        if e.prefer_character_input
+            || m.control
+            || m.alt
+            || m.platform
+            || scroll(&self.scroll, &key.key)
+            || e.is_held
+        {
             return None;
         }
-        self.pressed = None;
         match key.key.as_str() {
             "escape" => return Some(false),
             "tab" => self.approve = !self.approve,
@@ -92,6 +102,23 @@ pub fn panel(
 
 pub fn body(id: &'static str) -> Stateful<Div> {
     col().id(id).min_h_0().overflow_y_scroll().gap(px(8.))
+}
+
+/// Keep lengthy endpoints and paths readable without a pointing device.
+pub fn scroll(handle: &ScrollHandle, key: &str) -> bool {
+    let y = handle.offset().y;
+    let page = handle.bounds().size.height.max(px(24.));
+    let top = match key {
+        "pageup" => y + page,
+        "pagedown" => y - page,
+        "up" => y + px(22.),
+        "down" => y - px(22.),
+        "home" => px(0.),
+        "end" => -handle.max_offset().y,
+        _ => return false,
+    };
+    handle.set_offset(point(px(0.), top.clamp(-handle.max_offset().y, px(0.))));
+    true
 }
 
 pub fn help() -> Div {

@@ -57,7 +57,7 @@ impl Workspace {
                 "当前编辑不会保存。已打开的连接将继续使用原来的目标。",
             ),
         };
-        let mut details = decision::body("profile-decision-details");
+        let mut details = p.decision.body("profile-decision-details");
         if let Some(saved) = p.book.get(p.editor.id) {
             details = details.child(div().child(saved.name.clone())).child(
                 div()

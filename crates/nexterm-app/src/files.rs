@@ -1,10 +1,12 @@
 //! The remote browser and the transfer card have independent lifetimes.
 //! A transfer keeps its original endpoints even if the user navigates away.
+mod detail;
 mod editor;
 mod navigation;
 mod presentation;
 mod queue;
 mod transfer;
+pub(crate) use detail::Detail;
 pub(crate) use queue::{Row, Stage};
 pub(crate) use transfer::{JobId, destination, name, readable};
 mod view;
@@ -31,6 +33,7 @@ use transfer::{Job, Report, remote_dir};
 #[derive(Default)]
 pub struct Explorer {
     pub hidden: bool,
+    dialog: Option<detail::Dialog>,
     pub directory: Option<Directory>,
     history: History,
     scroll: UniformListScrollHandle,

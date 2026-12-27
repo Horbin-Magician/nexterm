@@ -261,12 +261,17 @@ impl Tab {
             .child(
                 div()
                     .id("file-error")
+                    .map(smoke_target!(Button("directory-details")))
+                    .cursor_pointer()
+                    .on_click(
+                        cx.listener(|ui, _, w, cx| ui.open_detail(super::Detail::Directory, w, cx)),
+                    )
                     .flex_1()
                     .min_w_0()
                     .truncate()
                     .text_size(px(metrics::META))
                     .text_color(rgb(RED))
-                    .tooltip(hint(message))
+                    .tooltip(hint(format!("{message} · 点击查看详情")))
                     .child(message.to_owned()),
             )
             .when_some(retry, |s, route| {
