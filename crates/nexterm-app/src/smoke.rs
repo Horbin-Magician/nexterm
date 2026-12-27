@@ -181,6 +181,17 @@ async fn press(cx: &mut Cx, key: &'static str) -> Result<()> {
     Ok(())
 }
 
+fn release(cx: &mut Cx, key: &'static str) -> Result<()> {
+    let keystroke = Keystroke::parse(key)?;
+    cx.update(|w, cx| w.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx))?;
+    Ok(())
+}
+
+async fn activate(cx: &mut Cx) -> Result<()> {
+    press(cx, "space").await?;
+    release(cx, "space")
+}
+
 async fn text(cx: &mut Cx, value: &str) -> Result<()> {
     settle(cx).await;
     cx.update(|w, cx| {

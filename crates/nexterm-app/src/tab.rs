@@ -137,6 +137,9 @@ impl Tab {
         if visible {
             self.restore_focus(window, cx);
         } else {
+            if let Some(key) = &mut self.pending_host {
+                key.focus = Default::default();
+            }
             self.resume_field = self
                 .files
                 .editor_focus(cx)
@@ -321,6 +324,7 @@ impl Tab {
             } => {
                 if self.closing.is_none() {
                     self.pending_host = Some(HostKey {
+                        focus: Default::default(),
                         host,
                         port,
                         algorithm,
@@ -455,10 +459,16 @@ impl Tab {
         } else {
             "将取消此标签内的传输和排队任务。已提交的文件会保留。"
         };
+        let details = format!(
+            "#{}   {}\n共 {} 个任务\n{message}",
+            self.id.0,
+            crate::ui::endpoint::full(&self.target.profile),
+            self.files.outstanding()
+        );
         let answer = window.prompt(
             PromptLevel::Warning,
             "文件仍在传输",
-            Some(message),
+            Some(&details),
             &[PromptButton::cancel("返回"), PromptButton::new("断开连接")],
             cx,
         );

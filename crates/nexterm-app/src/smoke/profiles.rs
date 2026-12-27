@@ -173,7 +173,16 @@ async fn setup(ui: &Desk, cx: &mut Cx, root: &Path, demo: bool) -> Result<()> {
         ui.read_with(cx, |d, _| d.profiles.pending == Some(Navigation::Delete))?,
         "Enter approved deletion"
     );
-    click(cx, Target::Button("confirm-change")).await?;
+    press(cx, "tab").await?;
+    press(cx, "space").await?;
+    press(cx, "shift-tab").await?;
+    super::release(cx, "space")?;
+    ensure!(
+        ui.read_with(cx, |d, _| d.profiles.pending == Some(Navigation::Delete))?,
+        "moving focus during Space approved deletion"
+    );
+    press(cx, "tab").await?;
+    super::activate(cx).await?;
     saved(ui, cx, 3).await?;
     ensure!(
         root.join("client_key").exists(),
@@ -331,16 +340,23 @@ async fn test_password(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Resul
         app.pending_host.is_some()
     })
     .await?;
-    ui.update_in(cx, |app, _, cx| {
+    ui.update_in(cx, |app, _, _| {
         ensure!(
             app.pending_host
                 .as_ref()
                 .is_some_and(|p| p.fingerprint == expected && p.host == "127.0.0.1"),
             "unexpected host fingerprint"
         );
-        app.decide_host_key(true, cx);
         Ok::<_, anyhow::Error>(())
     })??;
+    press(cx, "tab").await?;
+    press(cx, "enter").await?;
+    ensure!(
+        ui.read_with(cx, |t, _| t.pending_host.is_some())?,
+        "Enter approved the focused trust action"
+    );
+    capture(cx, out, "trust-focused.png").await?;
+    super::activate(cx).await?;
     live(ui, cx).await?;
     send(ui, cx, "echo m1-only-once")?;
     until(ui, cx, "once-only echo", |app| {

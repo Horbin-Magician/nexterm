@@ -1,16 +1,35 @@
 //! Keep closing entities alive until their workers have acknowledged shutdown.
 //! Only the affected tab can cancel a running ticket. Enter never approves.
-use super::{Pane, Workspace};
+use super::{Pane, Workspace, queue::Key};
 use crate::{profiles::Navigation, tab::TabId, ui::*};
 use gpui::{prelude::*, *};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Confirmation {
     target: Option<TabId>,
-    warned: bool,
+    warned: Vec<Key>,
+    pub(super) focus: DecisionFocus,
 }
 
 impl Workspace {
+    // A warning for one file cannot authorize losing another tab's report.
+    fn close_risks(&self, target: Option<TabId>, cx: &App) -> Vec<Key> {
+        self.tabs
+            .iter()
+            .filter_map(|tab| {
+                let t = tab.read(cx);
+                if target.is_some_and(|id| id != t.id) || !t.files.needs_decision() {
+                    return None;
+                }
+                Some(Key {
+                    tab: t.id,
+                    generation: t.generation,
+                    job: t.files.report.as_ref()?.id,
+                })
+            })
+            .collect()
+    }
+
     pub(super) fn window_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.blocked() || self.profiles.busy {
             return false;
@@ -51,7 +70,6 @@ impl Workspace {
         }
         let mut ask = target.is_none()
             && (self.tabs.len() > 1 || (!self.in_profiles() && self.profiles.modified(cx)));
-        let mut warned = false;
         for tab in &self.tabs {
             let t = tab.read(cx);
             if target.is_some_and(|id| t.id != id) {
@@ -61,10 +79,13 @@ impl Workspace {
                 return;
             }
             ask |= t.files.busy();
-            warned |= t.files.needs_decision();
         }
-        let request = Confirmation { target, warned };
-        if ask || warned {
+        let request = Confirmation {
+            target,
+            warned: self.close_risks(target, cx),
+            focus: DecisionFocus::default(),
+        };
+        if ask || !request.warned.is_empty() {
             self.confirmation = Some(request);
             if self.pane == Pane::Terminal
                 && let Some(tab) = self.active(cx)
@@ -88,14 +109,11 @@ impl Workspace {
             return;
         };
         if approve {
-            let changed = !request.warned
-                && self.tabs.iter().any(|t| {
-                    let t = t.read(cx);
-                    request.target.is_none_or(|id| t.id == id) && t.files.needs_decision()
-                });
-            if changed {
+            let current = self.close_risks(request.target, cx);
+            if current.iter().any(|key| !request.warned.contains(key)) {
                 self.confirmation = Some(Confirmation {
-                    warned: true,
+                    warned: current,
+                    focus: DecisionFocus::default(),
                     ..request
                 });
             } else {
@@ -114,14 +132,19 @@ impl Workspace {
         for tab in &self.tabs {
             if request.target.is_none_or(|id| tab.read(cx).id == id) {
                 tab.update(cx, |t, cx| {
-                    t.remove(request.warned && t.files.needs_decision(), cx)
+                    let acknowledged = request.warned.iter().any(|key| {
+                        key.tab == t.id
+                            && key.generation == t.generation
+                            && t.files.report.as_ref().is_some_and(|r| r.id == key.job)
+                    });
+                    t.remove(acknowledged && t.files.needs_decision(), cx)
                 });
             }
         }
         cx.notify();
     }
 
-    pub(super) fn close_dialog(&self, request: Confirmation, cx: &mut Context<Self>) -> Div {
+    pub(super) fn close_dialog(&self, request: &Confirmation, cx: &mut Context<Self>) -> Div {
         let mut jobs = 0;
         let mut committing = false;
         for tab in &self.tabs {
@@ -131,25 +154,50 @@ impl Workspace {
                 committing |= t.files.committing();
             }
         }
-        let tab = request
-            .target
-            .and_then(|id| self.tab(id, cx))
-            .map(|tab| tab.read(cx));
-        let title = if tab.is_some() {
-            "关闭此标签？"
+        let title = if request.target.is_some() {
+            "关闭此标签？".to_owned()
         } else {
-            "关闭 Nexterm？"
+            format!("关闭 Nexterm 的全部 {} 个标签？", self.tabs.len())
         };
-        let subject = if let Some(t) = tab {
-            format!(
-                "#{}   {}   ·   {}",
-                t.id.0,
-                t.target.profile.name,
-                t.target.profile.address()
-            )
-        } else {
-            format!("共 {} 个标签，将断开所有连接", self.tabs.len())
-        };
+        let mut details = decision::body("close-details");
+        for tab in &self.tabs {
+            let t = tab.read(cx);
+            if request.target.is_some_and(|id| id != t.id) {
+                continue;
+            }
+            let count = t.files.outstanding();
+            let mut target = endpoint::target(t.id, &t.target.profile);
+            if count > 0 {
+                target = target.child(
+                    div()
+                        .text_color(rgb(SUBTLE))
+                        .child(format!("{count} 个传输或排队任务")),
+                );
+            }
+            if t.files.needs_decision()
+                && let Some(r) = &t.files.report
+            {
+                let state = crate::files::Stage::Done(r.status).present(
+                    &r.operation,
+                    None,
+                    r.cleanup.is_some(),
+                );
+                target = target
+                    .child(div().text_color(rgb(AMBER)).child(format!(
+                        "{} · {}",
+                        state.title,
+                        crate::files::destination(&r.operation)
+                    )))
+                    .when_some(r.cleanup.as_ref(), |s, path| {
+                        s.child(
+                            div()
+                                .text_color(rgb(AMBER))
+                                .child(format!("临时文件  {path}")),
+                        )
+                    });
+            }
+            details = details.child(target);
+        }
         let message = if committing {
             "已进入提交阶段的文件将等待确认。其余任务会取消，已提交的文件会保留。".to_owned()
         } else if jobs > 0 {
@@ -164,74 +212,45 @@ impl Workspace {
         } else {
             "确认关闭"
         };
-        col()
-            .absolute()
-            .inset_0()
-            .items_center()
-            .justify_center()
-            .occlude()
-            .bg(rgba(CLOSE_SCRIM))
-            .cursor_default()
+        let actions = decision::actions()
             .child(
-                col()
-                    .w(px(456.))
-                    .p(px(24.))
-                    .gap(px(14.))
-                    .rounded(px(12.))
-                    .border_1()
-                    .border_color(rgb(RULE))
-                    .bg(rgb(PANEL))
-                    .child(
-                        row().gap(px(9.)).child(icon("alert", AMBER, 20.)).child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(px(18.))
-                                .child(title),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .px(px(12.))
-                            .py(px(10.))
-                            .rounded(px(6.))
-                            .bg(rgb(BG))
-                            .child(subject),
-                    )
-                    .child(div().text_color(rgb(SUBTLE)).child(message))
-                    .when(
-                        request.target.is_none()
-                            && !self.in_profiles()
-                            && self.profiles.modified(cx),
-                        |s| {
-                            s.child(
-                                div()
-                                    .text_color(rgb(AMBER))
-                                    .child("尚未保存的会话设置将丢失。"),
-                            )
-                        },
-                    )
-                    .when(request.warned, |s| {
-                        s.child(div().text_color(rgb(AMBER)).child(
-                            "还有待处理的文件任务。关闭将丢失核对路径或同名选择，建议先返回处理。",
-                        ))
-                    })
-                    .child(
-                        row()
-                            .justify_end()
-                            .gap(px(9.))
-                            .child(button("return-from-close", "back", "返回", false).on_click(
-                                cx.listener(|ui, _, w, cx| ui.answer_close(false, w, cx)),
-                            ))
-                            .child(
-                                Button::new("approve-close", label)
-                                    .glyph("close")
-                                    .danger()
-                                    .on_click(
-                                        cx.listener(|ui, _, w, cx| ui.answer_close(true, w, cx)),
-                                    ),
-                            ),
-                    ),
+                Button::new("return-from-close", "返回")
+                    .glyph("back")
+                    .focused(request.focus.selected(false))
+                    .on_click(cx.listener(|ui, _, w, cx| ui.answer_close(false, w, cx))),
             )
+            .child(
+                Button::new("approve-close", label)
+                    .glyph("close")
+                    .danger()
+                    .focused(request.focus.selected(true))
+                    .on_click(cx.listener(|ui, _, w, cx| ui.answer_close(true, w, cx))),
+            );
+        decision::overlay(CLOSE_SCRIM).child(
+            decision::panel("close-title", 456., "alert", AMBER, title)
+                .child(div().flex_shrink_0().text_color(rgb(SUBTLE)).child(message))
+                .when(
+                    request.target.is_none() && !self.in_profiles() && self.profiles.modified(cx),
+                    |s| {
+                        s.child(
+                            div()
+                                .flex_shrink_0()
+                                .text_color(rgb(AMBER))
+                                .child("尚未保存的会话设置将丢失。"),
+                        )
+                    },
+                )
+                .when(!request.warned.is_empty(), |s| {
+                    s.child(
+                        div()
+                            .flex_shrink_0()
+                            .text_color(rgb(AMBER))
+                            .child("关闭将丢失核对路径或同名选择，建议先返回处理。"),
+                    )
+                })
+                .child(details)
+                .child(decision::help())
+                .child(actions),
+        )
     }
 }

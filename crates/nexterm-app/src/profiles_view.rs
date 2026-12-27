@@ -37,6 +37,69 @@ impl Workspace {
             .child(right)
     }
 
+    pub(super) fn navigation_dialog(&self, action: Navigation, cx: &mut Context<Self>) -> Div {
+        let p = &self.profiles;
+        let deleting = action == Navigation::Delete;
+        let (title, label, message) = match action {
+            Navigation::Delete => (
+                "删除保存的会话？",
+                "确认删除",
+                "仅删除这条配置。已打开的连接、私钥文件和已知主机记录都会保留。",
+            ),
+            Navigation::Quit => (
+                "放弃未保存的更改并退出？",
+                "放弃并退出",
+                "当前编辑不会保存。退出前仍会检查打开的连接和文件任务。",
+            ),
+            _ => (
+                "放弃未保存的更改？",
+                "放弃更改",
+                "当前编辑不会保存。已打开的连接将继续使用原来的目标。",
+            ),
+        };
+        let mut details = decision::body("profile-decision-details");
+        if let Some(saved) = p.book.get(p.editor.id) {
+            details = details.child(div().child(saved.name.clone())).child(
+                div()
+                    .font_family(MONO)
+                    .text_color(rgb(SUBTLE))
+                    .child(endpoint::full(saved)),
+            );
+        } else {
+            let name = p.editor.name.read(cx).text();
+            details = details.child(div().child(if name.is_empty() {
+                "新建会话".to_owned()
+            } else {
+                name.to_owned()
+            }));
+        }
+        let actions = decision::actions()
+            .child(
+                Button::new("cancel-change", "取消")
+                    .glyph("close")
+                    .focused(p.decision.selected(false))
+                    .on_click(cx.listener(|ui, _, w, cx| ui.cancel_navigation(w, cx))),
+            )
+            .child(
+                Button::new("confirm-change", label)
+                    .glyph(if deleting { "trash" } else { "check" })
+                    .danger()
+                    .focused(p.decision.selected(true))
+                    .on_click(cx.listener(move |ui, _, w, cx| {
+                        if ui.profiles.pending == Some(action) {
+                            ui.confirm_navigation(w, cx);
+                        }
+                    })),
+            );
+        decision::overlay(CLOSE_SCRIM).child(
+            decision::panel("profile-decision-title", 456., "alert", AMBER, title)
+                .child(details)
+                .child(div().flex_shrink_0().text_color(rgb(SUBTLE)).child(message))
+                .child(decision::help())
+                .child(actions),
+        )
+    }
+
     fn sidebar(&self, cx: &mut Context<Self>) -> Div {
         let p = &self.profiles;
         let search = p.search.read(cx).text().trim().to_owned();
@@ -501,82 +564,40 @@ impl Workspace {
                 .child("密码和私钥口令仅用于本次连接")
         };
         let disabled = p.busy || p.load_error.is_some();
-        let actions = if let Some(action) = p.pending {
-            let deleting = action == Navigation::Delete;
-            let quitting = action == Navigation::Quit;
-            row()
-                .gap(px(8.))
-                .child(
-                    div()
-                        .flex_1()
-                        .text_color(rgb(if deleting { RED } else { SUBTLE }))
-                        .child(if deleting {
-                            "从列表删除此会话？"
-                        } else if quitting {
-                            "放弃未保存的更改并退出？"
+        let actions = row()
+            .gap(px(11.))
+            .child(
+                Button::new("save-profile", "保存")
+                    .glyph("save")
+                    .disabled_when(
+                        disabled,
+                        if p.busy {
+                            "正在处理会话，请稍候"
                         } else {
-                            "放弃未保存的更改？"
-                        }),
-                )
-                .child(
-                    button("cancel-change", "close", "取消", false).on_click(cx.listener(
-                        |ui, _, _, cx| {
-                            ui.profiles.pending = None;
-                            cx.notify();
+                            "会话列表读取失败，已停用保存"
                         },
-                    )),
-                )
-                .child(
-                    Button::new(
-                        "confirm-change",
-                        if deleting {
-                            "确认删除"
-                        } else if quitting {
-                            "放弃并退出"
-                        } else {
-                            "放弃更改"
-                        },
+                        0.45,
                     )
-                    .glyph(if deleting { "trash" } else { "check" })
-                    .danger()
-                    .on_click(cx.listener(|ui, _, w, cx| ui.confirm_navigation(w, cx))),
-                )
-        } else {
-            row()
-                .gap(px(11.))
-                .child(
-                    Button::new("save-profile", "保存")
-                        .glyph("save")
-                        .disabled_when(
-                            disabled,
-                            if p.busy {
-                                "正在处理会话，请稍候"
-                            } else {
-                                "会话列表读取失败，已停用保存"
-                            },
-                            0.45,
-                        )
-                        .on_click(cx.listener(|ui, _, w, cx| ui.save_profile(w, cx)))
-                        .flex_1()
-                        .h(px(40.)),
-                )
-                .child(
-                    Button::new(
-                        "connect",
-                        if self.tabs.is_empty() {
-                            "连接"
-                        } else {
-                            "在新标签中连接"
-                        },
-                    )
-                    .glyph("arrow")
-                    .primary(true)
-                    .disabled_when(p.busy, "正在处理会话，请稍候", 0.5)
-                    .on_click(cx.listener(|ui, _, w, cx| ui.submit(w, cx)))
+                    .on_click(cx.listener(|ui, _, w, cx| ui.save_profile(w, cx)))
                     .flex_1()
                     .h(px(40.)),
+            )
+            .child(
+                Button::new(
+                    "connect",
+                    if self.tabs.is_empty() {
+                        "连接"
+                    } else {
+                        "在新标签中连接"
+                    },
                 )
-        };
+                .glyph("arrow")
+                .primary(true)
+                .disabled_when(p.busy, "正在处理会话，请稍候", 0.5)
+                .on_click(cx.listener(|ui, _, w, cx| ui.submit(w, cx)))
+                .flex_1()
+                .h(px(40.)),
+            );
         col()
             .w_full()
             .max_w(px(510.))

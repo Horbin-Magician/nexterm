@@ -67,6 +67,18 @@ impl Workspace {
         };
         view.focus_editor(window, cx);
         view.sync_profiles(None, window, cx);
+        cx.observe_window_activation(window, |ui, w, cx| {
+            if !w.is_window_active() {
+                if let Some(request) = &mut ui.confirmation {
+                    request.focus = DecisionFocus::default();
+                }
+                ui.profiles.decision = DecisionFocus::default();
+                if ui.confirmation.is_some() || ui.profiles.pending.is_some() {
+                    cx.notify();
+                }
+            }
+        })
+        .detach();
         let weak = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
             weak.update(cx, |ui, cx| ui.window_close(window, cx))
@@ -75,6 +87,10 @@ impl Workspace {
         #[cfg(feature = "ui-smoke")]
         crate::smoke::start(window, cx);
         view
+    }
+
+    pub(super) fn focus_root(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.root_focus.focus(window, cx);
     }
 
     pub(crate) fn tab(&self, id: TabId, cx: &App) -> Option<&Entity<Tab>> {
@@ -350,10 +366,6 @@ impl Workspace {
                 .clone_focus()
                 .is_focused(window);
             match name {
-                "escape" if self.profiles.pending.is_some() => {
-                    self.profiles.pending = None;
-                    cx.notify();
-                }
                 "escape" if searching && !self.profiles.search.read(cx).text().is_empty() => {
                     self.profiles.clear_search(cx)
                 }
@@ -367,7 +379,6 @@ impl Workspace {
                         field.select_all(cx);
                     });
                 }
-                "enter" if self.profiles.pending.is_some() => {}
                 "up" | "down" if searching => {
                     self.profiles
                         .move_highlight(if name == "up" { -1 } else { 1 }, cx);
@@ -398,6 +409,7 @@ impl Render for Workspace {
             .text_color(rgb(TEXT))
             .text_size(px(metrics::BODY))
             .capture_key_down(cx.listener(Self::shortcut))
+            .capture_key_up(cx.listener(Self::decision_key_up))
             .on_key_down(cx.listener(Self::profile_key))
             .when(!self.tabs.is_empty(), |s| s.child(self.tab_bar(window, cx)));
         let body = div().flex_1().min_h_0().min_w_0().overflow_hidden();
@@ -407,7 +419,12 @@ impl Render for Workspace {
             Pane::Terminal => body.children(self.active(cx).cloned()),
         };
         root.child(body)
-            .when_some(self.confirmation, |s, request| {
+            .when(self.in_profiles() && !self.blocked(), |s| {
+                s.when_some(self.profiles.pending, |s, action| {
+                    s.child(self.navigation_dialog(action, cx))
+                })
+            })
+            .when_some(self.confirmation.as_ref(), |s, request| {
                 s.child(self.close_dialog(request, cx))
             })
             .when(self.quitting, |s| {

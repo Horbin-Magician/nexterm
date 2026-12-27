@@ -653,7 +653,11 @@ async fn denied_cleanup(
     capture(cx, out, "cleanup.png").await?;
     press(cx, CLOSE).await?;
     ensure!(desk.read_with(cx, |d, _| d.confirmation.is_some())?);
-    desk.update_in(cx, |d, w, cx| d.answer_close(true, w, cx))?;
+    press(cx, "shift-tab").await?;
+    press(cx, "enter").await?;
+    ensure!(desk.read_with(cx, |d, _| d.confirmation.is_some())?);
+    capture(cx, out, "close-with-risk.png").await?;
+    super::activate(cx).await?;
     until_root(desk, cx, "explicit confirmation", |d| d.tabs.len() == 3).await?;
     selected(desk, cx, TabId(5))?;
     settle(cx).await;

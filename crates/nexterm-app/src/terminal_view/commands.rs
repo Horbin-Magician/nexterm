@@ -219,6 +219,11 @@ impl Tab {
     }
 
     pub(crate) fn terminal_activity(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !window.is_window_active()
+            && let Some(key) = &mut self.pending_host
+        {
+            key.focus = DecisionFocus::default();
+        }
         if !window.is_window_active() && self.surface.menu.take().is_some() {
             cx.notify();
         }

@@ -18,12 +18,15 @@ macro_rules! smoke_target {
 pub(crate) use smoke_target;
 
 mod button;
+pub mod decision;
+pub mod endpoint;
 mod hint;
 pub mod metrics;
 pub mod shortcut;
 mod theme;
 
 pub use button::{Button, button, small_button};
+pub use decision::DecisionFocus;
 pub use hint::hint;
 pub use metrics::MONO;
 pub use theme::*;

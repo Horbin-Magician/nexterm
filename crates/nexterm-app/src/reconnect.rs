@@ -77,87 +77,54 @@ impl Tab {
             Method::Key if target.ask_secret => "私钥口令",
             Method::Key => "私钥口令（可选）",
         };
-        col()
-            .size_full()
-            .items_center()
-            .justify_center()
-            .gap(px(20.))
-            .child(brand())
+        let details = decision::body("retry-details")
+            .child(endpoint::target(self.id, profile))
             .child(
-                col()
-                    .w(px(456.))
-                    .p(px(25.))
-                    .gap(px(16.))
-                    .rounded(px(14.))
-                    .border_1()
-                    .border_color(rgb(RULE))
-                    .bg(rgb(PANEL))
-                    .child(
-                        row().gap(px(9.)).child(icon("refresh", ACCENT, 19.)).child(
-                            div()
-                                .text_size(px(19.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child("重新连接"),
-                        ),
-                    )
-                    .child(
-                        col()
-                            .gap(px(5.))
-                            .bg(rgb(BG))
-                            .p(px(13.))
-                            .rounded(px(7.))
-                            .when(profile.name != profile.address(), |s| {
-                                s.child(
-                                    div()
-                                        .truncate()
-                                        .text_color(rgb(SUBTLE))
-                                        .child(profile.name.clone()),
-                                )
-                            })
-                            .child(div().font_family(MONO).child(profile.address())),
-                    )
-                    .child(
-                        col()
-                            .gap(px(6.))
-                            .child(div().text_color(rgb(SUBTLE)).child(label))
-                            .child(self.retry_secret.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(metrics::META))
-                            .text_color(rgb(if self.files.busy() { RED } else { SUBTLE }))
-                            .child(message),
-                    )
-                    .when_some(self.retry_error.clone(), |s, err| {
-                        s.child(div().text_color(rgb(RED)).child(err))
-                    })
-                    .child(
-                        row()
-                            .justify_end()
-                            .gap(px(9.))
-                            .child(
-                                button("cancel-retry", "close", "取消", false)
-                                    .on_click(cx.listener(|ui, _, w, cx| ui.show_terminal(w, cx))),
-                            )
-                            .child(
-                                button(
-                                    "confirm-retry",
-                                    "refresh",
-                                    if self.files.committing() {
-                                        "仍要重连"
-                                    } else if self.files.busy() {
-                                        "取消传输并重连"
-                                    } else if active {
-                                        "断开并重连"
-                                    } else {
-                                        "重连"
-                                    },
-                                    true,
-                                )
-                                .on_click(cx.listener(|ui, _, w, cx| ui.confirm_reconnect(w, cx))),
-                            ),
-                    ),
+                div()
+                    .text_color(rgb(if self.files.busy() { AMBER } else { SUBTLE }))
+                    .child(message),
             )
+            .when(self.files.needs_decision(), |s| {
+                s.child(
+                    div()
+                        .text_color(rgb(AMBER))
+                        .child("重连后仍需核对文件任务，未确认的传输不会自动重试。"),
+                )
+            });
+        let action = if self.files.committing() {
+            "等待提交并重连"
+        } else if self.files.busy() {
+            "取消传输并重连"
+        } else if active {
+            "断开并重连"
+        } else {
+            "重连"
+        };
+        col().size_full().items_center().justify_center().child(
+            decision::panel("retry-title", 456., "refresh", ACCENT, "重新连接")
+                .child(details)
+                .child(
+                    col()
+                        .flex_shrink_0()
+                        .gap(px(6.))
+                        .child(div().text_color(rgb(SUBTLE)).child(label))
+                        .child(self.retry_secret.clone())
+                        .when_some(self.retry_error.clone(), |s, err| {
+                            s.child(div().text_color(rgb(RED)).child(err))
+                        }),
+                )
+                .child(
+                    decision::actions()
+                        .child(
+                            button("cancel-retry", "close", "取消", false)
+                                .on_click(cx.listener(|ui, _, w, cx| ui.show_terminal(w, cx))),
+                        )
+                        .child(
+                            button("confirm-retry", "refresh", action, true)
+                                .on_click(cx.listener(|ui, _, w, cx| ui.confirm_reconnect(w, cx))),
+                        ),
+                ),
+        )
     }
 
     /// Keep shortcuts local to the editor except for the explicit reconnect
@@ -188,16 +155,25 @@ impl Tab {
         {
             self.reconnect(window, cx);
         } else if self.page == Page::Reconnect {
+            if event.prefer_character_input || self.retry_secret.read(cx).composing() {
+                return true;
+            }
             match name {
                 "escape" => self.show_terminal(window, cx),
-                "enter" => self.confirm_reconnect(window, cx),
+                "enter" if !event.is_held => self.confirm_reconnect(window, cx),
                 _ => return true,
             }
         } else if self.phase == Phase::Connecting {
-            if name != "escape" {
+            if let Some(key) = &mut self.pending_host {
+                if let Some(approve) = key.focus.down(event) {
+                    self.decide_host_key(approve, cx);
+                }
+                cx.notify();
+            } else if name == "escape" {
+                self.disconnect(window, cx);
+            } else {
                 return true;
             }
-            self.disconnect(window, cx);
         } else {
             return false;
         }

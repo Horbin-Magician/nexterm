@@ -57,6 +57,10 @@ impl Field {
     pub fn clone_focus(&self) -> FocusHandle {
         self.focus.clone()
     }
+    pub fn composing(&self) -> bool {
+        self.marked.is_some()
+    }
+
     pub fn text(&self) -> &str {
         &self.value
     }

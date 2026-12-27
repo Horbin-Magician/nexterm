@@ -82,7 +82,8 @@ impl Render for Tab {
             .bg(rgb(BG))
             .text_color(rgb(TEXT))
             .text_size(px(metrics::BODY))
-            .on_key_down(cx.listener(Self::key_down));
+            .on_key_down(cx.listener(Self::key_down))
+            .on_key_up(cx.listener(Self::tab_key_up));
         match self.page {
             Page::Reconnect => return root.child(self.retry_view(cx)),
             Page::Terminal => {}

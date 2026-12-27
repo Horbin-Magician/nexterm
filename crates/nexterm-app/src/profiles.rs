@@ -143,6 +143,8 @@ pub(super) struct Profiles {
     pub highlighted: Option<ProfileId>,
     pub scroll: ScrollHandle,
     pub pending: Option<Navigation>,
+    pub decision: crate::ui::DecisionFocus,
+    return_focus: Option<FocusHandle>,
     pub busy: bool,
     pub load_error: Option<String>,
     pub error: Option<String>,
@@ -164,6 +166,8 @@ impl Profiles {
             highlighted: None,
             scroll: ScrollHandle::new(),
             pending: None,
+            decision: Default::default(),
+            return_focus: None,
             busy: false,
             load_error: None,
             error: None,
@@ -302,6 +306,9 @@ impl Workspace {
             || (action != Navigation::Duplicate && profiles.modified(cx))
         {
             profiles.pending = Some(action);
+            profiles.decision = Default::default();
+            profiles.return_focus = window.focused(cx);
+            self.focus_root(window, cx);
         } else {
             profiles.pending = Some(action);
             self.confirm_navigation(window, cx);
@@ -309,8 +316,19 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(super) fn cancel_navigation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.profiles.pending = None;
+        if let Some(previous) = self.profiles.return_focus.take() {
+            previous.focus(window, cx);
+        } else {
+            self.focus_editor(window, cx);
+        }
+        cx.notify();
+    }
+
     pub(super) fn confirm_navigation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let p = &mut self.profiles;
+        p.return_focus = None;
         let Some(action) = p.pending.take() else {
             return;
         };

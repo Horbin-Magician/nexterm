@@ -24,6 +24,7 @@ pub struct Button {
     glyph: Option<&'static str>,
     variant: Variant,
     size: Size,
+    focused: bool,
     disabled: Option<(&'static str, f32)>,
 }
 
@@ -36,6 +37,7 @@ impl Button {
             glyph: None,
             variant: Variant::Secondary,
             size: Size::Default,
+            focused: false,
             disabled: None,
         }
     }
@@ -75,6 +77,11 @@ impl Button {
     pub fn queue(mut self, index: u64) -> Self {
         self.index = Some(index);
         self.size = Size::Queue;
+        self
+    }
+
+    pub fn focused(mut self, focused: bool) -> Self {
+        self.focused = focused;
         self
     }
 
@@ -140,11 +147,7 @@ impl Button {
             .when_some(bg, |s, color| s.bg(rgb(color)))
             .when_else(
                 self.disabled.is_none(),
-                |s| {
-                    s.cursor_pointer()
-                        .hover(move |s| s.bg(rgb(hover)))
-                        .focus_visible(|s| s.border_2().border_color(rgb(FOCUS)))
-                },
+                |s| s.cursor_pointer().hover(move |s| s.bg(rgb(hover))),
                 |s| {
                     let (reason, opacity) = self.disabled.unwrap();
                     s.opacity(opacity).cursor_default().tooltip(hint(reason))
@@ -162,6 +165,9 @@ impl Button {
                 ))
             })
             .when_some(self.label, |s, label| s.child(label))
+            .when(self.focused && self.disabled.is_none(), |s| {
+                s.child(decision::ring(radius, self.variant == Variant::Primary))
+            })
     }
 }
 

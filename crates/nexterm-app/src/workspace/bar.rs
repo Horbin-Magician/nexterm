@@ -59,6 +59,29 @@ impl Workspace {
         );
     }
 
+    pub(super) fn decision_key_up(
+        &mut self,
+        e: &KeyUpEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(request) = &mut self.confirmation {
+            if let Some(approve) = request.focus.up(e) {
+                self.answer_close(approve, w, cx);
+            }
+        } else if self.in_profiles() && self.profiles.pending.is_some() {
+            match self.profiles.decision.up(e) {
+                Some(true) => self.confirm_navigation(w, cx),
+                Some(false) => self.cancel_navigation(w, cx),
+                None => {}
+            }
+        } else {
+            return;
+        }
+        cx.stop_propagation();
+        w.prevent_default();
+    }
+
     pub(super) fn shortcut(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let name = e.keystroke.key.as_str();
         let m = e.keystroke.modifiers;
@@ -68,10 +91,18 @@ impl Workspace {
         } else {
             m.control && !m.platform
         };
-        if self.blocked() {
-            if name == "escape" {
-                self.answer_close(false, w, cx);
+        if self.quitting {
+            // Cleanup cannot be interrupted.
+        } else if let Some(request) = &mut self.confirmation {
+            if let Some(approve) = request.focus.down(e) {
+                self.answer_close(approve, w, cx);
             }
+            cx.notify();
+        } else if self.in_profiles() && self.profiles.pending.is_some() {
+            if self.profiles.decision.down(e).is_some() {
+                self.cancel_navigation(w, cx);
+            }
+            cx.notify();
         } else if e.prefer_character_input || m.alt {
             return;
         } else if m.control && !m.platform && name == "tab" {
