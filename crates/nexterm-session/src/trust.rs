@@ -80,13 +80,17 @@ impl client::Handler for Verifier {
             Trust::Pinned(expected) => {
                 ensure!(&fingerprint == expected, "SSH 主机指纹不匹配，已停止连接");
             }
-            Trust::KnownHosts(path) => {
+            Trust::KnownHosts(path) | Trust::Imported(path, _) => {
+                let scope = match self.trust {
+                    Trust::Imported(_, id) => Some(id),
+                    _ => None,
+                };
                 let id = if self.port == 22 {
                     self.host.clone()
                 } else {
                     format!("[{}]:{}", self.host, self.port)
                 };
-                if verify_file(path.clone(), id.clone(), key.clone(), false).await? {
+                if verify_file(path.clone(), id.clone(), key.clone(), false, scope).await? {
                     return Ok(true);
                 }
                 let (reply, rx) = oneshot::channel();
@@ -106,15 +110,21 @@ impl client::Handler for Verifier {
                     answer = rx => answer.unwrap_or(false),
                 };
                 ensure!(approved, "未信任此主机，已取消连接");
-                verify_file(path.clone(), id, key.clone(), true).await?;
+                verify_file(path.clone(), id, key.clone(), true, scope).await?;
             }
         }
         Ok(true)
     }
 }
 
-async fn verify_file(path: PathBuf, id: String, key: PublicKey, save: bool) -> Result<bool> {
-    tokio::task::spawn_blocking(move || check(&path, &id, &key, save)).await?
+async fn verify_file(
+    path: PathBuf,
+    id: String,
+    key: PublicKey,
+    save: bool,
+    scope: Option<crate::profile::ProfileId>,
+) -> Result<bool> {
+    tokio::task::spawn_blocking(move || check(&path, &id, &key, save, scope)).await?
 }
 
 /// A comparison snapshot. Public key material is needed only in the worker.
@@ -222,6 +232,12 @@ pub fn update_record(path: &Path, old: &Record, replacement: Option<(&str, &str)
         let mut out = String::new();
         let mut matched = false;
         for line in content.split_inclusive('\n') {
+            // Revoking or rotating a host also revokes import approvals.
+            if let Some(marker) = line.strip_prefix("# Nexterm/import ")
+                && marker.split_ascii_whitespace().nth(1) == Some(&old.address)
+            {
+                continue;
+            }
             if let Some(current) = parse(line.trim_end_matches(['\r', '\n']))?
                 && current.address == old.address
             {
@@ -280,10 +296,22 @@ fn compare(content: &str, id: &str, expected: &Record) -> Result<bool> {
 }
 /// This private file has exactly one public key per host and port. Check
 /// again under the writer lock after a human finishes comparing fingerprints.
-fn check(path: &Path, id: &str, key: &PublicKey, save: bool) -> Result<bool> {
+fn check(
+    path: &Path,
+    id: &str,
+    key: &PublicKey,
+    save: bool,
+    scope: Option<crate::profile::ProfileId>,
+) -> Result<bool> {
     let expected = record(id, key);
+    // The scope comment never establishes trust on its own. A matching
+    // ordinary key record is still mandatory and changed keys still fail.
+    let marker =
+        scope.map(|profile| format!("# Nexterm/import {profile} {id} {}", expected.fingerprint));
     if !save {
-        return compare(&read(path)?, id, &expected);
+        let text = read(path)?;
+        return Ok(compare(&text, id, &expected)?
+            && marker.as_ref().is_none_or(|m| text.lines().any(|s| s == m)));
     }
     edit(path, |text| {
         if !compare(text, id, &expected)? {
@@ -291,6 +319,15 @@ fn check(path: &Path, id: &str, key: &PublicKey, save: bool) -> Result<bool> {
                 text.push('\n')
             }
             text.push_str(&format!("{id} {}\n", key.to_openssh()?));
+        }
+        if let Some(comment) = marker
+            && !text.lines().any(|line| line == comment)
+        {
+            if !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push_str(&comment);
+            text.push('\n');
         }
         Ok(true)
     })

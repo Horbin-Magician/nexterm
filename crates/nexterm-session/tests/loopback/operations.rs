@@ -158,3 +158,55 @@ async fn batch_queued_cancellation_running_stop_timeout_and_loss_are_distinct() 
     b.close();
     closed(&mut eb).await.unwrap();
 }
+
+#[tokio::test]
+#[ignore = "run python tests/m0.py"]
+async fn imported_profiles_require_individual_trust_before_authentication() {
+    let peer = Peer::start(false);
+    let path = peer.path("known_hosts");
+    let host = format!("[127.0.0.1]:{}", peer.read("port"));
+    let original = format!("{host} {}", peer.read("server_key.pub"));
+    fs::write(&path, &original).unwrap();
+    let login = |profile| {
+        let mut c = peer.config();
+        c.trust = Trust::Imported(path.clone(), profile);
+        start(c)
+    };
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    for (id, allow, before) in [(a, false, 0), (a, true, 0), (b, false, 1)] {
+        let (session, mut events) = login(id);
+        let Event::HostKey {
+            fingerprint, reply, ..
+        } = wait(&mut events, |e| matches!(e, Event::HostKey { .. })).await
+        else {
+            unreachable!()
+        };
+        assert_eq!(peer.count("begin_auth"), before);
+        assert_eq!(fingerprint, peer.read("fingerprint"));
+        reply.send(allow).unwrap();
+        if allow {
+            wait(&mut events, |e| matches!(e, Event::Ready)).await;
+            session.close();
+            closed(&mut events).await.unwrap();
+        } else {
+            closed(&mut events).await.unwrap_err();
+            assert_eq!(peer.count("begin_auth"), before);
+        }
+    }
+    let (session, mut events) = login(a);
+    wait(&mut events, |e| matches!(e, Event::Ready)).await;
+    session.close();
+    closed(&mut events).await.unwrap();
+    let known = nexterm_session::trust::records(&path).unwrap();
+    assert_eq!(known.len(), 1);
+    nexterm_session::trust::update_record(&path, &known[0], None).unwrap();
+    assert!(peer.read("known_hosts").trim().is_empty());
+    let wrong = format!("{host} {}", peer.read("client_key.pub"));
+    fs::write(&path, &wrong).unwrap();
+    let (_session, mut events) = login(a);
+    let error = closed(&mut events).await.unwrap_err();
+    assert!(format!("{error:#}").contains("主机密钥已变更"));
+    assert_eq!(peer.count("begin_auth"), 2);
+    assert_eq!(peer.read("known_hosts"), wrong);
+}

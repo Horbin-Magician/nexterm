@@ -1,5 +1,6 @@
 //! A profile contains only connection metadata. Authentication secrets are
 //! accepted by `connection` once and are never part of the serialized types.
+pub mod backup;
 mod list_state;
 use crate::network::Network;
 pub use list_state::ListState;
@@ -19,7 +20,7 @@ use zeroize::Zeroizing;
 
 use crate::{Auth, Connection, Trust, validate_target};
 
-const SCHEMA: u32 = 2;
+const SCHEMA: u32 = 3;
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
 pub const FILENAME: &str = "profiles.toml";
 
@@ -55,6 +56,11 @@ pub struct Profile {
 
 impl Profile {
     pub fn validate(&self) -> Result<()> {
+        self.validate_bound(false)
+    }
+
+    // Only a newly restored, blocked entry may lack a key path.
+    fn validate_bound(&self, pending: bool) -> Result<()> {
         validate_target(&self.host, self.port, &self.user)?;
         ensure!(!self.id.is_nil(), "会话标识无效");
         ensure!(!self.name.trim().is_empty(), "请输入会话名称");
@@ -66,6 +72,7 @@ impl Profile {
             (Method::Password | Method::Interactive | Method::Agent, None) => {}
             (Method::Interactive | Method::Agent, Some(_)) => bail!("此认证方式无需私钥路径"),
             (Method::Password, Some(_)) => bail!("密码会话不能保存私钥路径"),
+            (Method::Key, None) if pending => {}
             (Method::Key, None) => bail!("请选择 OpenSSH 私钥文件"),
             (Method::Key, Some(path)) => {
                 ensure!(
@@ -198,6 +205,9 @@ impl ProfileBook {
         let Some(raw) = read_file(&directory.join(FILENAME))? else {
             return Ok(Self::default());
         };
+        Self::parse(raw)
+    }
+    fn parse(raw: String) -> Result<Self> {
         // Do not echo TOML parser diagnostics: they may include untrusted file contents.
         let header: Header = toml::from_str(&raw).map_err(parse_error)?;
         ensure!(
@@ -209,13 +219,17 @@ impl ProfileBook {
         let mut seen = HashSet::new();
         for (index, profile) in data.profiles.iter().enumerate() {
             profile
-                .validate()
+                .validate_bound(data.network.pending(profile.id))
                 .with_context(|| format!("profiles.toml 中的第 {} 项无效", index + 1))?;
             ensure!(seen.insert(profile.id), "profiles.toml 含重复的会话标识");
         }
         ensure!(
             data.schema_version >= 2 || (data.details.is_empty() && data.network.is_empty()),
             "扩展设置需要新版会话格式"
+        );
+        ensure!(
+            header.schema_version >= 3 || data.network.imports.is_empty(),
+            "导入状态需要新版会话格式"
         );
         data.network.validate(&data.profiles)?;
         for (id, info) in &data.details {
@@ -292,6 +306,9 @@ impl ProfileBook {
             }
             Change::Save(profile) => {
                 self.network.invalidate(&profile);
+                if let Some(item) = self.network.imports.get_mut(&profile.id) {
+                    item.pending = false;
+                }
                 profile.validate()?;
                 if let Some(key) = &profile.key_path
                     && self
@@ -376,7 +393,20 @@ impl ProfileBook {
             }
             item => next.apply(item)?,
         }
+        self.publish(directory, next, action, None)
+    }
+
+    fn publish(
+        &self,
+        directory: &Path,
+        next: Self,
+        action: impl FnOnce() -> Result<()>,
+        backup: Option<&str>,
+    ) -> Result<Self> {
         next.network.validate(&next.profiles)?;
+        for entry in &next.profiles {
+            entry.validate_bound(next.network.pending(entry.id))?;
+        }
         let extended = !next.network.is_empty()
             || !next.details.is_empty()
             || self.version >= 2
@@ -385,12 +415,36 @@ impl ProfileBook {
                 .iter()
                 .any(|p| matches!(p.auth, Method::Interactive | Method::Agent));
         let data = Data {
-            schema_version: if extended { SCHEMA } else { 1 },
+            schema_version: if self.version >= 3 || !next.network.imports.is_empty() {
+                SCHEMA
+            } else if extended {
+                2
+            } else {
+                1
+            },
             network: next.network,
             profiles: next.profiles,
             details: next.details,
         };
         let raw = toml::to_string_pretty(&data).context("无法编码会话配置")?;
+        self.replace(directory, &raw, data.schema_version, action, backup)?;
+        Ok(Self {
+            network: data.network,
+            profiles: data.profiles,
+            details: data.details,
+            version: data.schema_version,
+            original: Some(raw.into()),
+        })
+    }
+
+    fn replace(
+        &self,
+        directory: &Path,
+        raw: &str,
+        version: u32,
+        action: impl FnOnce() -> Result<()>,
+        backup: Option<&str>,
+    ) -> Result<()> {
         ensure!(raw.len() as u64 <= MAX_BYTES, "会话配置超过 4 MiB");
         fs::create_dir_all(directory).context("无法创建 Nexterm 配置目录")?;
         let lock = OpenOptions::new()
@@ -410,28 +464,22 @@ impl ProfileBook {
             read_file(&path)?.as_deref() == self.original.as_deref(),
             "会话配置已被其他程序修改，请刷新列表后重试"
         );
-        if self.version == 1
-            && extended
+        if (self.version < version || backup.is_some())
             && let Some(previous) = &self.original
         {
             // Never replace an existing backup or follow a link.
             let mut copy = NamedTempFile::new_in(directory)?;
             copy.write_all(previous.as_bytes())?;
             copy.as_file().sync_all()?;
-            copy.persist_noclobber(
-                directory.join(format!("profiles.v1-{}.bak", ProfileId::new_v4())),
-            )
-            .context("旧版配置备份失败，已取消升级")?;
+            let name = backup.map(str::to_owned).unwrap_or_else(|| {
+                format!("profiles.v{}-{}.bak", self.version, ProfileId::new_v4())
+            });
+            copy.persist_noclobber(directory.join(name))
+                .context("旧版配置备份失败，已取消升级")?;
         }
         action()?;
         temp.persist(path).context("保存失败，原会话配置已保留")?;
-        Ok(Self {
-            network: data.network,
-            profiles: data.profiles,
-            details: data.details,
-            version: data.schema_version,
-            original: Some(raw.into()),
-        })
+        Ok(())
     }
 }
 

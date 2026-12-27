@@ -24,6 +24,7 @@ fn plan(peer: &Peer) -> Plan {
     };
     Plan {
         hops: vec![Node {
+            imported: false,
             profile,
             reference: None,
             policy: Policy {

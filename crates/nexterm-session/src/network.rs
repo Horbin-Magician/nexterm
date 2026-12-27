@@ -5,7 +5,7 @@ use crate::{
     Connection, Trust,
     profile::{Method, Profile, ProfileBook, ProfileId},
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -147,6 +147,11 @@ impl Binding {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Enrollment {
+    pub pending: bool,
+}
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Network {
@@ -156,10 +161,15 @@ pub struct Network {
     pub links: BTreeMap<ProfileId, Link>,
     pub vault: BTreeMap<ProfileId, VaultItem>,
     bindings: BTreeMap<ProfileId, Binding>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) imports: BTreeMap<ProfileId, Enrollment>,
 }
 impl Network {
     pub(crate) fn is_empty(&self) -> bool {
         self == &Self::default()
+    }
+    pub fn pending(&self, id: ProfileId) -> bool {
+        self.imports.get(&id).is_some_and(|item| item.pending)
     }
     pub fn resolve(&self, profile: &Profile) -> Policy {
         let mut p = self.sessions.get(&profile.id).copied().unwrap_or_default();
@@ -187,6 +197,7 @@ impl Network {
     }
     pub fn bind(&mut self, p: &Profile, id: Option<ProfileId>) -> Result<()> {
         if let Some(id) = id {
+            ensure!(!self.pending(p.id), "请先核对并保存导入的会话");
             ensure!(
                 p.auth.accepts_secret() && self.vault.get(&id).is_some_and(|v| v.method == p.auth),
                 "凭据与认证方式不兼容"
@@ -217,6 +228,7 @@ impl Network {
         }
     }
     pub(crate) fn remove(&mut self, id: ProfileId) {
+        self.imports.remove(&id);
         self.sessions.remove(&id);
         self.links.remove(&id);
         self.bindings.remove(&id);
@@ -225,6 +237,12 @@ impl Network {
     pub fn validate(&self, profiles: &[Profile]) -> Result<()> {
         let index: BTreeMap<_, _> = profiles.iter().map(|p| (p.id, p)).collect();
         self.default.validate()?;
+        for (id, item) in &self.imports {
+            ensure!(
+                index.contains_key(id) && (!item.pending || !self.bindings.contains_key(id)),
+                "导入会话仍需要重新绑定凭据"
+            );
+        }
         for (group, policy) in &self.groups {
             ensure!(
                 !group.trim().is_empty() && !group.contains(char::is_control),
@@ -294,6 +312,9 @@ impl Network {
     }
     pub fn plan(&self, book: &ProfileBook, profile: &Profile) -> Result<Plan> {
         let chain = self.chain(profile, |id| book.get(id))?;
+        if let Some(p) = chain.iter().find(|p| self.pending(p.id)) {
+            bail!("请先核对并保存导入的会话「{}」，重新指定认证方式", p.name);
+        }
         let proxy = self.links.get(&chain[0].id).and_then(|l| l.proxy.clone());
         let hops = chain
             .into_iter()
@@ -301,6 +322,7 @@ impl Network {
                 profile: p.clone(),
                 policy: self.resolve(p),
                 reference: self.reference(p),
+                imported: self.imports.contains_key(&p.id),
             })
             .collect();
         Ok(Plan { hops, proxy })
@@ -308,6 +330,7 @@ impl Network {
 }
 #[derive(Clone)]
 pub struct Node {
+    pub imported: bool,
     pub profile: Profile,
     pub policy: Policy,
     pub reference: Option<ProfileId>,
@@ -353,7 +376,15 @@ impl Plan {
                     id,
                 });
             let prompt = (!last || ask) && value.is_empty() && h.profile.auth.accepts_secret();
-            let connection = h.profile.connection(value, trust.clone())?;
+            let scope = if h.imported {
+                let Trust::KnownHosts(path) = &trust else {
+                    bail!("导入主机需要显式信任");
+                };
+                Trust::Imported(path.clone(), h.profile.id)
+            } else {
+                trust.clone()
+            };
+            let connection = h.profile.connection(value, scope)?;
             hops.push(Hop {
                 connection,
                 policy: h.policy,
@@ -375,7 +406,7 @@ pub(crate) struct Grant {
 }
 impl Grant {
     fn current(&self, c: &Connection) -> Result<()> {
-        let Trust::KnownHosts(hosts) = &c.trust else {
+        let (Trust::KnownHosts(hosts) | Trust::Imported(hosts, _)) = &c.trust else {
             anyhow::bail!("需要本机凭据关联")
         };
         let book = ProfileBook::load(hosts.parent().context("找不到用户配置目录")?)?;

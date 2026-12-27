@@ -61,6 +61,9 @@ pub enum Trust {
     Pinned(String),
     /// Ask once via Event::HostKey. Changed keys fail closed.
     KnownHosts(PathBuf),
+    /// An imported profile needs its own explicit confirmation even when
+    /// another local profile already trusts this address and key.
+    Imported(PathBuf, profile::ProfileId),
 }
 
 pub struct Connection {

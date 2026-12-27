@@ -3622,9 +3622,12 @@ dependencies = [
 name = "nexterm-session"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
  "anyhow",
+ "argon2",
  "bytes",
  "futures",
+ "getrandom 0.4.4",
  "keyring",
  "nexterm-terminal",
  "portable-pty",
