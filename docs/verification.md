@@ -33,6 +33,8 @@
 
 f869cba 在一次性桌面上加入原生剪贴板和文件选择测试。[Mac](https://github.com/Horbin-Magician/nexterm/actions/runs/52173479166/job/161343740556) 和 [Windows](https://github.com/Horbin-Magician/nexterm/actions/runs/52173479166/job/161343740555) 均可从系统剪贴板粘贴中文。按回车前服务端未收到完整命令，回显仅一次。全选并复制后，外部进程取得了无转义序列的纯文本。Mac 同次完成目录往返。Windows 的取消保存、按建议文件名保存、另存到指定路径和取消上传均通过，多选输入框的内容与测试给出的三个路径不一致，未确认上传。
 
+99335cd 缩短了三个测试文件的绝对路径，保留空格、中文、空文件和二进制内容。[Windows 复测](https://github.com/Horbin-Magician/nexterm/actions/runs/52177068521/job/161352030053)逐项验证了 5 次对话框开关。取消另存时服务端未读源文件，按建议名和按指定路径保存均逐字节一致。取消上传后远端目录不变，多选上传产生了且只产生了预期的 3 个文件，大小分别为 0、32,768 和 65,536 字节。此轮 [Mac](https://github.com/Horbin-Magician/nexterm/actions/runs/52177068521/job/161352030060) 和 Windows 的 ZIP 均通过跨进程中文剪贴板、单次登录、SFTP 目录往返和退出清理。Mac 此轮未操作系统文件对话框。
+
 在 Windows 11 200% 缩放下，使用 99335cd 的测试构建和 `tests/native_window.py --links`。从真实窗口消息完成登录、目录下载与回传、退出。再分别打开带有效 SSH 地址和非法查询参数的窗口。前者关闭时提示有未保存的草稿，可取消和放弃。后者没有修改表单。全程只观察到第一次手动登录，配置保留。见 [1120 × 700](evidence/0.1.0/windows-x64/99335cd/links-1.txt) 和 [1024 × 653](evidence/0.1.0/windows-x64/99335cd/links-2.txt)。本地探针从临时目录读取请求参数，注册表命令由 MSI 作业另查。Windows 默认处理程序没有改变。
 
 ### 安装中断与恢复
@@ -63,7 +65,7 @@ f869cba 在一次性桌面上加入原生剪贴板和文件选择测试。[Mac](
 | [M5-01–06](m5.md#验证记录) | `m5`、`m2`，大小写、正则、软折行、宽字符复制、链接、编码、字体及 Q03 / Q05 | Windows 125% / 150%、Retina、输入法候选窗、图标字体、高刷屏 |
 | [M6-01–06](m6.md#验证记录) | `m6`、`m6-organize`、`m6-production`、`q06-search`、`q06-tabs`，窗格输入归属、转移标签、离线恢复、继承、并发编辑、环境标识 | 移除外接屏、跨屏缩放与换主题组合 |
 | [M7-01–07](m7.md#验证记录) | `m7`、`m7-mfa`、`m7-config`、`m7-lock`、`m7-retry`、`m7-outage`，另测系统凭据、Agent、多跳和代理。[Windows PowerShell 和 CMD](evidence/0.1.0/windows-x64/4913209/local.txt)及 macOS Bash 和 zsh 运行本地 PTY | WSL、实体安全设备、独立网络间切换 |
-| [M8-01–07](m8.md#验证记录) | `m8-manage`、`m8-resume`、`m8-pool`，[目录树、链接与目录时间差](evidence/0.1.0/windows-x64/99335cd/README.md)、队列并发、前缀核对、编辑冲突和 SFTP 跟随 | Finder / 资源管理器拖放、下载定位、系统文件选择 |
+| [M8-01–07](m8.md#验证记录) | `m8-manage`、`m8-resume`、`m8-pool`，[目录树、链接与目录时间差](evidence/0.1.0/windows-x64/99335cd/README.md)、队列并发、前缀核对、编辑冲突和 SFTP 跟随 | Finder / 资源管理器拖放、下载定位、实机文件选择 |
 | [M9-01–05](m9.md#验证记录) | `m9`、`m9-startup`、`m9-events`，模板、历史、广播、连接后动作、退出码、过期事件、日志及快捷键 | 系统通知点击与不同键盘布局 |
 | [M10-01–05](m10.md#验证记录) | `m10`，隔离服务上的 SSH 转发、多跳校验、批量执行与取消。用[完整与精简配置的 Linux 来宾](evidence/0.1.0/windows-x64/34b15a5/linux.txt)核对采样和进程操作 | 其他 Linux 发行版、受限权限和网络组合 |
 | [M11-01–08](m11.md#验证记录) | `m11-backup`、`m11-link`、`m11-recover`、`m11-tray`、`m11-language`，另测版本和摘要校验、中断、迁移、异常退出与安装 | 首次发布无前一正式版本。原生托盘、系统入口、完整升级与 Q09 待验 |
