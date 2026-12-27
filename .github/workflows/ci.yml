@@ -45,7 +45,8 @@ jobs:
       - run: cargo test --workspace --locked
       - name: Install isolated SSH test fixture
         timeout-minutes: 3
-        run: python -m pip install --disable-pip-version-check --only-binary=:all: -r tests/requirements.txt
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: -r tests/requirements.txt
       - name: Compile SSH and SFTP integration tests
         run: cargo test --locked -p nexterm-session --test loopback --no-run
       - name: Run isolated SSH and SFTP integration tests
