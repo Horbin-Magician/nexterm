@@ -260,9 +260,11 @@ jobs:
   packaged-desktop:
     if: >-
       ${{ (github.event_name == 'workflow_dispatch' && inputs.desktop_metrics) ||
-        (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') &&
-        (contains(github.event.head_commit.message, '[desktop-metrics]') ||
-          contains(github.event.head_commit.message, '[native-dialogs]'))) }}
+        (github.event_name == 'push' &&
+          (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main' ||
+            (startsWith(github.ref, 'refs/heads/') &&
+              (contains(github.event.head_commit.message, '[desktop-metrics]') ||
+               contains(github.event.head_commit.message, '[native-dialogs]'))))) }}
     needs: verify
     strategy:
       fail-fast: false
@@ -294,7 +296,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: verify
+    needs: [verify, packaged-desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

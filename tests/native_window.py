@@ -48,6 +48,11 @@ def executable(root, packaged):
         else:
             subprocess.run(["ditto", "-x", "-k", archive, root], check=True)
             app = root / "Nexterm.app/Contents/MacOS/nexterm"
+        with zipfile.ZipFile(archive) as z:
+            embedded = z.read(app.relative_to(root).as_posix())
+        if app.is_symlink() or app.read_bytes() != embedded:
+            raise RuntimeError("extracted executable differs from the verified ZIP")
+        del embedded
         version = f"Nexterm {VERSION}"
     else:
         target = Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve()
