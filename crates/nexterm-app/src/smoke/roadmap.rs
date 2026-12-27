@@ -1,4 +1,5 @@
 //! Exercise each incremental desktop workflow with an isolated profile root.
+mod compact;
 pub(super) mod events;
 pub(super) mod organization;
 pub(super) mod pool;
@@ -1903,6 +1904,7 @@ pub(super) async fn language(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) ->
     let mac = cfg!(target_os = "macos");
     let palette = if mac { "cmd-shift-p" } else { "ctrl-shift-p" };
     capture(cx, out, "narrow-shell.png").await?;
+    compact::english(cx, out).await?;
     press(cx, if mac { "cmd-," } else { "ctrl-," }).await?;
     for _ in 0..6 {
         press(cx, "tab").await?;

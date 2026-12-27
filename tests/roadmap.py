@@ -129,6 +129,7 @@ async def check(args):
                 await interrupt_and_recover(binary, root, output)
                 return
             if args.suite == "m11-language":
+                (root / "source").mkdir(exist_ok=True)
                 (root / "remote" / "取消").write_bytes(b"localized content")
                 marker = root / "m11-language.passed"
                 for tag in ("pl-PL", "zh-CN"):

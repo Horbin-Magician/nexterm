@@ -110,26 +110,104 @@ impl Workspace {
             )
     }
     fn command_write(&self, e: &Editor, cx: &Context<Self>) -> Div {
-        let can_send = e.original.is_some() || e.broadcast;
+        let favorite = compact("snippet-favorite", i18n::t("收藏"))
+            .selected(e.favorite)
+            .on_click(cx.listener(|d, _, _, cx| {
+                if let Some(e) = d.palette() {
+                    e.favorite = !e.favorite;
+                    cx.notify();
+                }
+            }));
+        let template = compact("posix-template", "Bash / zsh")
+            .selected(e.posix)
+            .on_click(cx.listener(|d, _, _, cx| {
+                if let Some(e) = d.palette() {
+                    e.posix = !e.posix;
+                    cx.notify();
+                }
+            }));
+        let header = row()
+            .gap_2()
+            .child(div().flex_1().min_w_0().child(e.name.clone()))
+            .child(div().flex_1().min_w_0().child(e.group.clone()))
+            .child(favorite);
         content()
-            .child(row().gap_2().child(div().flex_1().min_w_0().child(e.name.clone())).child(div().flex_1().min_w_0().child(e.group.clone()))
-                .child(compact("snippet-favorite",i18n::t("收藏")).selected(e.favorite).on_click(cx.listener(|d,_,_,cx|if let Some(e)=d.palette(){e.favorite = !e.favorite;cx.notify();}))))
+            .child(header)
             .child(div().flex_1().min_h(px(76.)).child(e.body.clone()))
-            .when_some(e.body.read(cx).edit_error(),|s,error|s.child(risk(error)))
+            .when_some(e.body.read(cx).edit_error(), |s, error| s.child(risk(error)))
             .child(muted(i18n::t("每个参数独占一个单词。用 {{name}}、{{dir=/tmp}}、{{!secret}} 指定必填、默认和敏感值。")))
-            .child(row().gap_2().child(compact("posix-template","Bash / zsh").selected(e.posix).on_click(cx.listener(|d,_,_,cx|if let Some(e)=d.palette(){e.posix = !e.posix;cx.notify();})))
+            .child(row().gap_2().child(template)
                 .child(risk(i18n::t("片段以明文保存。请勿在正文或默认值中填写凭据。"))))
-            .child(row().flex_wrap().gap_1()
-                .child(compact("snippet-save",i18n::t("保存片段")).glyph("save").on_click(cx.listener(|d,_,w,cx|d.save_snippet(false,w,cx))))
-                .when(e.id.is_some(),|s|s.child(compact("snippet-remove",i18n::t("删除")).danger().on_click(cx.listener(|d,_,_,cx|if let Some(e)=d.palette(){e.page=Page::Remove;cx.notify();}))))
-                .child(div().flex_1())
-                .child(compact("snippet-targets",if e.broadcast{i18n::t("更改目标")}else{i18n::t("广播")}).disabled_when(self.tabs.is_empty(),i18n::t("请先连接终端")).on_click(cx.listener(|d,_,w,cx|{
-                    if let Some(e)=d.palette(){e.broadcast=true;e.page=Page::Targets;d.tool_focus.focus(w,cx);cx.notify();}
-                })))
-                .when_else(e.broadcast,|s|s.child(compact("preview-broadcast",i18n::t("预览广播")).primary(true).on_click(cx.listener(|d,_,w,cx|d.prepare_command(Delivery::Broadcast,w,cx)))),
-                    |s|s.child(compact("preview-run",i18n::t("预览执行")).disabled_when(!can_send,i18n::t("请从在线窗格打开命令面板")).on_click(cx.listener(|d,_,w,cx|d.prepare_command(Delivery::Execute,w,cx))))
-                          .child(compact("preview-insert",i18n::t("预览插入")).primary(true).disabled_when(!can_send,i18n::t("请从在线窗格打开命令面板")).on_click(cx.listener(|d,_,w,cx|d.prepare_command(Delivery::Insert,w,cx))))))
+            .child(self.command_actions(e, cx))
     }
+
+    fn command_actions(&self, e: &Editor, cx: &Context<Self>) -> Div {
+        let targets = if e.broadcast {
+            i18n::t("更改目标")
+        } else {
+            i18n::t("广播")
+        };
+        let select = compact("snippet-targets", targets)
+            .disabled_when(self.tabs.is_empty(), i18n::t("请先连接终端"))
+            .on_click(cx.listener(|d, _, w, cx| {
+                if let Some(e) = d.palette() {
+                    e.broadcast = true;
+                    e.page = Page::Targets;
+                    d.tool_focus.focus(w, cx);
+                    cx.notify();
+                }
+            }));
+        let actions = row()
+            .flex_wrap()
+            .gap_1()
+            .child(
+                compact("snippet-save", i18n::t("保存片段"))
+                    .glyph("save")
+                    .on_click(cx.listener(|d, _, w, cx| d.save_snippet(false, w, cx))),
+            )
+            .when(e.id.is_some(), |s| {
+                s.child(
+                    compact("snippet-remove", i18n::t("删除"))
+                        .danger()
+                        .on_click(cx.listener(|d, _, _, cx| {
+                            if let Some(e) = d.palette() {
+                                e.page = Page::Remove;
+                                cx.notify();
+                            }
+                        })),
+                )
+            })
+            .child(div().flex_1())
+            .child(select);
+        if e.broadcast {
+            return actions.child(
+                compact("preview-broadcast", i18n::t("预览广播"))
+                    .primary(true)
+                    .on_click(
+                        cx.listener(|d, _, w, cx| d.prepare_command(Delivery::Broadcast, w, cx)),
+                    ),
+            );
+        }
+        let offline = e.original.is_none();
+        let hint = i18n::t("请从在线窗格打开命令面板");
+        actions
+            .child(
+                compact("preview-run", i18n::t("预览执行"))
+                    .disabled_when(offline, hint)
+                    .on_click(
+                        cx.listener(|d, _, w, cx| d.prepare_command(Delivery::Execute, w, cx)),
+                    ),
+            )
+            .child(
+                compact("preview-insert", i18n::t("预览插入"))
+                    .primary(true)
+                    .disabled_when(offline, hint)
+                    .on_click(
+                        cx.listener(|d, _, w, cx| d.prepare_command(Delivery::Insert, w, cx)),
+                    ),
+            )
+    }
+
     fn command_targets(&self, e: &Editor, cx: &Context<Self>) -> Div {
         content()
             .child(muted(i18n::t(

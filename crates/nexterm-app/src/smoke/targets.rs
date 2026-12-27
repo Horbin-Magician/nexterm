@@ -45,6 +45,7 @@ pub(crate) enum Target {
 #[derive(Default)]
 pub(super) struct Frame {
     hits: RefCell<Vec<(Target, Bounds<Pixels>)>>,
+    clipped: RefCell<Vec<Target>>,
     pub(super) queue: std::cell::Cell<Option<(usize, usize, std::time::Instant)>>,
     pub(super) expected_query: std::cell::Cell<Option<&'static str>>,
     pub(super) results: std::cell::Cell<Option<(usize, std::time::Instant)>>,
@@ -106,11 +107,20 @@ pub(crate) fn mark<E: ParentElement>(element: E, target: Target) -> E {
                 let mut hits = frame.hits.borrow_mut();
                 if target == Target::Frame {
                     hits.clear();
+                    frame.clipped.borrow_mut().clear();
                 }
                 let visible = bounds
                     .intersect(&window.content_mask().bounds)
                     .intersect(&Bounds::new(point(px(0.), px(0.)), window.viewport_size()));
                 if !visible.is_empty() {
+                    // Rounding to a device pixel can cost a fraction of a
+                    // logical pixel, even if the whole button is visible.
+                    if matches!(target, Target::Button(_))
+                        && (bounds.size.width - visible.size.width > px(1.)
+                            || bounds.size.height - visible.size.height > px(1.))
+                    {
+                        frame.clipped.borrow_mut().push(target);
+                    }
                     hits.push((target, visible));
                 }
             },
@@ -372,6 +382,19 @@ pub(super) fn center(cx: &mut Cx, target: Target) -> Result<Point<Pixels>> {
         ensure!(view.contains(&p), "offscreen target {target:?}: {bounds:?}");
         Ok(p)
     })?
+}
+
+pub(super) fn check_button(cx: &mut Cx, id: &'static str) -> Result<()> {
+    let target = Target::Button(id);
+    center(cx, target)?;
+    let clipped = cx.update(|window, cx| {
+        Frame::current(window, cx)
+            .clipped
+            .borrow()
+            .contains(&target)
+    })?;
+    ensure!(!clipped, "partially clipped {target:?}");
+    Ok(())
 }
 
 pub(super) async fn click(cx: &mut Cx, target: Target) -> Result<()> {

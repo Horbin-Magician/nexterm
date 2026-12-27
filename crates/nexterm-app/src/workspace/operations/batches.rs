@@ -222,42 +222,103 @@ impl Workspace {
             .selection
             .iter()
             .any(|id| !online.iter().any(|h| h.id == *id));
+        let policy = if e.stop_early {
+            i18n::t("失败后停止排队项")
+        } else {
+            i18n::t("失败后继续")
+        };
+        let options = row()
+            .gap_2()
+            .flex_wrap()
+            .child(muted(i18n::t("并发")))
+            .child(div().w(px(62.)).child(e.parallel.clone()))
+            .child(muted(i18n::t("超时（秒）")))
+            .child(div().w(px(80.)).child(e.deadline.clone()))
+            .child(
+                btn("batch-policy", policy)
+                    .selected(e.stop_early)
+                    .on_click(cx.listener(|d, _, _, cx| {
+                        if let Some(e) = d.ops_mut() {
+                            e.stop_early = !e.stop_early;
+                            cx.notify();
+                        }
+                    })),
+            );
+        let controls = row()
+            .gap_2()
+            .flex_shrink_0()
+            .child(muted(i18n::fmt!(
+                "已选择 {} 个目标",
+                "{} targets selected",
+                e.selection.len()
+            )))
+            .child(
+                btn("batch-reset", i18n::t("清空选择"))
+                    .ghost()
+                    .on_click(cx.listener(|d, _, _, cx| {
+                        if let Some(e) = d.ops_mut() {
+                            e.selection.clear();
+                            d.tool_error = None;
+                            cx.notify();
+                        }
+                    })),
+            )
+            .child(div().flex_1())
+            .child(
+                btn("batch-preview", i18n::t("预览批量执行"))
+                    .primary(true)
+                    .disabled_when(stale || e.selection.is_empty(), i18n::t("请先选择在线主机"))
+                    .on_click(cx.listener(|d, _, w, cx| d.review_batch(w, cx))),
+            );
+        let targets = self
+            .tool_scroll
+            .body("batch-target-list")
+            .flex_1()
+            .when(online.is_empty(), |s| {
+                s.child(muted(i18n::t("本窗口没有在线 SSH 会话")))
+            })
+            .children(online.iter().map(|h| self.batch_target(e, h, cx)));
         col().gap_2().flex_1().min_h_0()
             .child(muted(i18n::t("每台主机使用独立 SSH 通道。无终端输入，不继承交互 Shell 目录或临时变量。请勿填写凭据。")))
-            .child(row().gap_2().flex_wrap()
-                .child(muted(i18n::t("并发"))).child(div().w(px(62.)).child(e.parallel.clone()))
-                .child(muted(i18n::t("超时（秒）"))).child(div().w(px(80.)).child(e.deadline.clone()))
-                .child(btn("batch-policy",if e.stop_early{i18n::t("失败后停止排队项")}else{i18n::t("失败后继续")})
-                    .selected(e.stop_early).on_click(cx.listener(|d,_,_,cx|{
-                        if let Some(e)=d.ops_mut(){e.stop_early = !e.stop_early;cx.notify();}
-                    }))))
+            .child(options)
             .child(div().h(px(95.)).min_h(px(58.)).child(e.body.clone()))
-            .child(row().gap_2().flex_shrink_0()
-                .child(muted(i18n::fmt!("已选择 {} 个在线目标", "{} online targets selected",e.selection.len())))
-                .child(btn("batch-reset",i18n::t("清空选择")).ghost().on_click(cx.listener(|d,_,_,cx|{
-                    if let Some(e)=d.ops_mut(){e.selection.clear();d.tool_error=None;cx.notify();}
-                })))
-                .child(div().flex_1())
-                .child(btn("batch-preview",i18n::t("预览执行")).primary(true)
-                    .disabled_when(stale||e.selection.is_empty(),i18n::t("请先选择在线主机"))
-                    .on_click(cx.listener(|d,_,w,cx|d.review_batch(w,cx)))))
-            .when(stale,|s|s.child(risk(i18n::t("部分目标已失效，请清空后重新选择。"))))
-            .child(self.tool_scroll.body("batch-target-list").flex_1()
-                .when(online.is_empty(),|s|s.child(muted(i18n::t("本窗口没有在线 SSH 会话"))))
-                .children(online.iter().map(|h|{
-                    let id=h.id;
-                    let checked=e.selection.contains(&id);
-                    row().id(("batch-target",id.0)).map(smoke_target!(Recipient(id))).px_2().py_1().min_h(px(36.)).flex_shrink_0().gap_2()
-                        .cursor_pointer().rounded_md().bg(rgb(if checked{SELECTED}else{BG})).hover(|s|s.bg(rgb(HOVER)))
-                        .child(icon(if checked{"check"}else{"plus"},if checked{ACCENT}else{MUTED},16.))
-                        .child(host_row(h).flex_1())
-                        .on_click(cx.listener(move|d,_,_,cx|{
-                            if let Some(e)=d.ops_mut(){
-                                if let Some(i)=e.selection.iter().position(|v|*v==id){e.selection.remove(i);}else{e.selection.push(id);}
-                                d.tool_error=None;cx.notify();
-                            }
-                        }))
-                })))
+            .child(controls)
+            .when(stale, |s| s.child(risk(i18n::t("部分目标已失效，请清空后重新选择。"))))
+            .child(targets)
+    }
+
+    fn batch_target(&self, e: &Editor, h: &Host, cx: &Context<Self>) -> Stateful<Div> {
+        let id = h.id;
+        let checked = e.selection.contains(&id);
+        row()
+            .id(("batch-target", id.0))
+            .map(smoke_target!(Recipient(id)))
+            .px_2()
+            .py_1()
+            .min_h(px(36.))
+            .flex_shrink_0()
+            .gap_2()
+            .cursor_pointer()
+            .rounded_md()
+            .bg(rgb(if checked { SELECTED } else { BG }))
+            .hover(|s| s.bg(rgb(HOVER)))
+            .child(icon(
+                if checked { "check" } else { "plus" },
+                if checked { ACCENT } else { MUTED },
+                16.,
+            ))
+            .child(host_row(h).flex_1())
+            .on_click(cx.listener(move |d, _, _, cx| {
+                if let Some(e) = d.ops_mut() {
+                    if let Some(i) = e.selection.iter().position(|v| *v == id) {
+                        e.selection.remove(i);
+                    } else {
+                        e.selection.push(id);
+                    }
+                    d.tool_error = None;
+                    cx.notify();
+                }
+            }))
     }
     fn batch_results(&self, e: &Editor, job: &Job, cx: &Context<Self>) -> Div {
         let s = job.control.updates.borrow().clone();
