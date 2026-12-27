@@ -75,6 +75,7 @@ def listing(downloads):
 
 def prepare(root, packaged):
     (root / "native-input").touch()
+    (root / "measure-first-pty").touch()
     token = "00-nexterm-" + uuid.uuid4().hex
     remote = root / "remote" / token
     (root / "remote/docs").rename(remote)
@@ -162,8 +163,11 @@ def exercise(app, root, packaged, dialogs, clipboard, links):
             import native_clipboard
             native_clipboard.exercise(window, wait, lambda: trace(root))
         if dialogs:
-            import native_dialogs
-            native_dialogs.exercise(window, root, wait, lambda: trace(root))
+            if WIN:
+                import native_dialogs as panels
+            else:
+                import native_mac_panels as panels
+            panels.exercise(window, root, wait, lambda: trace(root))
         preview(window, upload=False)
         if target.parent.exists():
             raise AssertionError("download before confirmation")
@@ -224,8 +228,8 @@ async def main(packaged, dialogs, clipboard, links):
         raise RuntimeError("macOS links require --clipboard on the disposable runner")
     if clipboard and not (packaged and window_check.hosted()):
         raise RuntimeError("native clipboard requires a disposable packaged runner")
-    if dialogs and not (WIN and packaged and window_check.hosted()):
-        raise RuntimeError("native dialogs require a disposable packaged Windows runner")
+    if dialogs and not (packaged and window_check.hosted() and (WIN or clipboard)):
+        raise RuntimeError("native dialogs require a disposable packaged runner and --clipboard on macOS")
     if not WIN and not (sys.platform == "darwin" and packaged and window_check.hosted()):
         raise RuntimeError("use Windows or a disposable packaged macOS runner")
     with tempfile.TemporaryDirectory(prefix="nexterm-native-") as tmp:
@@ -238,7 +242,7 @@ async def main(packaged, dialogs, clipboard, links):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--packaged", action="store_true")
-    parser.add_argument("--dialogs", action="store_true", help="also exercise native Windows file dialogs")
+    parser.add_argument("--dialogs", action="store_true", help="also exercise native file dialogs")
     parser.add_argument("--clipboard", action="store_true", help="verify cross-process text on a disposable runner")
     parser.add_argument("--links", action="store_true", help="exercise SSH links without connecting")
     options = parser.parse_args()

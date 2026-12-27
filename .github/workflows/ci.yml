@@ -300,8 +300,7 @@ jobs:
       - name: Verify ZIP and drive its own window through the OS
         run: >-
           python tests/native_window.py --packaged
-          ${{ contains(github.event.head_commit.message, '[native-dialogs]') && '--clipboard --links' || '' }}
-          ${{ runner.os == 'Windows' && contains(github.event.head_commit.message, '[native-dialogs]') && '--dialogs' || '' }}
+          ${{ contains(github.event.head_commit.message, '[native-dialogs]') && '--clipboard --links --dialogs' || '' }}
 
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')

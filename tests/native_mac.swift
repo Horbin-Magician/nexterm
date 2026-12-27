@@ -1,6 +1,7 @@
 // For the disposable, hosted Mac only. Never request Accessibility
 // permission or fall back to system-wide event delivery.
 import AppKit
+import ApplicationServices
 import CoreGraphics
 import Foundation
 
@@ -36,6 +37,43 @@ func clients() -> [CGRect] {
         found.append(CGRect(x: x, y: y + h - rect.height, width: rect.width, height: rect.height))
     }
     return found
+}
+
+// Save/Open panels can be backed by an XPC service. Query only the AX
+// application associated with our PID. Do not ask for new permissions.
+if action == "panel" {
+    guard AXIsProcessTrusted() else { print("unavailable"); exit(0) }
+    func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else {
+            return nil
+        }
+        return value
+    }
+    let target = AXUIElementCreateApplication(pid)
+    let list = attribute(target, "AXWindows") as? [AXUIElement] ?? []
+    let dialog = list.contains { window in
+        let kind = attribute(window, "AXSubrole") as? String ?? ""
+        let sheets = attribute(window, "AXSheets") as? [AXUIElement] ?? []
+        return kind == "AXDialog" || kind == "AXSystemDialog" || !sheets.isEmpty
+            || (attribute(window, "AXModal") as? Bool == true)
+    }
+    print(dialog ? "open" : list.count == 1 ? "closed" : "unknown-\(list.count)")
+    exit(0)
+}
+if action == "selection" {
+    // Only return a match for the complete set of known, disposable files.
+    let board = NSPasteboard.general
+    let selected = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+        as? [URL] ?? []
+    let expected = Set(CommandLine.arguments.dropFirst(3))
+    guard !expected.isEmpty, selected.count == expected.count,
+          Set(selected.map({ $0.standardizedFileURL.path })) == expected else {
+        print("unexpected-\(selected.count)")
+        exit(0)
+    }
+    print("verified")
+    exit(0)
 }
 
 let deadline = Date().addingTimeInterval(20)
@@ -84,6 +122,15 @@ case "exit":
 case "local": key(123)
 case "remote": key(124)
 case "down": key(125)
+case "tab": key(48)
+case "space": key(49)
+case "toolbar":
+    key(35, [.maskCommand, .maskShift])
+    Thread.sleep(forTimeInterval: 0.4)
+    for code: CGKeyCode in [17, 31, 31, 37, 11, 0, 15] { key(code) } // toolbar
+    Thread.sleep(forTimeInterval: 0.25)
+    key(36)
+case "downloads": key(37, [.maskCommand, .maskAlternate])
 case "confirm": key(36, [.maskCommand])
 default: stop("Unknown action")
 }
