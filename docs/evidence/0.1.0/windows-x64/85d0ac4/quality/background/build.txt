@@ -1,0 +1,4 @@
+85d0ac4015099769f486d682948ed3f0cf20f44f dirty=False release ui-smoke
+Windows-11-10.0.26300-SP0 AMD64
+binary sha256 672ef5c933cdf2199fca24670ee3b06e5dbb7ec071dc33ba66a1f03a325f2cd0
+requested window mode background

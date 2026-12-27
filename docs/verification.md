@@ -41,6 +41,10 @@ a5926b0 在 [Windows Server](https://github.com/Horbin-Magician/nexterm/actions/
 
 该次 [Mac 作业](https://github.com/Horbin-Magician/nexterm/actions/runs/52179350972/job/161361851535)也从同类路径启动并通过跨进程剪贴板，文件选择超时。服务端记录首次申请 90 列后马上收到改尺寸的请求，测试按最早的临时列数判断文件面板是否展开。112fcca 提前计算无分屏窗口的首个终端大小，后续测试核对首次分配和首条命令后的行列数。文件面板与链接改在独立的桌面上验证。
 
+d977bcf 的 [Windows 链接](https://github.com/Horbin-Magician/nexterm/actions/runs/52184928781/job/161378833551)、[Windows 文件选择](https://github.com/Horbin-Magician/nexterm/actions/runs/52184928781/job/161378833610) 和 [Mac 链接](https://github.com/Horbin-Magician/nexterm/actions/runs/52184928781/job/161378833608)都在单独的托管桌面运行。Windows 的首次 PTY 为 83 × 26，Mac 为 110 × 24，均与第一条命令发送后的尺寸一致。Mac 通过 `open -a` 将地址交给已验证的应用包，新增窗口中的主机名为 `127.0.0.1`，未增加登录次数。两端 ZIP 均验证了跨进程粘贴、复制、目录双向传输、退出和配置保持。没有更改默认 SSH 处理程序。
+
+同次 [Mac 文件选择作业](https://github.com/Horbin-Magician/nexterm/actions/runs/52184928781/job/161378833586)由一个窗口变为两个，未发现模态标记，等待面板超时。测试没有将此轮记为通过。GPUI 用异步方法显示 [AppKit 文件面板](https://developer.apple.com/documentation/appkit/nssavepanel)。后续检查额外识别受测进程的独立窗口，结合取消前后的服务端读写、保存件内容和上传清单判断结果。
+
 ### 安装中断与恢复
 
 7e771da 的 [Windows 测试](https://github.com/Horbin-Magician/nexterm/actions/runs/52157382582/job/161290696141)用[一次性 MSI](../packaging/msi.py)模拟旧产品。安装包版本 0.0.1，使用同一客户端程序和特有的说明文件，只存在于托管作业的临时目录。先分别从 ZIP 和 MSI 启动，再安装模拟旧产品。让测试升级事务在执行更改后、最终确认前返回 1603。检查日志确实到达指定步骤，旧产品注册、说明文件和原配置恢复，窗口仍可启动。再用正常 MSI 升级，核对文件和版本，重开窗口并卸载。四次开窗均为 1024 × 700。没有上一正式版可验证跨版本客户端兼容性。
@@ -51,12 +55,12 @@ a5926b0 在 [Windows Server](https://github.com/Horbin-Magician/nexterm/actions/
 
 | [路线图场景](roadmap.md#4-windows-和-macos-通用回归) | 覆盖和结果 | 边界 |
 | --- | --- | --- |
-| 信任与登录 | [M0](m0.md)、[M1](m1.md) 和 [43 项协议复测](evidence/0.1.0/windows-x64/5a8e007/protocol.txt)。首连拒绝、超时、密码和私钥、密钥变更、通道开闭均通过 | 私钥选择窗口与独立主机待验 |
+| 信任与登录 | [M0](m0.md)、[M1](m1.md) 和 [43 项协议复测](evidence/0.1.0/windows-x64/85d0ac4/protocol.txt)。首连拒绝、超时、密码和私钥、密钥变更、通道开闭均通过 | 私钥选择窗口与独立主机待验 |
 | 真实终端 | [M2](m2.md)、[M5](m5.md#验证记录)。中文、选区、滚动、缩放、退出恢复和窗口尺寸均有固定样本。Windows 经 Linux 来宾复测六个全屏程序 | 不同键盘、系统输入法和更多剪贴板格式待验 |
 | 文件正确性 | [M3](m3.md)、[M8](m8.md#验证记录)。空文件、中文名二进制、1 GiB 与 10 GiB 各核对原件、服务端与下载件 | 真实磁盘、局域网组合待验 |
 | 传输故障 | 已覆盖取消、拒绝写入、晚到的同名文件、断线、清理失败、重试与核对后续传 | 提交应答丢失时保留「待核对」，请人工比较两端文件 |
-| 通道隔离 | 禁用 SFTP 后 PTY 仍能回显，坏掉的文件通道不终止整个会话。另测 [OpenSSH 文件服务](m3.md)和[两个同配置标签隔离](evidence/0.1.0/windows-x64/5a8e007/linux.txt) | 其他服务端实现待验 |
-| 并发与重连 | [M4](m4.md) 的[20 轮报告](evidence/0.1.0/windows-x64/440eb8d/m4/tabs-check.txt)、[Q07 断开一路](evidence/0.1.0/windows-x64/5a8e007/protocol.txt)和 M7 心跳恢复核对了输入、文件队列归属及资源回收 | 物理局域网下的 Q04 仍待验 |
+| 通道隔离 | 禁用 SFTP 后 PTY 仍能回显，坏掉的文件通道不终止整个会话。另测 [OpenSSH 文件服务](m3.md)和[两个同配置标签隔离](evidence/0.1.0/windows-x64/85d0ac4/linux.txt) | 其他服务端实现待验 |
+| 并发与重连 | [M4](m4.md) 的[20 轮报告](evidence/0.1.0/windows-x64/440eb8d/m4/tabs-check.txt)、[Q07 断开一路](evidence/0.1.0/windows-x64/85d0ac4/protocol.txt)和 M7 心跳恢复核对了输入、文件队列归属及资源回收 | 物理局域网下的 Q04 仍待验 |
 
 [Windows 11 与 UI 工作区的对照](evidence/0.1.0/windows-x64/672ac75/ui/README.md)覆盖 72 个场景。两次独立运行的控件位置与焦点状态一致，45 个终端场景的行列数保持 D6 基线，紧凑窗口可聚焦私钥口令框。空闲和双上传的三轮回显 P95 中位值均在基线容差内。
 
@@ -69,9 +73,9 @@ a5926b0 在 [Windows Server](https://github.com/Horbin-Magician/nexterm/actions/
 | [M5-01–06](m5.md#验证记录) | `m5`、`m2`，大小写、正则、软折行、宽字符复制、链接、编码、字体及 Q03 / Q05 | Windows 125% / 150%、Retina、输入法候选窗、图标字体、高刷屏 |
 | [M6-01–06](m6.md#验证记录) | `m6`、`m6-organize`、`m6-production`、`q06-search`、`q06-tabs`，窗格输入归属、转移标签、离线恢复、继承、并发编辑、环境标识 | 移除外接屏、跨屏缩放与换主题组合 |
 | [M7-01–07](m7.md#验证记录) | `m7`、`m7-mfa`、`m7-config`、`m7-lock`、`m7-retry`、`m7-outage`，另测系统凭据、Agent、多跳和代理。[Windows PowerShell 和 CMD](evidence/0.1.0/windows-x64/5a8e007/README.md#本地-shell-的首个事件)及 macOS Bash 和 zsh 运行本地 PTY | WSL、实体安全设备、独立网络间切换 |
-| [M8-01–07](m8.md#验证记录) | `m8-manage`、`m8-resume`、`m8-pool`，[目录树、链接与目录时间差](evidence/0.1.0/windows-x64/99335cd/README.md)、队列并发、前缀核对、编辑冲突和 SFTP 跟随 | Finder / 资源管理器拖放、下载定位、实机文件选择 |
+| [M8-01–07](m8.md#验证记录) | `m8-manage`、`m8-resume`、`m8-pool`，[目录树、链接与目录时间差](evidence/0.1.0/windows-x64/99335cd/README.md)、[筛选、排序和权限拒绝](m8.md#文件管理器的筛选收藏与拒绝写入)、队列并发、前缀核对、编辑冲突和 SFTP 跟随 | Finder / 资源管理器拖放、下载定位、实机文件选择 |
 | [M9-01–05](m9.md#验证记录) | `m9`、`m9-startup`、`m9-events`，模板、历史、广播、连接后动作、退出码、过期事件、日志及快捷键 | 系统通知点击与不同键盘布局 |
-| [M10-01–05](m10.md#验证记录) | `m10`，隔离服务上的 SSH 转发、多跳校验、批量执行与取消。用[完整与精简配置的 Linux 来宾](evidence/0.1.0/windows-x64/5a8e007/linux.txt)核对采样和进程操作 | 其他 Linux 发行版、受限权限和网络组合 |
+| [M10-01–05](m10.md#验证记录) | `m10`，隔离服务上的 SSH 转发、多跳校验、批量执行与取消。用[完整与精简配置的 Linux 来宾](evidence/0.1.0/windows-x64/85d0ac4/linux.txt)核对采样和进程操作 | 其他 Linux 发行版、受限权限和网络组合 |
 | [M11-01–08](m11.md#验证记录) | `m11-backup`、`m11-link`、`m11-recover`、`m11-tray`、`m11-language`，另测版本和摘要校验、中断、迁移、异常退出与安装 | 首次发布无前一正式版本。原生托盘、系统入口、完整升级与 Q09 待验 |
 
 ## 性能样本
