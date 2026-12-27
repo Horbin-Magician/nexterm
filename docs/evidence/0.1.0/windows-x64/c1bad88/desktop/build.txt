@@ -1,0 +1,9 @@
+c1bad88a696a4a3929c803990bc2b2bafe68ec25 dirty=False release ui-smoke
+Windows-11-10.0.26300-SP0 AMD64
+logical CPUs 16
+binary sha256 e753e77da133197b183bd753e6bca78ffbc3afdbb98decdeb33e928aeb602d00
+rustc 1.101.0 (4fe83d837 2026-12-22)
+Python 3.14.6
+AMD Ryzen 7 8845HS w/ Radeon 780M Graphics
+29842345984
+[{"CurrentHorizontalResolution":null,"CurrentVerticalResolution":null,"CurrentRefreshRate":null},{"CurrentHorizontalResolution":3840,"CurrentVerticalResolution":2160,"CurrentRefreshRate":60}]
