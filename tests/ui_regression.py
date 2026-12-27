@@ -14,6 +14,18 @@ PROJECT = Path(__file__).resolve().parents[1]
 PHASES = ("idle", "two-uploads")
 
 
+def verify_build(output):
+    # Cargo may reuse an identically named binary when two checkouts share
+    # CARGO_TARGET_DIR. Inspect its dep-info before accepting any samples.
+    target = Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve()
+    deps = (target / "debug/nexterm.d").read_text(encoding="utf-8")
+    deps = deps.replace("\\ ", " ").replace("\\", "/")
+    entry = (PROJECT / "crates/nexterm-app/src/main.rs").as_posix()
+    if entry not in deps:
+        raise SystemExit("Binary belongs to another checkout. Use a separate CARGO_TARGET_DIR.")
+    frames(output / "local/m0")
+
+
 def capture(args):
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -33,6 +45,7 @@ def capture(args):
 
     run("local", "m0")
     run("local", "m0", "--gui")
+    verify_build(output)
     for suite in ("m1", "m2", "m3", "m4"):
         run("local", suite)
     if args.linux:
@@ -46,6 +59,7 @@ def capture(args):
 
 
 def finish(output, rounds):
+    frames(output)
     count, _ = summary(output)
     if count != rounds:
         raise ValueError(f"Expected {rounds} rounds, found {count}")
