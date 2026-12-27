@@ -1,6 +1,6 @@
 # Nexterm 0.1.0 验证记录
 
-[下载与安装](releases/v0.1.0.md) · [运行指南](../CONTRIBUTING.md) · [验收用例](roadmap.md) · [性能标准](requirements.md#非功能需求与测量)
+[下载与安装](releases/v0.1.0.md) · [实机复测](desktop-check.md) · [运行指南](../CONTRIBUTING.md) · [验收用例](roadmap.md) · [性能标准](requirements.md#非功能需求与测量)
 
 这是首个双平台试用版。Windows x64 和 macOS arm64 已构建并启动分发包。M5–M11 共 44 条用例的步骤、预期和实测见下方分章。**单项通过只适用于记录的环境**。原生输入、真机显示、物理局域网与连续 72 小时运行还需要独立复核。
 
