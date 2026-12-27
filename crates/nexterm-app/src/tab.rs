@@ -78,6 +78,7 @@ pub(crate) struct Tab {
     pub(crate) split: bool,
     pub(crate) files_width: Option<u16>,
     owner: AnyWindowHandle,
+    awaiting_echo: Option<std::time::Instant>,
     pub(crate) observers: Option<(Subscription, Subscription)>,
     runtime: Handle,
     pub target: Target,
@@ -146,6 +147,7 @@ impl Tab {
             retry_delay: None,
             production: false,
             local: None,
+            awaiting_echo: None,
             sibling_visible: false,
             split: false,
             files_width: None,
@@ -340,6 +342,7 @@ impl Tab {
             }
         };
         self.phase = Phase::Connecting;
+        self.awaiting_echo = None;
         self.page = Page::Terminal;
         self.attempt = Some(Attempt {
             retry,
@@ -400,7 +403,22 @@ impl Tab {
                 | Event::ShellExited
                 | Event::Closed(_)
         );
+        let echo = matches!(event, Event::Frame(_))
+            && self
+                .awaiting_echo
+                .take()
+                .is_some_and(|sent| sent.elapsed() < std::time::Duration::from_millis(50));
         self.event(event, window, cx);
+        if echo && self.foreground && self.page == Page::Terminal && self.phase == Phase::Live {
+            // Prepare the first reply while waiting for the compositor. Release
+            // all entity borrows first. GPUI will present this scene on vsync
+            // unless a later change supersedes it. Bulk output is still paced.
+            window.defer(cx, |w, cx| {
+                if w.is_visible() {
+                    w.draw(cx).clear(cx);
+                }
+            });
+        }
         if self.phase == Phase::Live
             && self.frame.is_some()
             && let Some(offer) = self.offer.take()
@@ -649,9 +667,13 @@ impl Tab {
             && self.page == Page::Terminal
             && self.closing.is_none()
             && let Some(session) = &self.session
-            && let Err(e) = session.send(input)
         {
-            self.message = Some(e.to_string());
+            let interactive = matches!(input, Input::Text(_) | Input::Key { .. });
+            match session.send(input) {
+                Ok(()) if interactive => self.awaiting_echo = Some(std::time::Instant::now()),
+                Ok(()) => {}
+                Err(e) => self.message = Some(e.to_string()),
+            }
         }
     }
 

@@ -424,6 +424,7 @@ impl Tab {
                     .unwrap_or_default();
                 s.child(
                     div()
+                        .id("find-snapshot")
                         .text_color(rgb(AMBER))
                         .text_size(px(metrics::META))
                         .flex_shrink_0()
