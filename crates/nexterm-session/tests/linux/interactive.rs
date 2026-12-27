@@ -96,14 +96,19 @@ async fn prompt(
 ) -> Result<Mode> {
     let mut signal: Option<Signal> = None;
     let mut mode = None;
+    let mut frames = 0;
+    let mut last = None;
     timeout(LIMIT, async {
         while let Some(event) = events.next().await {
             match event {
                 Event::Frame(frame) => {
                     let text = frame.text();
-                    mode = (text.trim_end().ends_with(label) && frame.mode.bracketed_paste)
-                        .then_some(frame.mode);
+                    frames += 1;
+                    let suffix = text.trim_end().ends_with(label);
+                    last = Some((suffix, frame.mode.bracketed_paste, frame.input_position));
+                    mode = (suffix && frame.mode.bracketed_paste).then_some(frame.mode);
                 }
+                Event::Integration(_) if expected.is_none() => bail!("unexpected event without hooks"),
                 Event::Integration(event) => signal = Some(event),
                 Event::Closed(result) => {
                     result?;
@@ -145,19 +150,22 @@ async fn prompt(
         bail!("no PTY")
     })
     .await
-    .with_context(|| format!("waiting for {label}, last signal: {signal:?}"))?
+    .with_context(|| {
+        format!(
+            "waiting for {label}, frames={frames}, last (prompt, bracketed paste, position)={last:?}, signal received={}",
+            signal.is_some()
+        )
+    })?
 }
 
 async fn interactive(session: &Session, events: &mut Updates, shell: Shell) -> Result<()> {
-    let (start, label) = match shell {
-        Shell::Bash => (
-            "PS1='probe-'bash'> ' /bin/bash --norc --noprofile -i\r",
-            "probe-bash>",
-        ),
-        Shell::Zsh => ("PS1='probe-'zsh'> ' /bin/zsh -f -i\r", "probe-zsh>"),
+    let label = match shell {
+        Shell::Bash => "probe-bash>",
+        Shell::Zsh => "probe-zsh>",
     };
-    session.send(Input::Text(start.into()))?;
-    let mode = prompt(events, label, None).await?;
+    let mode = prompt(events, label, None)
+        .await
+        .context("waiting for first interactive prompt")?;
     let hook = Installation::new(shell);
     timeout(LIMIT, session.integrate(&hook, mode, true)?).await???;
     let mut mode = prompt(events, label, Some((&hook, 0, 0, "/home/demo"))).await?;
@@ -171,8 +179,29 @@ async fn interactive(session: &Session, events: &mut Updates, shell: Shell) -> R
         mode = prompt(events, label, Some((&hook, number, exit, cwd))).await?;
     }
     timeout(LIMIT, session.integrate(&hook, mode, false)?).await???;
-    prompt(events, label, None).await?;
-    session.send(Input::Text("exit\r".into()))?;
+    prompt(events, label, None)
+        .await
+        .context("waiting for prompt after removal")?;
+    session.send(Input::Text("exit 0\r".into()))?;
+    println!("{shell:?} via SSH: prompt, quoted directory, exits 0/1/0/0, duration and removal OK");
+    Ok(())
+}
+
+pub(super) async fn exercise(session: &Session, events: &mut Updates) -> Result<()> {
+    editor(session).await?;
+    // The parent ash asks for the cursor position immediately after drawing
+    // its prompt. Starting zsh on that first frame can put the command ahead
+    // of the reply and leave the reply in zsh's input buffer. Run the two
+    // children in sequence without an intermediate interactive ash prompt.
+    session.send(Input::Text(
+        concat!(
+            "PS1='probe-'bash'> ' /bin/bash --norc --noprofile -i && ",
+            "PS1='probe-'zsh'> ' /bin/zsh -f -i\r"
+        )
+        .into(),
+    ))?;
+    interactive(session, events, Shell::Bash).await?;
+    interactive(session, events, Shell::Zsh).await?;
     timeout(LIMIT, async {
         while let Some(event) = events.next().await {
             match event {
@@ -187,12 +216,5 @@ async fn interactive(session: &Session, events: &mut Updates, shell: Shell) -> R
         bail!("no parent shell")
     })
     .await??;
-    println!("{shell:?} via SSH: prompt, quoted directory, exits 0/1/0/0, duration and removal OK");
     Ok(())
-}
-
-pub(super) async fn exercise(session: &Session, events: &mut Updates) -> Result<()> {
-    editor(session).await?;
-    interactive(session, events, Shell::Bash).await?;
-    interactive(session, events, Shell::Zsh).await
 }
