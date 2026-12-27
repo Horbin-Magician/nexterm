@@ -36,12 +36,22 @@ impl Peer {
         }
         let mut process = command.spawn().unwrap();
         let reader = BufReader::new(process.stdout.take().unwrap());
+        let peer = Self { process, base };
+        // A broken fixture or a blocked Python import must not hang the test runner.
+        let (ready, result) = std::sync::mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            let _ = ready.send(reader.lines().next().transpose());
+        });
         assert_eq!(
-            reader.lines().next().transpose().unwrap().as_deref(),
+            result
+                .recv_timeout(Duration::from_secs(30))
+                .expect("test peer did not start in 30 seconds")
+                .unwrap()
+                .as_deref(),
             Some("READY"),
             "install tests/requirements.txt"
         );
-        Self { process, base }
+        peer
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -101,7 +111,19 @@ impl Peer {
 impl Drop for Peer {
     fn drop(&mut self) {
         drop(self.process.stdin.take());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            match self.process.try_wait() {
+                Ok(Some(_)) => return,
+                Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+                Err(_) => break,
+            }
+        }
+        let _ = self.process.kill();
         let _ = self.process.wait();
+        if !std::thread::panicking() {
+            panic!("test peer did not shut down within five seconds");
+        }
     }
 }
 
