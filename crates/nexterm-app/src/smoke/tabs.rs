@@ -45,6 +45,7 @@ pub(super) async fn run(
     settle(cx).await;
     let result = match mode {
         "--tabs-restore" => restore(desk, cx, out).await,
+        "--tabs-lists" => lists(desk, cx, root, out).await,
         "--tabs-bench" => benchmark(desk, cx, root, out).await,
         "--tabs-linux" => linux(desk, cx, root, out).await,
         _ => local(desk, cx, root, out, mode == "--tabs-demo").await,
@@ -917,5 +918,108 @@ async fn benchmark(desk: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<
         close_selected(desk, cx).await?;
     }
     fs::write(out.join("tabs-latency.tsv"), samples)?;
+    Ok(summary)
+}
+
+async fn lists(desk: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> {
+    use super::targets::Frame;
+    use std::{fmt::Write, time::Instant};
+    let tabs = open_five(desk, cx, root).await?;
+    let mut samples = String::from("phase\tindex\tmilliseconds\n");
+    let mut summary = String::new();
+    for phase in ["tabs", "queue"] {
+        if phase == "queue" {
+            // History fixtures are presentation-only. No extra SFTP requests,
+            // retries or file creation are used to populate the queue.
+            for tab in &tabs {
+                tab.update_in(cx, |t, _, cx| {
+                    t.files.fill_history(root);
+                    cx.notify()
+                })?;
+            }
+            press(cx, QUEUE).await?;
+            capture(cx, out, "full-queue.png").await?;
+            super::targets::check_queue(cx)?;
+        }
+        let mut times = Vec::new();
+        for i in 0..100 {
+            let index = i % 5;
+            let name = if phase == "tabs" {
+                NUMBERS[index]
+            } else {
+                "right"
+            };
+            let stroke = Keystroke::parse(name)?;
+            if phase == "tabs" {
+                // A tab switch reuses the last PTY frame. Reset only the
+                // test timestamp, so painting unchanged content is observable.
+                tabs[index].update_in(cx, |t, _, _| t.surface.painted = None)?;
+            }
+            let start = Instant::now();
+            ensure!(cx.update(|w, cx| w.dispatch_keystroke(stroke, cx))?);
+            let end = loop {
+                if phase == "tabs" {
+                    if let Some(paint) =
+                        tabs[index].read_with(cx, |t, _| t.surface.painted.as_ref().map(|f| f.1))?
+                        && paint >= start
+                    {
+                        selected(desk, cx, TabId((index + 1) as u64))?;
+                        break paint;
+                    }
+                } else if let Some((filter, count, paint)) =
+                    cx.update(|_, cx| cx.global::<Frame>().queue.get())?
+                    && paint >= start
+                    && filter == (index + 1) % 5
+                {
+                    ensure!(
+                        count == [640, 0, 0, 160, 480][filter],
+                        "queue filter {filter} painted {count} rows"
+                    );
+                    break paint;
+                }
+                ensure!(
+                    start.elapsed() < Duration::from_secs(3),
+                    "no {phase} frame on switch {i}"
+                );
+                cx.background_executor()
+                    .timer(Duration::from_millis(2))
+                    .await;
+            };
+            let elapsed = end.duration_since(start).as_secs_f64() * 1000.;
+            times.push(elapsed);
+            writeln!(samples, "{phase}\t{i}\t{elapsed:.3}")?;
+        }
+        times.sort_by(f64::total_cmp);
+        writeln!(
+            summary,
+            "{phase}: n=100 P50 {:.3}, P95 {:.3}, max {:.3} ms",
+            times[49], times[94], times[99]
+        )?;
+    }
+    fs::write(out.join("navigation.tsv"), samples)?;
+    // End and Home must expose the intended job even with 640 entries.
+    press(cx, "end").await?;
+    capture(cx, out, "full-queue-end.png").await?;
+    super::targets::check_queue(cx)?;
+    press(cx, "home").await?;
+    press(cx, "shift-tab").await?;
+    for key in ["right", "right", "right", "shift-tab", "left"] {
+        press(cx, key).await?;
+    }
+    capture(cx, out, "clear-scope.png").await?;
+    super::activate(cx).await?;
+    ensure!(
+        desk.read_with(cx, |d, cx| d.tabs.iter().all(|t| t
+            .read(cx)
+            .files
+            .rows()
+            .next()
+            .is_none()))?,
+        "filtered clear left completed jobs"
+    );
+    press(cx, "escape").await?;
+    for _ in 0..5 {
+        close_selected(desk, cx).await?;
+    }
     Ok(summary)
 }

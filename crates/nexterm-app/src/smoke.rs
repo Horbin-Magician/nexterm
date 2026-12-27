@@ -45,6 +45,7 @@ pub(super) fn test_directory() -> Option<std::path::PathBuf> {
             | "--tabs-check"
             | "--tabs-restore"
             | "--tabs-bench"
+            | "--tabs-lists"
             | "--tabs-linux"
             | "--tabs-demo"
             | "--profile-save"

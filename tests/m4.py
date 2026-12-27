@@ -113,19 +113,21 @@ async def launch(binary, root, output, mode, demo=False):
 
 async def run(args):
     target = Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve()
-    binary = target / "debug" / ("nexterm.exe" if os.name == "nt" else "nexterm")
+    binary = target / ("release" if args.release else "debug") / ("nexterm.exe" if os.name == "nt" else "nexterm")
     output = smoke_output(target, "m4")
     with tempfile.TemporaryDirectory(prefix="nexterm-m4-") as directory:
         root = Path(directory).resolve()
         async with servers(root, args, target):
             prepare(root, args.linux)
             mode = ("--tabs-demo" if args.demo else "--tabs-linux" if args.linux
-                    else "--tabs-bench" if args.bench else "--tabs-check")
+                    else "--tabs-bench" if args.bench else "--tabs-lists" if args.lists else "--tabs-check")
             result = await launch(binary, root, output, mode, args.demo)
             if args.demo:
                 return
             results = [result]
-            if args.bench:
+            if args.lists:
+                assert all(not (base / "remote/docs/构建日志-000.txt").exists() for base in (root, root / "second"))
+            elif args.bench:
                 for base in (root, root / "second"):
                     verify(base / "部署 包.bin", base / "remote/docs/部署 包.bin")
             elif args.linux:
@@ -148,11 +150,13 @@ if __name__ == "__main__":
     modes.add_argument("--demo", action="store_true", help="interactive loopback sessions")
     modes.add_argument("--linux", action="store_true", help="two independent Linux OpenSSH logins")
     modes.add_argument("--bench", action="store_true", help="five tabs with two simultaneous background uploads")
+    modes.add_argument("--lists", action="store_true", help="time 100 tab switches and 100 filters over 640 synthetic results")
+    parser.add_argument("--release", action="store_true", help="build and run the optimized ui-smoke binary")
     parser.add_argument("--fetch", action="store_true")
     parser.add_argument("--qemu", type=Path)
     args = parser.parse_args()
     if not args.linux and (args.fetch or args.qemu):
         parser.error("--fetch and --qemu require --linux")
-    subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke"], cwd=PROJECT, check=True)
+    subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke", *(["--release"] if args.release else [])], cwd=PROJECT, check=True)
     with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
         runner.run(run(args))

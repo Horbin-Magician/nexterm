@@ -29,6 +29,7 @@ pub(crate) enum Target {
     Entry(TabId, u64, usize),
     Crumb(usize),
     QueueRow(Key),
+    QueueResults(usize, usize),
     QueueOwner(Key),
     QueueAction(Key, Action),
     AttentionFilter,
@@ -38,6 +39,7 @@ pub(crate) enum Target {
 #[derive(Default)]
 pub(super) struct Frame {
     hits: RefCell<Vec<(Target, Bounds<Pixels>)>>,
+    pub(super) queue: std::cell::Cell<Option<(usize, usize, std::time::Instant)>>,
     pub(super) expected_query: std::cell::Cell<Option<&'static str>>,
     pub(super) results: std::cell::Cell<Option<(usize, std::time::Instant)>>,
 }
@@ -63,6 +65,14 @@ pub(crate) fn mark<E: ParentElement>(element: E, target: Target) -> E {
                 let Some(frame) = cx.try_global::<Frame>() else {
                     return;
                 };
+                if let Target::QueueResults(filter, count) = target {
+                    if frame.queue.get().is_none_or(|(last, _, _)| last != filter) {
+                        frame
+                            .queue
+                            .set(Some((filter, count, std::time::Instant::now())));
+                    }
+                    return;
+                }
                 if let Target::Results(count, matches) = target {
                     if matches && frame.results.get().is_none() {
                         frame.results.set(Some((count, std::time::Instant::now())));

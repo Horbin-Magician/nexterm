@@ -296,6 +296,8 @@ impl Workspace {
             counts,
             clear,
         } = projection;
+        #[cfg(feature = "ui-smoke")]
+        let painted = entries.len();
         let mut base = col()
             .size_full()
             .line_height(px(18.))
@@ -358,5 +360,9 @@ impl Workspace {
                 .text_color(rgb(SUBTLE))
                 .child(guide),
         )
+        .map(smoke_target!(QueueResults(
+            self.queue.filter as usize,
+            painted
+        )))
     }
 }

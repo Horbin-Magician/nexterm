@@ -149,6 +149,26 @@ impl Explorer {
         }
     }
 
+    #[cfg(feature = "ui-smoke")]
+    pub(crate) fn fill_history(&mut self, root: &std::path::Path) {
+        assert!(!self.busy() && self.report.is_none() && self.queue.history.is_empty());
+        for i in 0..MAX_HISTORY {
+            let filename = format!("构建日志-{i:03}.txt");
+            let pending = Pending::new(Operation::Upload {
+                remote: format!("/docs/{filename}"),
+                local: root.join(filename),
+            });
+            let status = [
+                Status::Success,
+                Status::Failed,
+                Status::Cancelled,
+                Status::Skipped,
+            ][i % 4];
+            self.queue
+                .archive(pending.finish(status, "回归夹具".into()));
+        }
+    }
+
     pub fn clear_finished(&mut self) {
         self.queue.history.clear();
         if !self.needs_decision() {

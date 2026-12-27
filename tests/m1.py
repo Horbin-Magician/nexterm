@@ -65,9 +65,9 @@ async def many_profiles(binary, root, output):
     print(f"PASS: profile search, 100 edits, P50 {times[49]}, P95 {times[94]}, max {times[-1]} ms")
 
 
-async def run(demo=False, demo_check=False, many=False):
+async def run(demo=False, demo_check=False, many=False, release=False):
     target = Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve()
-    binary = target / "debug" / ("nexterm.exe" if os.name == "nt" else "nexterm")
+    binary = target / ("release" if release else "debug") / ("nexterm.exe" if os.name == "nt" else "nexterm")
     output = smoke_output(target, "m1")
     with tempfile.TemporaryDirectory(prefix="nexterm-m1-") as path:
         root = Path(path)
@@ -125,9 +125,10 @@ if __name__ == "__main__":
     mode.add_argument("--demo", action="store_true", help="interactive local SSH profile")
     mode.add_argument("--demo-check", action="store_true", help="verify local demo login and reconnect")
     mode.add_argument("--many", action="store_true", help="100 edits over 1,000 synthetic profiles")
+    parser.add_argument("--release", action="store_true", help="build and run the optimized ui-smoke binary")
     args = parser.parse_args()
-    subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke"], cwd=PROJECT, check=True)
+    subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke", *(["--release"] if args.release else [])], cwd=PROJECT, check=True)
     # On Windows the selector handles our intentional TCP reset without
     # a second shutdown() on an already disconnected Proactor socket.
     with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
-        runner.run(run(args.demo, args.demo_check, args.many))
+        runner.run(run(args.demo, args.demo_check, args.many, args.release))
