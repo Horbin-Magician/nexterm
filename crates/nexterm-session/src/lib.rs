@@ -25,6 +25,7 @@ mod terminal_io;
 mod transfer;
 pub mod trust;
 pub mod tunnel;
+pub mod updates;
 
 use std::{path::PathBuf, sync::Arc};
 

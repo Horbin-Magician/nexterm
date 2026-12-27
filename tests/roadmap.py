@@ -147,6 +147,9 @@ Host lab
                 assert (remote / "报告 2026" / "日志" / "记录.log").read_text(encoding="utf-8") == "测试"
                 assert not list(root.rglob("*.part"))
                 assert "unexpected-input" not in (root / "events").read_text()
+            if args.suite == "m11-update":
+                assert not tomllib.loads((root / "updates.toml").read_text())["settings"]["automatic"]
+                assert not (root / "events").exists()
             if args.suite == "m11-backup":
                 assert (root / "profiles.toml").read_bytes() == legacy
                 copies = list(root.glob("profiles.before-*.bak"))
@@ -245,6 +248,7 @@ if __name__ == "__main__":
         "m11-backup",
         "m11-link",
         "m11-recover",
+        "m11-update",
     ])
     parser.add_argument("--release", action="store_true")
     options = parser.parse_args()

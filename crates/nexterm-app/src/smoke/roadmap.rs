@@ -1372,3 +1372,47 @@ pub(super) async fn interruption(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path
     fs::write(root.join("interrupt-here"), "ready")?;
     std::future::pending::<Result<()>>().await
 }
+
+pub(super) async fn updater(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    use super::until_root;
+    use targets::{Target::Button, click};
+    until_root(ui, cx, "loaded", |d| !d.profiles.busy).await?;
+    let state = |cx: &mut Cx| ui.read_with(cx, |d, cx| d.update_info_for_test(cx));
+    ensure!(state(cx)? == (false, false, false, false));
+    press(
+        cx,
+        if cfg!(target_os = "macos") {
+            "cmd-shift-p"
+        } else {
+            "ctrl-shift-p"
+        },
+    )
+    .await?;
+    text(cx, "检查更新").await?;
+    press(cx, "enter").await?;
+    for enable in [true, false] {
+        click(cx, Button("auto-check")).await?;
+        for _ in 0..120 {
+            settle(cx).await;
+            if !state(cx)?.2 {
+                break;
+            }
+        }
+        ensure!(state(cx)? == (enable, false, false, false));
+    }
+    click(cx, Button("check-update")).await?;
+    for _ in 0..500 {
+        settle(cx).await;
+        if !state(cx)?.2 {
+            break;
+        }
+    }
+    capture(cx, out, "update.png").await?;
+    ensure!(state(cx)? == (false, true, false, false));
+    click(cx, Button("close-update")).await?;
+    fs::write(
+        root.join("m11-update.passed"),
+        "M11 opt in, disable, manual HTTPS release check without installing",
+    )?;
+    Ok(())
+}

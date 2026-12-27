@@ -46,6 +46,7 @@ enum Delivery {
 enum Choice {
     New,
     Recovery,
+    Updates,
     Backup,
     Operations,
     Shortcuts,
@@ -238,6 +239,11 @@ impl Editor {
                 Choice::Recovery,
                 "恢复与诊断",
                 "安全启动 · 离线布局 · 诊断报告",
+            ),
+            (
+                Choice::Updates,
+                "检查更新",
+                "GitHub Releases · 新版本 · 推迟安装",
             ),
             (Choice::Backup, "备份与恢复", "加密导出 · 导入 · 本机回退"),
         ] {
@@ -441,6 +447,7 @@ impl Workspace {
                     Choice::Shortcuts => self.open_bindings(w, cx),
                     Choice::Settings => self.open_settings(w, cx),
                     Choice::Recovery => self.open_recovery(w, cx),
+                    Choice::Updates => self.open_updates(w, cx),
                     Choice::Backup => self.open_backup(w, cx),
                     _ => {}
                 }

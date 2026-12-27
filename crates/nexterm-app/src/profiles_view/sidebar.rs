@@ -247,6 +247,16 @@ impl Workspace {
                     .child(search_box)
                     .child(tools),
             )
+            .when(self.has_update(cx), |s| {
+                s.child(
+                    row().px(px(metrics::INSET)).pb_2().child(
+                        Button::new("new-release", "可用更新 · 查看说明")
+                            .compact()
+                            .primary(true)
+                            .on_click(cx.listener(|d, _, w, cx| d.open_updates(w, cx))),
+                    ),
+                )
+            })
             .child(list)
             .child(self.sidebar_footer(w, cx))
             .map(smoke_target!(results(count, p.search.read(cx).text(), cx)))

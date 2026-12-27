@@ -8,6 +8,7 @@ pub(super) mod local;
 mod organize;
 mod recovery;
 mod settings;
+mod updates;
 use super::{Pane, Workspace};
 use crate::{field::Field, ui::*};
 use gpui::{prelude::*, *};
@@ -15,6 +16,7 @@ use nexterm_session::settings::Preferences;
 
 pub(super) enum Tool {
     Recovery(Box<recovery::Editor>),
+    Updates(Box<updates::Editor>),
     Backup(Box<backup::Editor>),
     Operations(Box<super::operations::Editor>),
     Bindings(super::bindings::Editor),
@@ -161,6 +163,7 @@ impl Workspace {
         } else if key == "enter" && (modifiers.control || modifiers.platform) && !event.is_held {
             match self.tool {
                 Some(Tool::Recovery(_))
+                | Some(Tool::Updates(_))
                 | Some(Tool::Backup(_))
                 | Some(Tool::Operations(_))
                 | Some(Tool::Commands(_))
@@ -186,6 +189,7 @@ impl Workspace {
     pub(super) fn tool_view(&self, tool: &Tool, window: &Window, cx: &Context<Self>) -> Div {
         let body = match tool {
             Tool::Recovery(e) => self.recovery_view(e, window, cx),
+            Tool::Updates(e) => self.updates_view(e, window, cx),
             Tool::Backup(e) => self.backup_view(e, window, cx),
             Tool::Operations(e) => self.ops_view(e, window, cx),
             Tool::Commands(editor) => self.command_view(editor, window, cx),

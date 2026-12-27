@@ -83,6 +83,7 @@ impl Workspace {
     ) -> Self {
         Self::init_lock(window, cx);
         Self::init_bindings(cx);
+        Self::init_updates(&runtime, window, cx);
         let mut view = Self {
             runtime,
             directory: Self::config_directory(),

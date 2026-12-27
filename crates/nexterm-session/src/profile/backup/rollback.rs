@@ -20,6 +20,35 @@ fn generated(name: &str) -> bool {
     ) && ProfileId::parse_str(id).is_ok_and(|v| v.to_string() == id)
 }
 impl Rollback {
+    /// Preserve the exact machine-local profile bytes before handing a
+    /// verified package to the OS. No global credentials are copied.
+    pub fn checkpoint(dir: &Path) -> Result<Option<String>> {
+        fs::create_dir_all(dir)?;
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(dir.join("profiles.lock"))?;
+        lock.try_lock()
+            .context("另一窗口正在修改会话，请稍后重试")?;
+        let source = dir.join(FILENAME);
+        let Some(contents) = read_file(&source)? else {
+            return Ok(None);
+        };
+        let name = format!("profiles.before-{}.bak", ProfileId::new_v4());
+        let mut file = NamedTempFile::new_in(dir)?;
+        file.write_all(contents.as_bytes())?;
+        file.as_file().sync_all()?;
+        ensure!(
+            read_file(&source)?.as_deref() == Some(contents.as_str()),
+            "会话文件已变化，请重新检查"
+        );
+        file.persist_noclobber(dir.join(&name))
+            .context("无法备份当前配置，未打开安装包")?;
+        Ok(Some(name))
+    }
+
     pub fn available(dir: &Path) -> Result<Vec<String>> {
         let mut found = Vec::new();
         for item in fs::read_dir(dir)? {
@@ -75,6 +104,19 @@ impl Rollback {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn upgrade_checkpoint_keeps_the_original_file_and_uses_an_exclusive_copy() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        assert_eq!(Rollback::checkpoint(dir).unwrap(), None);
+        let text = include_bytes!("../../../../../tests/fixtures/profiles/v1.toml");
+        fs::write(dir.join(FILENAME), text).unwrap();
+        let name = Rollback::checkpoint(dir).unwrap().unwrap();
+        assert_eq!(fs::read(dir.join(FILENAME)).unwrap(), text);
+        assert_eq!(fs::read(dir.join(&name)).unwrap(), text);
+        assert_eq!(Rollback::load(dir, &name).unwrap().version(), 1);
+        assert_ne!(name, Rollback::checkpoint(dir).unwrap().unwrap());
+    }
     #[test]
     fn only_recognize_generated_names() {
         assert!(generated(&format!(
