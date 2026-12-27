@@ -71,6 +71,8 @@ async fn linux_snapshot_and_identity_bound_signal() -> Result<()> {
         second.latency
     );
     assert!(second.cpu.is_some() && second.network.is_some());
+    println!("Temporary volume {:?}", second.temporary);
+    assert_eq!(second.temporary.unwrap().total, 32 * 1024 * 1024);
     let mut stopped = simple.updates.clone();
     drop(simple);
     timeout(Duration::from_secs(4), stopped.changed())

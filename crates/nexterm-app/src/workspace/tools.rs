@@ -12,6 +12,7 @@ use gpui::{prelude::*, *};
 use nexterm_session::settings::Preferences;
 
 pub(super) enum Tool {
+    Operations(Box<super::operations::Editor>),
     Bindings(super::bindings::Editor),
     Commands(Box<commands::Editor>),
     Files {
@@ -150,10 +151,14 @@ impl Workspace {
                 self.tool_focus.focus(w, cx);
             }
         } else if key == "escape" {
-            self.close_tool(w, cx);
+            if !self.back_ops(w, cx) {
+                self.close_tool(w, cx);
+            }
         } else if key == "enter" && (modifiers.control || modifiers.platform) && !event.is_held {
             match self.tool {
-                Some(Tool::Commands(_)) | Some(Tool::Files { .. }) => return,
+                Some(Tool::Operations(_)) | Some(Tool::Commands(_)) | Some(Tool::Files { .. }) => {
+                    return;
+                }
                 Some(Tool::Bindings(_)) => self.save_bindings(w, cx),
                 Some(Tool::Connections(_)) => self.save_connection_panel(w, cx),
                 Some(Tool::Settings(_)) => self.save_settings(w, cx),
@@ -172,6 +177,7 @@ impl Workspace {
 
     pub(super) fn tool_view(&self, tool: &Tool, window: &Window, cx: &Context<Self>) -> Div {
         let body = match tool {
+            Tool::Operations(e) => self.ops_view(e, window, cx),
             Tool::Commands(editor) => self.command_view(editor, window, cx),
             Tool::Files { panel, .. } => div()
                 .w(relative(0.975))

@@ -973,3 +973,172 @@ pub(super) async fn startup(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> 
     )?;
     Ok(())
 }
+
+pub(super) async fn operate(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    use super::until_root;
+    use nexterm_session::{ops::Outcome, tunnel::Stage};
+    use targets::{
+        Target::{Button, Field, Recipient},
+        click,
+    };
+    let mac = cfg!(target_os = "macos");
+    let open = if mac { "cmd-shift-y" } else { "ctrl-shift-y" };
+    let all = if mac { "cmd-a" } else { "ctrl-a" };
+    run(ui, cx, root, out, true, false).await?;
+    let a = active(ui, cx)?;
+    until(&a, cx, "first", |t| t.files.directory.is_some()).await?;
+    run(ui, cx, &root.join("second"), out, true, false).await?;
+    let b = active(ui, cx)?;
+    until(&b, cx, "second", |t| t.files.directory.is_some()).await?;
+    let aid = a.read_with(cx, |t, _| t.id)?;
+    let bid = b.update_in(cx, |t, _, cx| {
+        t.production = true;
+        cx.notify();
+        t.id
+    })?;
+    press(cx, open).await?;
+    click(
+        cx,
+        Field {
+            index: 2,
+            focused: false,
+        },
+    )
+    .await?;
+    press(cx, all).await?;
+    text(cx, "1").await?;
+    click(cx, Button("health-start")).await?;
+    until(&b, cx, "CPU and network", |t| {
+        t.monitor.as_ref().is_some_and(|m| {
+            m.updates
+                .borrow()
+                .sample
+                .as_ref()
+                .is_some_and(|v| v.cpu.is_some() && v.network.is_some())
+        })
+    })
+    .await?;
+    ensure!(a.read_with(cx, |t, _| t.monitor.is_none())?);
+    capture(cx, out, "resources.png").await?;
+    click(cx, Button("ops-processes")).await?;
+    click(cx, Button("health-start")).await?;
+    until(&b, cx, "processes", |t| {
+        t.monitor.as_ref().is_some_and(|m| {
+            m.updates
+                .borrow()
+                .sample
+                .as_ref()
+                .is_some_and(|v| !v.processes().is_empty())
+        })
+    })
+    .await?;
+    click(cx, Button("select-process")).await?;
+    capture(cx, out, "signal.png").await?;
+    press(cx, "escape").await?;
+    click(cx, Button("health-stop")).await?;
+    ensure!(b.read_with(cx, |t, _| t.monitor.is_none())?);
+    click(cx, Button("ops-batch")).await?;
+    capture(cx, out, "batch-form.png").await?;
+    click(
+        cx,
+        Field {
+            index: 3,
+            focused: false,
+        },
+    )
+    .await?;
+    text(cx, "fixture batch").await?;
+    click(cx, Recipient(aid)).await?;
+    click(cx, Recipient(bid)).await?;
+    click(cx, Button("batch-preview")).await?;
+    click(cx, Button("batch-run")).await?;
+    capture(cx, out, "production.png").await?;
+    press(cx, "escape").await?;
+    for p in ["events", "second/events"] {
+        ensure!(!fs::read_to_string(root.join(p))?.contains("exec"));
+    }
+    click(cx, Button("batch-run")).await?;
+    click(cx, Button("batch-production-run")).await?;
+    until_root(ui, cx, "batch done", |d| {
+        d.ops_report().is_some_and(|r| r.done)
+    })
+    .await?;
+    ensure!(
+        ui.read_with(cx, |d, _| d.ops_report().unwrap().count(Outcome::Success)
+            == 2)?
+    );
+    capture(cx, out, "results.png").await?;
+    let audit = fs::read_to_string(root.join("audit.toml"))?;
+    ensure!(
+        !audit.contains("fixture") && !audit.contains("contents") && !audit.contains("127.0.0.1")
+    );
+    click(cx, Button("ops-audit")).await?;
+    until_root(ui, cx, "audit", |d| d.ops_audit_count() == Some(2)).await?;
+    capture(cx, out, "audit.png").await?;
+    click(cx, Button("audit-clear")).await?;
+    press(cx, "escape").await?;
+    ensure!(fs::read_to_string(root.join("audit.toml"))? == audit);
+    click(cx, Button("audit-clear")).await?;
+    click(cx, Button("audit-confirm")).await?;
+    until_root(ui, cx, "audit cleared", |d| d.ops_audit_count() == Some(0)).await?;
+    click(cx, Button("ops-forwards")).await?;
+    click(cx, Button("new-forward")).await?;
+    text(cx, "本地测试").await?;
+    click(cx, Button("kind-dynamic")).await?;
+    click(
+        cx,
+        Field {
+            index: 2,
+            focused: false,
+        },
+    )
+    .await?;
+    press(cx, all).await?;
+    text(cx, "0.0.0.0").await?;
+    click(cx, Button("preview-forward")).await?;
+    click(cx, Button("start-forward")).await?;
+    capture(cx, out, "exposure.png").await?;
+    press(cx, "escape").await?;
+    press(cx, "escape").await?;
+    ensure!(ui.read_with(cx, |d, _| d.ops_tunnel().is_none())?);
+    click(
+        cx,
+        Field {
+            index: 2,
+            focused: false,
+        },
+    )
+    .await?;
+    press(cx, all).await?;
+    text(cx, "127.0.0.1").await?;
+    click(cx, Button("preview-forward")).await?;
+    click(cx, Button("start-forward")).await?;
+    until_root(ui, cx, "listening", |d| {
+        matches!(d.ops_tunnel(), Some(Stage::Listening(_)))
+    })
+    .await?;
+    capture(cx, out, "tunnel.png").await?;
+    press(cx, "escape").await?;
+    b.update_in(cx, |t, _, _| t.session.as_ref().unwrap().close())?;
+    until(&b, cx, "original closed", |t| t.phase == Phase::Closed).await?;
+    ensure!(ui.read_with(cx, |d, _| matches!(
+        d.ops_tunnel(),
+        Some(Stage::Listening(_))
+    ))?);
+    ui.update_in(cx, |d, w, cx| d.quit(w, cx))?;
+    until_root(ui, cx, "warn before quitting", |d| d.confirmation.is_some()).await?;
+    capture(cx, out, "closing.png").await?;
+    press(cx, "escape").await?;
+    press(cx, open).await?;
+    click(cx, Button("ops-forwards")).await?;
+    click(cx, Button("stop-forward")).await?;
+    until_root(ui, cx, "tunnel stopped", |d| {
+        d.ops_tunnel() == Some(Stage::Stopped)
+    })
+    .await?;
+    fs::write(
+        root.join("m10.passed"),
+        "Isolated sampling, cancelled signal, two SSH exec channels, explicit production approval, metadata-only audit, cancelled public listener and independent loopback listener",
+    )?;
+    Ok(())
+}

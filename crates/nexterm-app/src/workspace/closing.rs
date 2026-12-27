@@ -35,7 +35,7 @@ impl Workspace {
         }
         if self.in_profiles() && self.profiles.modified(cx) {
             self.navigate(Navigation::Quit, window, cx);
-        } else if self.tabs.is_empty() {
+        } else if self.tabs.is_empty() && !self.ops.busy() {
             self.save_filter(cx);
             return true;
         } else {
@@ -45,7 +45,7 @@ impl Workspace {
     }
 
     pub(crate) fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.tabs.is_empty() {
+        if self.tabs.is_empty() && !self.ops.busy() {
             self.save_filter(cx);
             window.remove_window();
             return;
@@ -81,7 +81,8 @@ impl Workspace {
         {
             return;
         }
-        let mut ask = target.as_ref().is_some_and(|ids| ids.len() > 1)
+        let mut ask = self.ops.risk(target.as_deref())
+            || target.as_ref().is_some_and(|ids| ids.len() > 1)
             || target.is_none()
                 && (self.tabs.len() > 1 || (!self.in_profiles() && self.profiles.modified(cx)));
         for tab in &self.tabs {
@@ -141,6 +142,7 @@ impl Workspace {
     fn finish_close(&mut self, request: Confirmation, window: &mut Window, cx: &mut Context<Self>) {
         if request.target.is_none() {
             self.remember_layout(window, cx);
+            self.ops.stop();
             self.quitting = true;
             self.root_focus.focus(window, cx);
         }
@@ -160,6 +162,7 @@ impl Workspace {
                 });
             }
         }
+        self.finish_when_idle(window, cx);
         cx.notify();
     }
 
@@ -224,6 +227,11 @@ impl Workspace {
                     });
             }
             details = details.child(target);
+        }
+        if self.ops.risk(request.target.as_deref()) {
+            details=details.child(div().text_color(rgb(AMBER)).child(if request.target.is_none(){
+                "关闭窗口将停止独立隧道、取消排队任务并请求停止运行项。远程进程可能仍在运行。"
+            }else{"批量任务仍在使用此连接。关闭后部分任务结果可能未知。"}));
         }
         let message = if committing {
             "已进入提交阶段的文件将等待确认。其余任务会取消，已提交的文件会保留。".to_owned()

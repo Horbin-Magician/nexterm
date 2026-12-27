@@ -31,9 +31,9 @@ fn usage(total: Option<u64>, free: Option<u64>) -> Option<Usage> {
 fn kib(s: &str) -> Option<u64> {
     s.parse::<u64>().ok()?.checked_mul(1024)
 }
-fn root(line: &str) -> Option<Usage> {
+fn filesystem(line: &str, mount: &str) -> Option<Usage> {
     let mut fields = line.split_whitespace().rev();
-    if fields.next()? != "/" {
+    if fields.next()? != mount {
         return None;
     }
     fields.next()?;
@@ -117,6 +117,7 @@ pub(super) fn snapshot(
     let (mut net, mut have_net) = (Some((0, 0)), false);
     let (mut uptime, mut kernel, mut os, mut boot, mut loads, mut disk, mut page) =
         (None, None, None, None, None, None, None);
+    let mut temporary = None;
     let mut processes = vec![];
     let mut partial = false;
     for row in rows {
@@ -139,7 +140,10 @@ pub(super) fn snapshot(
                 have_net = true;
             }
             "LOAD" => loads = load(line),
-            "ROOT" => disk = disk.or_else(|| root(line)),
+            "ROOT" => {
+                disk = disk.or_else(|| filesystem(line, "/"));
+                temporary = temporary.or_else(|| filesystem(line, "/tmp"));
+            }
             "PAGE" => page = line.parse().ok(),
             "PAGE_KB" if page.is_none() => page = kib(line),
             "KERNEL" => kernel = Some(human(line)),
@@ -232,6 +236,7 @@ pub(super) fn snapshot(
         os,
         kernel,
         root: disk,
+        temporary,
         load: loads,
         uptime,
         memory: usage(mem, available),

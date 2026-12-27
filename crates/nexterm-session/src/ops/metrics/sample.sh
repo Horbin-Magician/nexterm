@@ -26,7 +26,7 @@ if [ -r /proc/net/dev ]; then
         case "$line" in *:*) printf 'NET %s\n' "$line";; esac
     done < /proc/net/dev
 fi
-df -kP / | while IFS= read -r row; do printf 'ROOT %s\n' "$row"; done
+df -kP / /tmp | while IFS= read -r row; do printf 'ROOT %s\n' "$row"; done
 if [ "$1" = processes ]; then
     if command -v getconf >/dev/null; then
         printf 'PAGE %s\n' "$(getconf PAGESIZE)"

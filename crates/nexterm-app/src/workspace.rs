@@ -6,6 +6,7 @@ mod closing;
 pub(crate) mod layout;
 pub(crate) mod lock;
 pub(crate) mod notifications;
+mod operations;
 mod panes;
 pub(crate) mod queue;
 mod tools;
@@ -38,6 +39,7 @@ pub struct Workspace {
     pub(super) preferences:
         nexterm_session::settings::Store<nexterm_session::settings::Preferences>,
     pub(super) preference_error: Option<String>,
+    ops: operations::State,
     tool: Option<tools::Tool>,
     tool_busy: bool,
     tool_error: Option<String>,
@@ -85,6 +87,7 @@ impl Workspace {
             profiles: Profiles::new(window, cx),
             preferences: Default::default(),
             preference_error: None,
+            ops: Default::default(),
             tool: None,
             tool_busy: false,
             tool_error: None,
@@ -355,6 +358,11 @@ impl Workspace {
                     self.startup_prompt(launch, window, cx);
                 }
             }
+            TabEvent::Operations => {
+                if self.pane == Pane::Terminal && self.selected == Some(id) && !self.blocked() {
+                    self.open_ops(window, cx);
+                }
+            }
             TabEvent::Manage => {
                 if self.pane == Pane::Terminal && self.selected == Some(id) && !self.blocked() {
                     self.open_manager(window, cx);
@@ -400,8 +408,7 @@ impl Workspace {
             .update(cx, |t, cx| t.set_foreground(false, window, cx));
         self.remove_from_tree(id);
         if self.tabs.is_empty() && self.quitting {
-            self.save_filter(cx);
-            window.remove_window();
+            self.finish_when_idle(window, cx);
         } else if self.tabs.is_empty() || (selected && self.pane == Pane::Terminal) {
             self.restore(window, cx);
         } else {

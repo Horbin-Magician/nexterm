@@ -46,7 +46,11 @@ impl Workspace {
         let status = cx.observe(&tab, move |ui, tab, cx| {
             ui.invalidate_targets(cx);
             let current = tab.read(cx).badge();
-            if current != badge || ui.pane == Pane::Queue || ui.confirmation.is_some() {
+            if current != badge
+                || ui.pane == Pane::Queue
+                || ui.confirmation.is_some()
+                || matches!(ui.tool, Some(super::tools::Tool::Operations(_)))
+            {
                 badge = current;
                 cx.notify();
             }

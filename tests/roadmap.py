@@ -1,5 +1,6 @@
 """Desktop tests for milestones after M4, using only disposable local servers."""
 import argparse
+from contextlib import AsyncExitStack
 import asyncio
 from pathlib import Path
 import os
@@ -16,7 +17,11 @@ async def check(args):
     output = smoke_output(target, args.suite)
     with tempfile.TemporaryDirectory(prefix="nexterm-roadmap-") as directory:
         root = Path(directory).resolve()
-        async with fixture(root):
+        async with AsyncExitStack() as stack:
+            await stack.enter_async_context(fixture(root))
+            if args.suite == "m10":
+                (root / "second").mkdir()
+                await stack.enter_async_context(fixture(root / "second"))
             if args.suite == "m6":
                 (root / "moving.bin").write_bytes(b"M" * (16 * 1024 * 1024))
             if args.suite == "m7":
@@ -117,6 +122,15 @@ Host lab
                 assert "unexpected-input" not in events
                 for config in root.glob("*.toml"):
                     assert b"disposable-passphrase" not in config.read_bytes()
+            if args.suite == "m10":
+                first = (root / "events").read_text().splitlines()
+                second = (root / "second" / "events").read_text().splitlines()
+                assert first.count("exec") == 1 and second.count("exec") == 1, (first, second)
+                assert first.count("shell") == second.count("shell") == 1
+                assert second.count("authenticated") == 2
+                assert second.count("monitor") >= 3
+                assert not any("unexpected" in v for v in first + second)
+                assert not tomllib.loads((root / "audit.toml").read_text())["settings"]["records"]
             if args.suite == "m9-startup":
                 events = (root / "events").read_text().splitlines()
                 assert events.count("shell") == 2 and events.count("startup-ok") == 1, events
@@ -144,6 +158,7 @@ if __name__ == "__main__":
     parser.add_argument("suite", choices=[
         "m5", "m6", "m7", "m7-mfa", "m7-retry", "m7-config", "m7-lock",
         "m8-resume", "m8-manage", "m9", "m9-startup",
+        "m10",
     ])
     parser.add_argument("--release", action="store_true")
     options = parser.parse_args()

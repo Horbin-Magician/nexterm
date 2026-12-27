@@ -63,6 +63,7 @@ enum Closing {
 pub(crate) enum TabEvent {
     Offer(nexterm_session::commands::Launch),
     Manage,
+    Operations,
     Connected,
     Remove,
     Retain,
@@ -103,6 +104,7 @@ pub(crate) struct Tab {
     pub generation: u64,
     pub integration: Option<nexterm_session::shell::Installation>,
     pub signal: Option<nexterm_session::shell::Signal>,
+    pub(crate) monitor: Option<nexterm_session::ops::metrics::Monitor>,
     pub(crate) offer: Option<nexterm_session::commands::Launch>,
     pub(crate) history: Option<std::collections::VecDeque<Zeroizing<String>>>,
     pub(crate) output_log: Option<nexterm_session::recording::Log>,
@@ -169,6 +171,7 @@ impl Tab {
             generation: 0,
             integration: None,
             signal: None,
+            monitor: None,
             offer: None,
             history: None,
             output_log: None,
@@ -298,6 +301,7 @@ impl Tab {
         if self.session.is_some() || self.blocked() {
             return;
         }
+        self.monitor = None;
         self.generation += 1;
         if retry {
             self.offer = None;
@@ -523,6 +527,7 @@ impl Tab {
                 }
             }
             Event::ShellExited => {
+                self.monitor = None;
                 self.offer = None;
                 self.phase = Phase::Finishing;
                 self.files.cancel_waiting();
@@ -570,6 +575,7 @@ impl Tab {
             }
 
             Event::Closed(result) => {
+                self.monitor = None;
                 self.offer = None;
                 self.pending_host.take();
                 self.challenge.take();

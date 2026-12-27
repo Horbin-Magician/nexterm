@@ -55,6 +55,7 @@ impl AssetSource for Icons {
             "copy" => "M10 8h9q2 0 2 2v9q0 2-2 2h-9q-2 0-2-2v-9q0-2 2-2zM15 5V3H4q-1 0-1 1v11h2",
             "chevron" => "M9 5l7 7-7 7",
             "down" => "M5 9l7 7 7-7",
+            "activity" => "M2 12h5l3-8 4 16 3-8h5",
             "terminal" => "M4 5l7 7-7 7M13 19h7",
             "key" => "M13 14a6 6 0 1 0-3-3l-7 7v3h4v-3h3zM16 8l.1.1",
             "lock" => "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3",

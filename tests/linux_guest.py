@@ -61,6 +61,7 @@ mount -t devtmpfs devtmpfs /dev
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mkdir -p /dev/pts /var/empty /run/sshd /tmp
+mount -t tmpfs -o size=32m tmpfs /tmp
 chmod 1777 /tmp
 mount -t devpts devpts /dev/pts
 hostname nexterm-lab

@@ -45,6 +45,7 @@ enum Delivery {
 #[derive(Clone, Copy)]
 enum Choice {
     New,
+    Operations,
     Shortcuts,
     Log,
     History,
@@ -218,6 +219,11 @@ impl Editor {
             (Choice::History, "本窗格命令历史", "仅主动执行的命令"),
             (Choice::Log, "终端输出日志", "记录 / 暂停 / 定位"),
             (Choice::Startup, "登录动作", "目录与环境变量"),
+            (
+                Choice::Operations,
+                "运维中心",
+                "监控 进程 隧道 批量执行 审计",
+            ),
             (Choice::Files, "双栏文件管理", ""),
             (Choice::Local, "本地 Shell", ""),
             (Choice::Network, "连接与安全", ""),
@@ -420,6 +426,7 @@ impl Workspace {
                     }
                     Choice::Network => self.open_network(w, cx),
                     Choice::Local => self.open_local(w, cx),
+                    Choice::Operations => self.open_ops(w, cx),
                     Choice::Files => self.open_manager(w, cx),
                     Choice::Layout => self.open_layout_tools(w, cx),
                     Choice::Queue => self.toggle_queue(w, cx),

@@ -247,6 +247,34 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
             process.exit(19 if mode == "error" else 0)
 
     async def shell(process):
+        if (process.command and process.command.startswith("sh -s -- ") and
+                "NEXTERM_LINUX" in process.command and not process.term_type):
+            record("monitor")
+            count = (root / "events").read_text().count("monitor")
+            process.stdout.write(f"""NEXTERM/1
+OS PRETTY_NAME="Alpine Linux (fixture)"
+KERNEL 6.18.60-virt
+BOOT b0e11dc5-78c9-48b7-b07c-64090c361171
+CPU cpu {120+count*8} 3 10 {400+count*16} 5 1 2 3 0 0
+UPTIME {90100+count} 3.5
+LOAD 0.40 0.50 0.30 1/5 230
+MEM MemTotal: 8388608 kB
+MEM MemAvailable: 4718592 kB
+MEM SwapFree: 1048576 kB
+MEM SwapTotal: 1048576 kB
+NET eth0: {80+count*32768} 0 0 0 0 0 0 0 {50+count*65536} 0 0 0 0 0 0 0
+ROOT /dev/disk 83886080 33554432 50220000 40% /
+PAGE 4096
+""")
+            if process.command.startswith("sh -s -- processes"):
+                process.stdout.write(f"P 314 (demo) S 1 0 0 0 0 0 0 0 0 0 {12+count} 1 0 0 0 0 1 0 312 0 512\n")
+            process.stdout.write("END\n")
+            process.exit(0)
+            return
+        if process.command and process.command.startswith("python3 -I - "):
+            record("unexpected-signal")
+            process.exit(77)
+            return
         if process.command == "fixture batch" and not process.term_type:
             await separate(process)
             return

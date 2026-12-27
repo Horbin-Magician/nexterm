@@ -1,4 +1,4 @@
-use super::{Page, Phase, Tab};
+use super::{Page, Phase, Tab, TabEvent};
 use crate::{
     files::{Detail, Stage, Status, Tool},
     ui::*,
@@ -305,6 +305,44 @@ impl Tab {
                     } else {
                         "普通屏"
                     }),
+            )
+            .when(
+                !compact
+                    && self.phase == Phase::Live
+                    && self.local.is_none()
+                    && keys.is_none()
+                    && review.is_none(),
+                |s| {
+                    let metric = self.monitor.as_ref().map(|m| {
+                        let data = m.updates.borrow();
+                        if data.error.is_some() {
+                            return "采集异常".to_owned();
+                        }
+                        let Some(sample) = &data.sample else {
+                            return "采集中…".to_owned();
+                        };
+                        if sample.stale(m.interval) {
+                            return "指标过期".to_owned();
+                        }
+                        sample
+                            .cpu
+                            .map_or_else(|| "CPU —".into(), |v| format!("CPU {v:.0}%"))
+                    });
+                    s.child(
+                        row()
+                            .id("operations-footer")
+                            .gap_1()
+                            .cursor_pointer()
+                            .text_color(rgb(if metric.is_some() { ACCENT } else { SUBTLE }))
+                            .child(icon("activity", ACCENT, 14.))
+                            .child(metric.unwrap_or_else(|| "运维".to_owned()))
+                            .tooltip(hint(format!(
+                                "运维中心  {}",
+                                crate::workspace::bindings::label("operations", cx)
+                            )))
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(TabEvent::Operations))),
+                    )
+                },
             )
             .when_some(review.filter(|_| keys.is_none()), |s, frame| {
                 s.child(

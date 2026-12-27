@@ -62,6 +62,7 @@ pub struct Sample {
     pub memory: Option<Usage>,
     pub swap: Option<Usage>,
     pub root: Option<Usage>,
+    pub temporary: Option<Usage>,
     /// Bytes/second over all non-loopback interfaces.
     pub network: Option<(f64, f64)>,
     pub load: Option<[f64; 3]>,
@@ -139,6 +140,17 @@ impl Drop for Monitor {
 impl Monitor {
     /// A stop can be requested only against an identity from the latest sample
     /// of this exact SSH connection. A refresh during review cannot retarget it.
+    pub fn select_displayed(&self, displayed: &Sample, pid: u32) -> Result<Selection> {
+        let selection = self.select(pid)?;
+        ensure!(
+            Some(selection.boot) == displayed.boot
+                && displayed.processes.iter().any(|shown| shown.pid == pid
+                    && shown.birth == selection.process.birth
+                    && shown.name_hex == selection.process.name_hex),
+            "进程身份已变化，请刷新"
+        );
+        Ok(selection)
+    }
     pub fn select(&self, pid: u32) -> Result<Selection> {
         let current = self.updates.borrow();
         let Some(s) = current.sample.as_ref() else {
