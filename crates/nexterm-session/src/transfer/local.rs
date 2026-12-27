@@ -36,6 +36,16 @@ impl StagedFile {
         ))
     }
 
+    pub(super) fn reopen(&self) -> Result<fs::File> {
+        let path = self.path();
+        anyhow::ensure!(self.owns(path), "本地临时文件已被替换");
+        let file = fs::OpenOptions::new().read(true).write(true).open(path)?;
+        anyhow::ensure!(
+            Handle::from_file(file.try_clone()?)? == self.original,
+            "临时文件在打开时发生变化"
+        );
+        Ok(file)
+    }
     fn owns(&self, path: &Path) -> bool {
         fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
             && Handle::from_path(path).is_ok_and(|handle| handle == self.original)

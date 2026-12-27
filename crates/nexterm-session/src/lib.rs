@@ -5,10 +5,12 @@ pub use challenge::{Agent, Challenge, Prompt};
 mod local;
 pub use local::{LocalProgram, LocalShell};
 pub mod import;
+pub mod manager;
 pub mod network;
 pub mod profile;
 mod proxy;
 mod request;
+pub mod scheduler;
 pub mod settings;
 mod sftp;
 mod ssh;
@@ -168,6 +170,8 @@ pub enum Input {
 /// Each handle owns one connection. A new connection gets fresh queues and
 /// a new Updates object, so late frames cannot leak into another session.
 pub struct Session {
+    management: mpsc::Sender<manager::Request>,
+    peer: Arc<std::sync::OnceLock<transfer::resume::Peer>>,
     input: mpsc::Sender<Input>,
     size: watch::Sender<Size>,
     visible: watch::Sender<bool>,
@@ -206,6 +210,8 @@ enum Backend {
 }
 
 struct Worker {
+    management: mpsc::Receiver<manager::Request>,
+    peer: Arc<std::sync::OnceLock<transfer::resume::Peer>>,
     terminal: TerminalOptions,
     input: mpsc::Receiver<Input>,
     size: watch::Receiver<Size>,
@@ -269,10 +275,14 @@ impl Session {
         let (visible, visibility) = watch::channel(true);
         let (browsing, lookups) = watch::channel(None);
         let (files, requests) = mpsc::channel(1);
+        let (management, actions) = mpsc::channel(8);
         let (events, event_rx) = mpsc::channel(32);
         let (frames, frame_rx) = watch::channel(None);
         let stop = CancellationToken::new();
+        let peer = Arc::default();
         let worker = Worker {
+            management: actions,
+            peer: Arc::clone(&peer),
             terminal,
             input: keys,
             size: dimensions,
@@ -292,6 +302,8 @@ impl Session {
         });
         (
             Self {
+                peer,
+                management,
                 local,
                 input,
                 size,

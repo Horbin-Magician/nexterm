@@ -187,6 +187,7 @@ async fn login(
     proxy: Option<&Proxy>,
     events: mpsc::Sender<Event>,
     stop: CancellationToken,
+    peer: Arc<std::sync::OnceLock<crate::transfer::resume::Peer>>,
 ) -> Result<Client> {
     let Hop {
         connection: mut config,
@@ -212,6 +213,7 @@ async fn login(
     options.nodelay = true;
     let (verifying, wait) = tokio::sync::oneshot::channel();
     let verifier = Verifier {
+        peer,
         user: config.user.clone(),
         host: config.host.to_ascii_lowercase(),
         port: config.port,
@@ -341,10 +343,12 @@ pub(super) async fn connect(
     route: Route,
     events: mpsc::Sender<Event>,
     stop: CancellationToken,
+    peer: Arc<std::sync::OnceLock<crate::transfer::resume::Peer>>,
 ) -> Result<Vec<Client>> {
     let multi = route.hops.len() > 1;
     let mut clients = Vec::new();
-    for hop in route.hops {
+    let count = route.hops.len();
+    for (index, hop) in route.hops.into_iter().enumerate() {
         let name = crate::proxy::address(&hop.connection.host, hop.connection.port);
         let client = login(
             hop,
@@ -352,6 +356,11 @@ pub(super) async fn connect(
             route.proxy.as_ref(),
             events.clone(),
             stop.clone(),
+            if index + 1 == count {
+                peer.clone()
+            } else {
+                Arc::default()
+            },
         )
         .await
         .map_err(|error| {
@@ -379,7 +388,13 @@ pub(super) async fn finish(mut clients: Vec<Client>) {
 pub(super) async fn run(route: Route, mut worker: Worker) -> Result<()> {
     let stop = worker.stop.clone();
     let init = async {
-        let clients = connect(route, worker.events.clone(), stop.clone()).await?;
+        let clients = connect(
+            route,
+            worker.events.clone(),
+            stop.clone(),
+            worker.peer.clone(),
+        )
+        .await?;
         let size = *worker.size.borrow_and_update();
         let (channel, prefix) = timeout(
             OPEN_TIMEOUT,
@@ -431,6 +446,7 @@ async fn drive(
     let files = sftp::serve(
         client,
         worker.browsing,
+        worker.management,
         worker.files,
         &worker.events,
         &stop,

@@ -36,6 +36,13 @@ impl Stage {
             Self::Committing => ("正在提交", INFO),
             Self::Waiting => ("等待中", SUBTLE),
             Self::Done(status) => match status {
+                Status::Paused => {
+                    return Presentation {
+                        title: "等待续传",
+                        color: AMBER,
+                        note: Some("需手动校验"),
+                    };
+                }
                 Status::Review => {
                     return Presentation {
                         title: "提交结果待核对",

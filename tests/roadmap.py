@@ -39,6 +39,8 @@ Host lab
 Host lab
     Port 2022
 """)
+            if args.suite == "m8-resume":
+                (root / "upload.bin").write_bytes(bytes(range(256)) * (12 * 4096))
             proc = subprocess.Popen([binary, "--" + args.suite, root, output])
             try:
                 code = await asyncio.to_thread(proc.wait, timeout=120)
@@ -96,12 +98,15 @@ Host lab
                 assert "unexpected-input" not in events
                 for config in root.glob("*.toml"):
                     assert b"disposable-passphrase" not in config.read_bytes()
+            if args.suite == "m8-resume":
+                assert (root / "upload.bin").read_bytes() == (root / "remote" / "upload.bin").read_bytes()
+                assert not list(root.rglob("*.part"))
             print("PASS", marker.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=["m5", "m6", "m7", "m7-mfa", "m7-retry", "m7-config", "m7-lock"])
+    parser.add_argument("suite", choices=["m5", "m6", "m7", "m7-mfa", "m7-retry", "m7-config", "m8-resume", "m7-lock"])
     parser.add_argument("--release", action="store_true")
     options = parser.parse_args()
     subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke"] +

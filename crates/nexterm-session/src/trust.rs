@@ -22,6 +22,7 @@ pub(super) struct Verifier {
     pub events: mpsc::Sender<Event>,
     pub stop: CancellationToken,
     pub verifying: Option<oneshot::Sender<()>>,
+    pub peer: std::sync::Arc<std::sync::OnceLock<crate::transfer::resume::Peer>>,
 }
 
 impl client::Handler for Verifier {
@@ -35,6 +36,16 @@ impl client::Handler for Verifier {
             bail!("当前版本不支持主机证书");
         };
         let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
+        let endpoint = crate::transfer::resume::Peer {
+            host: self.host.clone(),
+            port: self.port,
+            user: self.user.clone(),
+            fingerprint: fingerprint.clone(),
+        };
+        ensure!(
+            self.peer.get_or_init(|| endpoint.clone()) == &endpoint,
+            "主机身份在连接期间改变"
+        );
         match &self.trust {
             Trust::Pinned(expected) => {
                 ensure!(&fingerprint == expected, "SSH 主机指纹不匹配，已停止连接");

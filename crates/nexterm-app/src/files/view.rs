@@ -395,7 +395,13 @@ impl Tab {
                                 "SFTP".into()
                             }),
                     )
-                    .when(!offline, |s| s.child(upload)),
+                    .when(!offline,|s|s
+                        .child(Button::new("checked-transfers","续传").compact().ghost()
+                            .selected(self.files.checked).focused(self.files.tool_focused(Tool::Checked))
+                            .disabled_when(!self.tool_enabled(Tool::Checked),"请等待当前任务结束")
+                            .on_click(self.tool_click(Tool::Checked,cx))
+                            .when(self.tool_enabled(Tool::Checked),|s|s.tooltip(hint("启用后新任务支持暂停和断线续传。将额外读取文件以校验内容。"))))
+                        .child(upload)),
             )
             .when(!offline, |s| s.child(self.toolbar(cx)))
             .child(self.address_bar(cx))

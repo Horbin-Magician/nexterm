@@ -17,6 +17,7 @@ pub(crate) enum Tool {
     Reconnect,
     Disconnect,
     Upload,
+    Checked,
     Back,
     Forward,
     Parent,
@@ -29,6 +30,8 @@ pub(crate) enum Tool {
     DismissError,
     Entry(usize),
     Inspect,
+    Pause,
+    Resume,
     Cancel,
     Dismiss,
     CopyDestination,
@@ -46,6 +49,7 @@ use Tool::*;
 const HEADER: &[Tool] = &[Endpoint, Toggle, Reconnect, Disconnect];
 const NAV: &[Tool] = &[
     Upload,
+    Checked,
     Back,
     Forward,
     Parent,
@@ -59,6 +63,8 @@ const NAV: &[Tool] = &[
 ];
 const CARD: &[Tool] = &[
     Inspect,
+    Pause,
+    Resume,
     Cancel,
     Dismiss,
     CopyDestination,
@@ -129,6 +135,7 @@ impl Explorer {
 
     pub(super) fn resolve_label(&self) -> &'static str {
         match &self.report {
+            Some(r) if r.status == Status::Paused => "放弃续传",
             Some(r) if r.status == Status::Review && self.observed_target().is_none() => "放弃任务",
             Some(r) if r.status == Status::Review || r.cleanup.is_some() => "已核对",
             _ => "跳过",
@@ -145,6 +152,7 @@ impl Explorer {
             Disconnect => "断开",
             Upload if self.busy() => "加入队列",
             Upload => "上传",
+            Checked => "可续传模式",
             Back => "后退",
             Forward => "前进",
             Parent => "上一级",
@@ -166,6 +174,8 @@ impl Explorer {
                 ));
             }
             Inspect => "传输详情",
+            Pause => "暂停",
+            Resume => "校验并续传",
             Cancel => "取消传输",
             Dismiss => "关闭提示",
             CopyDestination => "复制目标",
@@ -205,6 +215,7 @@ impl Tab {
             Toggle => self.has_files_toggle(),
             Reconnect => matches!(self.phase, Phase::Live | Phase::Closed),
             Disconnect => self.phase != Phase::Closed,
+            Checked => self.browse_available() && !f.busy() && !f.needs_decision(),
             Upload => self.files_available() && f.directory.is_some(),
             Back | Forward | Parent | Home | Refresh | RetryBrowse => {
                 self.browse_available() && f.route(tool).is_some()
@@ -217,10 +228,20 @@ impl Tab {
             BrowseError | DismissError => f.error.is_some(),
             Entry(i) => f.directory.as_ref().is_some_and(|d| i < d.entries.len()),
             Inspect => f.front_id().is_some(),
+            Pause => f.active.as_ref().is_some_and(|j| {
+                j.ticket.resumable() && j.stage() == Stage::Running && !j.ticket.pausing()
+            }),
+            Resume => {
+                self.browse_available()
+                    && f.report
+                        .as_ref()
+                        .is_some_and(|r| r.status == Status::Paused)
+                    && f.checkpoint.is_some()
+            }
             Cancel => f
                 .active
                 .as_ref()
-                .is_some_and(|j| j.stage() == Stage::Running),
+                .is_some_and(|j| j.stage() == Stage::Running && !j.ticket.pausing()),
             _ => {
                 let Some(r) = &f.report else { return false };
                 if f.active.is_some() {
@@ -534,6 +555,17 @@ impl Tab {
             Reconnect => self.reconnect(w, cx),
             Disconnect => self.disconnect(w, cx),
             Upload => self.pick_file(None, w, cx),
+            Checked => self.files.checked = !self.files.checked,
+            Pause => {
+                if let Some(job) = &self.files.active {
+                    job.ticket.pause();
+                }
+            }
+            Resume => {
+                if let Err(e) = self.resume_file() {
+                    self.files.error = Some(e.to_string());
+                }
+            }
             Back | Forward | Parent | Home | Refresh | RetryBrowse => {
                 if let Some(route) = self.files.route(tool) {
                     self.browse_route(route);

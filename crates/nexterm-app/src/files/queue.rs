@@ -89,7 +89,10 @@ pub(crate) struct Row<'a> {
 impl Row<'_> {
     pub fn attention(&self) -> bool {
         self.cleanup.is_some()
-            || matches!(self.stage, Stage::Done(Status::Conflict | Status::Review))
+            || matches!(
+                self.stage,
+                Stage::Done(Status::Conflict | Status::Review | Status::Paused)
+            )
     }
     pub fn finished(&self) -> bool {
         matches!(self.stage, Stage::Done(_)) && !self.attention()
@@ -264,11 +267,12 @@ impl Tab {
     }
 
     fn send_file(&self, id: JobId, operation: &Operation, collision: Collision) -> Result<Job> {
-        let ticket = self
-            .session
-            .as_ref()
-            .context("SSH 未连接")?
-            .request_with_collision(operation.clone(), collision)?;
+        let session = self.session.as_ref().context("SSH 未连接")?;
+        let ticket = if self.files.checked {
+            session.request_checked(operation.clone(), collision)?
+        } else {
+            session.request_with_collision(operation.clone(), collision)?
+        };
         Ok(Job::new(id, ticket, operation.clone()))
     }
 

@@ -14,6 +14,9 @@ use nexterm_session::{
 use tempfile::TempDir;
 use tokio::{runtime::Handle, time::timeout};
 
+#[path = "loopback/manager.rs"]
+mod manager;
+
 struct Peer {
     process: Child,
     base: TempDir,
@@ -1461,4 +1464,151 @@ async fn edit_known_hosts_cannot_overwrite_a_later_choice() {
     assert_eq!(updated.fingerprint, fingerprint);
     update_record(&path, &updated, None).unwrap();
     assert_eq!(peer.read("known_hosts"), "# preserve me\n");
+}
+
+async fn progress_to(
+    events: &mut Updates,
+    ticket: &nexterm_session::FileTicket,
+    percent: u64,
+) -> u64 {
+    let Event::Progress{bytes,..}=wait(events,|e|matches!(e,Event::Progress{id,bytes,total} if *id==ticket.id && *bytes*100>=*total*percent)).await else{unreachable!()};
+    bytes
+}
+
+#[tokio::test]
+#[ignore = "run python tests/m0.py"]
+async fn pause_check_resume_and_reject_changed_content() {
+    let peer = Peer::start(false);
+    let (session, mut events) = peer.connect().await;
+    let data = (0..(8 * 1024 * 1024))
+        .map(|i| (i % 251) as u8)
+        .collect::<Vec<_>>();
+    fs::write(peer.path("up.bin"), &data).unwrap();
+    let job = Operation::Upload {
+        local: peer.path("up.bin"),
+        remote: "/up.bin".into(),
+    };
+    let mut ticket = session
+        .request_checked(job.clone(), Collision::Ask)
+        .unwrap();
+    progress_to(&mut events, &ticket, 30).await;
+    assert!(ticket.pause());
+    let failure_info = failure(&mut events, ticket.id, FailureKind::Failed).await;
+    let stage = peer
+        .path("remote")
+        .join(failure_info.cleanup.unwrap().trim_start_matches('/'));
+    let (_, offset, total) = ticket.checkpoint().unwrap();
+    eprintln!("Checked upload paused at {offset}/{total}");
+    assert!(offset > 0 && offset < total);
+    assert_eq!(fs::metadata(&stage).unwrap().len(), offset);
+    assert!(!peer.path("remote/up.bin").exists());
+    // Change only a byte not yet transferred. Prefix comparison alone would miss this.
+    let mut changed = data.clone();
+    *changed.last_mut().unwrap() ^= 1;
+    fs::write(peer.path("up.bin"), &changed).unwrap();
+    let original = fs::read(&stage).unwrap();
+    ticket = session.resume_transfer(&ticket).unwrap();
+    let err = failure(&mut events, ticket.id, FailureKind::Failed).await;
+    assert!(err.message.contains("源文件已变化"), "{err}");
+    assert_eq!(fs::read(&stage).unwrap(), original);
+    fs::write(peer.path("up.bin"), &data).unwrap();
+    let mut changed = original.clone();
+    changed[0] ^= 1;
+    fs::write(&stage, &changed).unwrap();
+    ticket = session.resume_transfer(&ticket).unwrap();
+    let err = failure(&mut events, ticket.id, FailureKind::Failed).await;
+    assert!(err.message.contains("校验失败"), "{err}");
+    assert_eq!(fs::read(&stage).unwrap(), changed);
+    fs::write(&stage, &original).unwrap();
+    let next = session.resume_transfer(&ticket).unwrap();
+    assert!(session.resume_transfer(&ticket).is_err());
+    wait(
+        &mut events,
+        |e| matches!(e,Event::Transferred{id,bytes,..}if *id==next.id && *bytes==total),
+    )
+    .await;
+    assert_eq!(fs::read(peer.path("remote/up.bin")).unwrap(), data);
+    assert!(!stage.exists());
+    fs::write(peer.path("slow-read"), "").unwrap();
+    let down = Operation::Download {
+        remote: "/up.bin".into(),
+        local: peer.path("back.bin"),
+    };
+    let next = session.request_checked(down, Collision::Ask).unwrap();
+    progress_to(&mut events, &next, 30).await;
+    assert!(next.pause());
+    failure(&mut events, next.id, FailureKind::Failed).await;
+    assert!(next.checkpoint().is_some());
+    eprintln!(
+        "Checked download paused at {}/{}",
+        next.checkpoint().unwrap().1,
+        total
+    );
+    let next = session.resume_transfer(&next).unwrap();
+    wait(
+        &mut events,
+        |e| matches!(e,Event::Transferred{id,bytes,..}if *id==next.id && *bytes==total),
+    )
+    .await;
+    assert_eq!(fs::read(peer.path("back.bin")).unwrap(), data);
+    peer.assert_no_parts("");
+    peer.assert_no_parts("remote");
+    session.close();
+    closed(&mut events).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "run python tests/m0.py"]
+async fn interrupted_checked_transfers_need_manual_same_peer_continuation() {
+    let peer = Peer::start(false);
+    let other = Peer::start(false);
+    let (foreign, mut foreign_events) = other.connect().await;
+    let data = vec![19u8; 12 * 1024 * 1024];
+    fs::write(peer.path("up.bin"), &data).unwrap();
+    for op in [
+        Operation::Upload {
+            local: peer.path("up.bin"),
+            remote: "/up.bin".into(),
+        },
+        Operation::Download {
+            remote: "/up.bin".into(),
+            local: peer.path("back.bin"),
+        },
+    ] {
+        if matches!(op, Operation::Download { .. }) {
+            fs::write(peer.path("slow-read"), "").unwrap();
+        }
+        let (session, mut events) = peer.connect().await;
+        let ticket = session.request_checked(op.clone(), Collision::Ask).unwrap();
+        progress_to(&mut events, &ticket, 67).await;
+        send(&session, "drop-connection");
+        let _ = failure(&mut events, ticket.id, FailureKind::Failed).await;
+        assert!(closed(&mut events).await.is_err());
+        let (_, pos, total) = ticket.checkpoint().expect("missing checked offset");
+        eprintln!("Disconnected at confirmed offset {pos}/{total}");
+        assert!(pos > 0 && pos < total);
+        let out = match op {
+            Operation::Download { local, .. } => local,
+            _ => peer.path("remote/up.bin"),
+        };
+        assert!(!out.exists());
+        assert!(foreign.resume_transfer(&ticket).is_err());
+        let (session, mut events) = peer.connect().await;
+        send(&session, "echo no-replay");
+        reply(&mut events, "reply=no-replay").await;
+        assert!(!out.exists());
+        let next = session.resume_transfer(&ticket).unwrap();
+        wait(
+            &mut events,
+            |e| matches!(e,Event::Transferred{id,bytes,..} if *id==next.id && *bytes==total),
+        )
+        .await;
+        assert_eq!(fs::read(out).unwrap(), data);
+        session.close();
+        closed(&mut events).await.unwrap();
+    }
+    peer.assert_no_parts("");
+    peer.assert_no_parts("remote");
+    foreign.close();
+    closed(&mut foreign_events).await.unwrap();
 }

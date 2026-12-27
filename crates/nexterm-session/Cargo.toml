@@ -21,13 +21,18 @@ toml.workspace = true
 zeroize.workspace = true
 portable-pty = "=0.9.0"
 bytes = "1"
+sha2 = "0.11"
 
 [target.'cfg(windows)'.dependencies]
 windows-registry = "0.6"
+windows-sys = {version = "0.61", features=["Win32_Storage_FileSystem"]}
 keyring = { version = "=3.6.3", features = ["windows-native"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "=3.6.3", features = ["apple-native"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix={version="1",features=["fs"]}
 
 [dev-dependencies]
 futures = "0.3"

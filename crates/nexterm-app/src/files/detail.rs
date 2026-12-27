@@ -69,7 +69,7 @@ impl Explorer {
     fn unresolved(&self, id: JobId) -> bool {
         self.report
             .as_ref()
-            .is_some_and(|r| r.id == id && r.status == Status::Review)
+            .is_some_and(|r| r.id == id && matches!(r.status, Status::Review | Status::Paused))
             && self.observed_target().is_none()
     }
 }
@@ -253,7 +253,11 @@ impl Tab {
                     details = details.child(row.details());
                     if d.kind == Detail::Abandon(id) {
                         (
-                            "放弃核对记录？",
+                            if row.stage == super::Stage::Done(Status::Paused) {
+                                "放弃续传？"
+                            } else {
+                                "放弃核对记录？"
+                            },
                             "放弃记录",
                             self.files.unresolved(id) && self.browse_available(),
                         )
@@ -286,7 +290,7 @@ impl Tab {
         decision::overlay(CLOSE_SCRIM).child(
             decision::panel("detail-title", 520., if discard { "alert" } else if d.kind == Detail::Connection { "server" } else { "file" }, if discard { AMBER } else { SUBTLE }, title)
                 .when(discard, |s| s.child(div().flex_shrink_0().text_color(rgb(AMBER)).child(
-                    "尚未确认目标是否已写入。放弃后将移除本条核对记录并继续排队任务，不会删除文件或重试。")))
+                    if self.files.checkpoint.is_some(){"将移除本次续传记录。已确认归属的本地临时文件会被清理，远端临时文件需要手动核对。"}else{"尚未确认目标是否已写入。放弃后将移除本条核对记录并继续排队任务，不会删除文件或重试。"})))
                 .child(details)
                 .when(!enabled, |s| s.child(div().text_color(rgb(AMBER)).child("状态已变化，请返回重新核对。")))
                 .child(decision::help()).child(actions))

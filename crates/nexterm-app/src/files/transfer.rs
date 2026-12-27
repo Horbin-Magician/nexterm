@@ -28,6 +28,7 @@ pub(super) struct Job {
     pub ticket: FileTicket,
     pub operation: Operation,
     pub bytes: u64,
+    pub offset: u64,
     pub total: Option<u64>,
     pub started: Instant,
     pub last_progress: Instant,
@@ -42,6 +43,7 @@ impl Job {
             ticket,
             operation,
             bytes: 0,
+            offset: 0,
             total: None,
             started: Instant::now(),
             last_progress: Instant::now(),
@@ -60,6 +62,12 @@ impl Job {
     }
 
     pub fn speed(&self) -> String {
+        if self.ticket.pausing() {
+            return "正在确认暂停偏移…".into();
+        }
+        if self.ticket.resumable() && self.bytes == self.offset {
+            return "正在核对文件…".into();
+        }
         let elapsed = self.started.elapsed().as_secs_f64();
         if self.last_progress.elapsed().as_secs() >= 3 {
             return "正在等待文件读写…".into();
@@ -67,7 +75,7 @@ impl Job {
         if elapsed < 0.25 || self.bytes == 0 || self.total.is_none() {
             return "正在计算速度…".into();
         }
-        let rate = self.bytes as f64 / elapsed;
+        let rate = self.bytes.saturating_sub(self.offset) as f64 / elapsed;
         let seconds =
             (self.total.unwrap_or_default().saturating_sub(self.bytes) as f64 / rate).ceil() as u64;
         let eta = match seconds {
@@ -110,6 +118,7 @@ pub(crate) enum Status {
     Success,
     Failed,
     Cancelled,
+    Paused,
     Conflict,
     Skipped,
     Review,
@@ -127,7 +136,10 @@ pub(crate) struct Report {
 
 impl Report {
     pub fn needs_decision(&self) -> bool {
-        matches!(self.status, Status::Review | Status::Conflict) || self.cleanup.is_some()
+        matches!(
+            self.status,
+            Status::Review | Status::Paused | Status::Conflict
+        ) || self.cleanup.is_some()
     }
 
     pub fn can_retry(&self) -> bool {

@@ -212,6 +212,7 @@ impl Channel<'_> {
 pub(super) async fn serve(
     client: &ssh::Client,
     mut browsing: watch::Receiver<Option<FileRequest>>,
+    mut management: mpsc::Receiver<crate::manager::Request>,
     mut transfers: mpsc::Receiver<FileRequest>,
     events: &mpsc::Sender<Event>,
     stop: &CancellationToken,
@@ -260,7 +261,23 @@ pub(super) async fn serve(
             }
         }
     };
-    tokio::join!(browse, transfer);
+    let tools = async {
+        loop {
+            let request = tokio::select! {
+                biased;
+                _=stop.cancelled()=>break,
+                _=shell_done.cancelled()=>break,
+                req=management.recv()=>match req{Some(req)=>req,None=>break},
+            };
+            if request.cancel.is_cancelled() {
+                request.run(Err(FailureKind::Cancelled.into())).await;
+                continue;
+            }
+            let result = channel.acquire().await;
+            request.run(result).await;
+        }
+    };
+    tokio::join!(browse, transfer, tools);
     if let Some(sftp) = channel.current.into_inner() {
         let _ = timeout(Duration::from_secs(1), sftp.close()).await;
     }

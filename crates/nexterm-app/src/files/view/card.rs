@@ -115,7 +115,10 @@ impl Tab {
                         },
                     ))
                     .child(self.details_button(cx))
-                    .when(stage == Stage::Running, |s| {
+                    .when(self.tool_enabled(Tool::Pause), |s| {
+                        s.child(self.transfer_action(Tool::Pause, "pause-file", "暂停", false, cx))
+                    })
+                    .when(self.tool_enabled(Tool::Cancel), |s| {
                         s.child(self.transfer_action(
                             Tool::Cancel,
                             "cancel-file",
@@ -152,6 +155,7 @@ impl Tab {
                 Some(false) => "未找到同名目标，核对后可重试".to_string(),
                 None => "未收到提交确认，请检查目标和临时文件".to_string(),
             },
+            Status::Paused => format!("已确认 {}  ·  {}", readable(report.bytes), report.message),
             Status::Failed => report.message.clone(),
             Status::Conflict => {
                 if report.message.starts_with("副本编号") {
@@ -285,6 +289,27 @@ impl Tab {
                         .child("可在详情中复制路径。请重连后核对，关闭标签会丢失记录。"),
                 )
             });
+        }
+        if report.status == Status::Paused {
+            return card.child(
+                row()
+                    .justify_end()
+                    .gap(px(7.))
+                    .child(self.transfer_action(
+                        Tool::Resolve,
+                        "abandon-file",
+                        "放弃续传",
+                        false,
+                        cx,
+                    ))
+                    .child(self.transfer_action(
+                        Tool::Resume,
+                        "resume-file",
+                        "校验并续传",
+                        true,
+                        cx,
+                    )),
+            );
         }
         let check = report.status == Status::Review || report.cleanup.is_some();
         let conflict = self.tool_enabled(Tool::Rename);

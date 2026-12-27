@@ -72,6 +72,7 @@ const OPEN: u8 = 0;
 const CANCEL: u8 = 1;
 const COMMIT: u8 = 2;
 const FINISHED: u8 = 3;
+const PAUSE: u8 = 4;
 static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone)]
@@ -80,15 +81,17 @@ pub struct FileTicket {
     pub(super) token: CancellationToken,
     state: Arc<AtomicU8>,
     temporary: Arc<OnceLock<String>>,
+    pub(crate) checked: Option<Arc<crate::transfer::resume::Checked>>,
 }
 
 impl FileTicket {
-    fn new(token: CancellationToken) -> Self {
+    pub(crate) fn new(token: CancellationToken) -> Self {
         Self {
             id: NEXT_REQUEST.fetch_add(1, Ordering::Relaxed),
             token,
             state: Arc::new(AtomicU8::new(OPEN)),
             temporary: Arc::default(),
+            checked: None,
         }
     }
 
@@ -108,6 +111,22 @@ impl FileTicket {
         }
     }
 
+    pub fn pause(&self) -> bool {
+        self.checked.is_some()
+            && self
+                .state
+                .compare_exchange(OPEN, PAUSE, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+    }
+    pub fn pausing(&self) -> bool {
+        self.state.load(Ordering::Acquire) == PAUSE
+    }
+    pub(crate) fn was_cancelled(&self) -> bool {
+        self.state.load(Ordering::Acquire) == CANCEL
+    }
+    pub(crate) fn finished(&self) -> bool {
+        self.state.load(Ordering::Acquire) == FINISHED
+    }
     pub fn is_cancelled(&self) -> bool {
         self.state.load(Ordering::Acquire) == CANCEL || self.token.is_cancelled()
     }
@@ -133,12 +152,14 @@ impl FileTicket {
 
     pub(super) fn begin_commit(&self) -> Result<()> {
         self.check()?;
-        ensure!(
-            self.state
-                .compare_exchange(OPEN, COMMIT, Ordering::AcqRel, Ordering::Acquire)
-                .is_ok(),
-            FailureKind::Cancelled
-        );
+        match self
+            .state
+            .compare_exchange(OPEN, COMMIT, Ordering::AcqRel, Ordering::Acquire)
+        {
+            Ok(_) => {}
+            Err(PAUSE) => anyhow::bail!(crate::transfer::resume::Paused),
+            Err(_) => anyhow::bail!(FailureKind::Cancelled),
+        }
         Ok(())
     }
 

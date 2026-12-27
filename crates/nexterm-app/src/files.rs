@@ -45,6 +45,8 @@ pub struct Explorer {
     refresh_after_listing: Option<String>,
     review_after: u64,
     active: Option<Job>,
+    pub(crate) checked: bool,
+    checkpoint: Option<nexterm_session::FileTicket>,
     queue: queue::Queue,
     pub(crate) report: Option<Report>,
     editor: Option<Editor>,
@@ -162,6 +164,12 @@ impl Explorer {
             queue::Queue::default()
         };
         *self = Self {
+            checkpoint: if same_target {
+                self.checkpoint.take()
+            } else {
+                None
+            },
+            checked: self.checked,
             report,
             queue,
             ..Self::default()
@@ -216,7 +224,17 @@ impl Explorer {
             self.error = Some(error.message);
         } else if self.job(error.id).is_some() {
             self.review_after = self.history.latest_request;
-            self.report = self.active.take().map(|job| job.failure(error));
+            let job = self.active.take().unwrap();
+            let token = job.ticket.clone();
+            let mut report = job.failure(error);
+            if let Some((operation, offset, _)) = token.checkpoint() {
+                report.operation = operation;
+                report.status = Status::Paused;
+                report.bytes = offset;
+                report.cleanup = token.temporary_path().map(str::to_owned).or(report.cleanup);
+                self.checkpoint = Some(token);
+            }
+            self.report = Some(report);
         }
     }
 
@@ -453,6 +471,34 @@ impl Tab {
         }
     }
 
+    pub(crate) fn resume_file(&mut self) -> Result<()> {
+        ensure!(
+            self.browse_available() && !self.files.transferring(),
+            "文件服务不可用"
+        );
+        let last = self.files.checkpoint.as_ref().context("续传记录已过期")?;
+        let (op, offset, total) = last.checkpoint().context("没有可用的校验记录")?;
+        let id = self
+            .files
+            .report
+            .as_ref()
+            .filter(|r| r.status == Status::Paused && r.operation == op)
+            .context("任务已变化")?
+            .id;
+        let ticket = self
+            .session
+            .as_ref()
+            .context("请先重连")?
+            .resume_transfer(last)?;
+        let mut job = Job::new(id, ticket, op);
+        job.offset = offset;
+        job.bytes = offset;
+        job.total = Some(total);
+        self.files.report = None;
+        self.files.checkpoint = None;
+        self.files.active = Some(job);
+        Ok(())
+    }
     pub(crate) fn retry_file(&mut self, collision: Collision) {
         let Some(report) = &self.files.report else {
             return;
@@ -469,7 +515,12 @@ impl Tab {
     fn dismiss_report(&mut self) {
         let observed = self.files.observed_target();
         if let Some(report) = &mut self.files.report {
-            if report.status == Status::Review && observed == Some(false) {
+            if report.status == Status::Paused {
+                report.status = Status::Failed;
+                report.message = "已放弃续传，可从头重试".into();
+                report.cleanup = None;
+                self.files.checkpoint = None;
+            } else if report.status == Status::Review && observed == Some(false) {
                 report.status = Status::Failed;
                 report.message = "已核对，未发现同名目标。可从头重试".to_owned();
                 report.cleanup = None;

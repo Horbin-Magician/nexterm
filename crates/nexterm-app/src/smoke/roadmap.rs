@@ -512,3 +512,38 @@ pub(super) async fn lock(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Res
     )?;
     Ok(())
 }
+
+pub(super) async fn resume(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    use super::files::{pick, progress};
+    use crate::files::Status;
+    use targets::{Target::Button, click};
+    run(ui, cx, root, out, true, false).await?;
+    let tab = &active(ui, cx)?;
+    until(tab, cx, "directory", |t| t.files.directory.is_some()).await?;
+    click(cx, Button("checked-transfers")).await?;
+    ensure!(tab.read_with(cx, |t, _| t.files.checked)?);
+    pick(tab, cx, Some(root.join("upload.bin")), None).await?;
+    progress(tab, cx).await?;
+    click(cx, Button("pause-file")).await?;
+    until(tab, cx, "paused", |t| {
+        t.files
+            .report
+            .as_ref()
+            .is_some_and(|r| r.status == Status::Paused && r.bytes > 0)
+    })
+    .await?;
+    capture(cx, out, "paused.png").await?;
+    click(cx, Button("resume-file")).await?;
+    until(tab, cx, "completed checked transfer", |t| {
+        t.files
+            .report
+            .as_ref()
+            .is_some_and(|r| r.status == Status::Success)
+    })
+    .await?;
+    fs::write(
+        root.join("m8-resume.passed"),
+        "Enable resumable copy, pause, manual verified continuation and commit",
+    )?;
+    Ok(())
+}

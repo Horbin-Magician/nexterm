@@ -1,7 +1,8 @@
 //! Streaming transfers publish only after a successful close and length check.
 //! A lost acknowledgement after RENAME is never treated as a safe retry.
 mod local;
-mod target;
+pub(crate) mod resume;
+pub(crate) mod target;
 
 use std::{
     path::Path,
@@ -22,7 +23,7 @@ use uuid::Uuid;
 
 use crate::{Collision, Event, FailureKind, FileTicket, Operation, remote_child};
 
-fn definitive_status(error: &Error) -> bool {
+pub(crate) fn definitive_status(error: &Error) -> bool {
     matches!(error, Error::Status(s)
         if !matches!(s.status_code, StatusCode::NoConnection | StatusCode::ConnectionLost))
 }
@@ -30,7 +31,11 @@ fn definitive_status(error: &Error) -> bool {
 // SFTP v3 has no inode identifier. Compare the open handle's attributes
 // against the temporary pathname after CLOSE. Never follow a replacement link.
 // An absent path needs no cleanup. A changed or unreadable path needs review.
-async fn still_staged(sftp: &SftpSession, path: &str, opened: &FileAttributes) -> Result<bool> {
+pub(crate) async fn still_staged(
+    sftp: &SftpSession,
+    path: &str,
+    opened: &FileAttributes,
+) -> Result<bool> {
     let entry = match sftp.symlink_metadata(path).await {
         Ok(entry) => entry,
         Err(Error::Status(s)) if s.status_code == StatusCode::NoSuchFile => return Ok(false),
@@ -49,7 +54,7 @@ async fn still_staged(sftp: &SftpSession, path: &str, opened: &FileAttributes) -
     Ok(true)
 }
 
-async fn cleanup_remote(
+pub(crate) async fn cleanup_remote(
     sftp: &SftpSession,
     path: &str,
     opened: Option<&FileAttributes>,
@@ -73,8 +78,14 @@ impl Progress<'_> {
         operation: &mut Operation,
         collision: Collision,
     ) -> Result<u64> {
+        let _permit = crate::scheduler::TRANSFERS
+            .acquire(&self.ticket.token)
+            .await?;
         target::resolve(sftp, operation, collision, self.ticket).await?;
         self.ticket.check()?;
+        if self.ticket.resumable() {
+            return self.checked(sftp, operation).await;
+        }
         match operation {
             Operation::Upload { local, remote } => self.upload(sftp, local, remote).await,
             Operation::Download { remote, local } => self.download(sftp, remote, local).await,

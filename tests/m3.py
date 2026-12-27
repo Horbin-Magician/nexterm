@@ -15,7 +15,7 @@ from m0 import CARGO, PROJECT, fixture, smoke_output
 
 PAYLOAD = "部署 包.bin"
 FOLDER = "项目 资料"
-LARGE = "大文件 1GiB.bin"
+LARGE = "大文件.bin"
 
 
 def digest(path):
@@ -31,11 +31,11 @@ def verify(*paths):
 
 def prepare(root, args):
     if args.large:
-        if shutil.disk_usage(root).free < 4 * 1024**3:
-            raise RuntimeError("Need 4 GiB of free temporary space for the large round trip")
+        if shutil.disk_usage(root).free < (args.gib * 3 + 1) * 1024**3:
+            raise RuntimeError("Insufficient free temporary space for the large round trip")
         rng = random.Random(334)
         with (root / LARGE).open("xb") as output:
-            for _ in range(1024):
+            for _ in range(args.gib * 1024):
                 output.write(rng.randbytes(1024**2))
         return
     (root / PAYLOAD).write_bytes(random.Random(3).randbytes((1 if args.linux else 8) * 1024**2))
@@ -115,8 +115,9 @@ def peak_rss_mib(proc):
 
 async def run(args):
     target = Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve()
-    binary = target / "debug" / ("nexterm.exe" if os.name == "nt" else "nexterm")
-    output = smoke_output(target, "m3")
+    mode_name = "release" if args.release else "debug"
+    binary = target / mode_name / ("nexterm.exe" if os.name == "nt" else "nexterm")
+    output = smoke_output(target, f"q08/{args.gib}GiB" if args.large else "m3")
     with tempfile.TemporaryDirectory(prefix="nexterm-m3-") as directory:
         root = Path(directory)
         async with server(root, args, target):
@@ -151,7 +152,7 @@ async def run(args):
             if early:
                 summary += f"\nClient peak working set by ~64 MiB uploaded: {early:.1f} MiB"
             if peak is not None:
-                summary += f"\nClient peak working set (Windows, debug, GPUI included): {peak:.1f} MiB"
+                summary += f"\nClient peak working set (Windows, {mode_name}, GPUI included): {peak:.1f} MiB"
             if args.linux:
                 logins = (root / "console.log").read_bytes().count(b"Accepted publickey for demo ")
                 assert logins == 1, f"Expected one OpenSSH login, got {logins}"
@@ -165,7 +166,7 @@ async def run(args):
                     assert events[name] == expected, (name, events)
                 if args.large:
                     assert not list(root.rglob("*.part"))
-                    summary += "\n1 GiB source / server / download SHA-256 " + verify(
+                    summary += f"\n{args.gib} GiB source / server / download SHA-256 " + verify(
                         root / LARGE, root / "remote" / LARGE, root / "download.bin")
                 else:
                     check_local(root)
@@ -178,6 +179,8 @@ if __name__ == "__main__":
     backend = parser.add_mutually_exclusive_group()
     backend.add_argument("--linux", action="store_true", help="real internal-sftp in an isolated OpenSSH guest")
     backend.add_argument("--large", action="store_true", help="1 GiB in each direction, needs 4 GiB free")
+    parser.add_argument("--gib", choices=(1, 10), type=int, default=1)
+    parser.add_argument("--release", action="store_true")
     parser.add_argument("--fetch", action="store_true", help="download missing pinned Linux assets")
     parser.add_argument("--qemu", type=Path, help="path to qemu-system-x86_64")
     parser.add_argument("--demo", action="store_true", help="manual file browser in a disposable environment")
@@ -186,6 +189,6 @@ if __name__ == "__main__":
         parser.error("--fetch and --qemu apply to --linux")
     if args.demo and args.large:
         parser.error("--large cannot be used with --demo")
-    subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke"], cwd=PROJECT, check=True)
+    subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke"] + (["--release"] if args.release else []), cwd=PROJECT, check=True)
     with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
         runner.run(run(args))

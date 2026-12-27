@@ -46,7 +46,7 @@ pub(super) async fn run(
     let result = match mode {
         "--file-demo" => Ok("interactive".to_owned()),
         "--file-linux" => linux(ui, cx, root, out).await,
-        "--file-large" => large(ui, cx, root).await,
+        "--file-large" => large(ui, cx, root, out).await,
         _ => local(ui, cx, root, out).await,
     };
     if result.is_err() {
@@ -605,9 +605,16 @@ async fn linux(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> 
     Ok("OpenSSH internal-sftp: parent/home, Chinese and space names, upload, download, numbered copy, empty file, original untouched, one login".into())
 }
 
-async fn large(ui: &Ui, cx: &mut Cx, root: &Path) -> Result<String> {
-    let mut summary = "Loopback SFTP: 1 GiB round trip, one SSH connection.".to_string();
-    let name = "大文件 1GiB.bin";
+async fn large(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> {
+    let name = "大文件.bin";
+    let expected = fs::metadata(root.join(name))?.len();
+    ensure!(expected == 1 << 30 || expected == 10 << 30);
+    let mut summary = format!(
+        "Loopback SFTP, {} GiB round trip, one SSH connection.\n",
+        expected >> 30
+    );
+    let mut raw = String::from("phase\tindex\tmilliseconds\n");
+    summary.push_str(&super::sample_echo(ui, &[ui], cx, "idle", &mut raw).await?);
     for download in [false, true] {
         let start = Instant::now();
         if download {
@@ -616,7 +623,9 @@ async fn large(ui: &Ui, cx: &mut Cx, root: &Path) -> Result<String> {
             pick(ui, cx, Some(root.join(name)), None).await?;
         }
         progress(ui, cx).await?;
-        shell(ui, cx, "echo interactive", "reply=interactive").await?;
+        let phase = if download { "download" } else { "upload" };
+        summary.push_str(&super::sample_echo(ui, &[ui], cx, phase, &mut raw).await?);
+        fs::write(out.join("latency.tsv"), &raw)?;
         let mut previous = 0;
         let mut count = 0;
         let mut next = 64;
@@ -629,7 +638,7 @@ async fn large(ui: &Ui, cx: &mut Cx, root: &Path) -> Result<String> {
             }
             if let Some((n, total)) = progress {
                 ensure!(
-                    n >= previous && n <= total && total == (1 << 30),
+                    n >= previous && n <= total && total == expected,
                     "invalid byte count"
                 );
                 if n != previous {
@@ -659,9 +668,9 @@ async fn large(ui: &Ui, cx: &mut Cx, root: &Path) -> Result<String> {
                 })
                 .map(|r| r.bytes)
         })?;
-        ensure!(bytes == Some(1 << 30) && count > 1, "incomplete transfer");
+        ensure!(bytes == Some(expected) && count > 1, "incomplete transfer");
         summary.push_str(&format!(
-            "\n{}: {:.2} s, {} distinct progress observations",
+            "{} in {:.2} s, {} distinct progress observations\n",
             if download { "Download" } else { "Upload" },
             start.elapsed().as_secs_f64(),
             count
