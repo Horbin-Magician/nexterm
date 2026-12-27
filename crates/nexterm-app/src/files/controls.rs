@@ -76,6 +76,8 @@ struct Target {
     tool: Tool,
     generation: u64,
     directory: Option<u64>,
+    // Never turn a read-only click into a download when availability changes.
+    entry_action: Option<EntryKind>,
     job: Option<JobId>,
     observation: Option<bool>,
 }
@@ -126,13 +128,14 @@ impl Explorer {
     }
 
     pub(crate) fn tool_hint(&self) -> Option<String> {
-        let tool = self.controls.as_ref()?.current.tool;
-        let label = match tool {
+        let target = self.controls.as_ref()?.current;
+        let label = match target.tool {
             Endpoint => "连接详情",
             Toggle if self.hidden => "显示文件",
             Toggle => "收起文件",
             Reconnect => "重连",
             Disconnect => "断开",
+            Upload if self.busy() => "加入队列",
             Upload => "上传",
             Back => "后退",
             Forward => "前进",
@@ -145,9 +148,14 @@ impl Explorer {
             RetryBrowse => "重试目录",
             DismissError => "关闭错误",
             Entry(_) => {
-                return Some(
-                    "↑ ↓ 选择文件    Enter 打开或下载    → 详情    Tab 切组    Esc 返回终端".into(),
-                );
+                let action = match target.entry_action {
+                    Some(EntryKind::Folder) => "Enter 打开    → 详情",
+                    Some(EntryKind::File) => "Enter 下载    → 详情",
+                    _ => "Enter 查看详情",
+                };
+                return Some(format!(
+                    "↑ ↓ 选择条目    {action}    Tab 切组    Esc 返回终端"
+                ));
             }
             Inspect => "传输详情",
             Cancel => "取消传输",
@@ -190,7 +198,10 @@ impl Tab {
                 self.browse_available() && f.route(tool).is_some()
             }
             EditPath => self.browse_available(),
-            Directory => f.editor.as_ref().is_none_or(|edit| edit.kind != Edit::Path),
+            Directory => {
+                f.directory.is_some()
+                    && f.editor.as_ref().is_none_or(|edit| edit.kind != Edit::Path)
+            }
             BrowseError | DismissError => f.error.is_some(),
             Entry(i) => f.directory.as_ref().is_some_and(|d| i < d.entries.len()),
             Inspect => f.front_id().is_some(),
@@ -228,6 +239,14 @@ impl Tab {
         }
     }
 
+    pub(super) fn entry_action(&self, kind: EntryKind) -> Option<EntryKind> {
+        match kind {
+            EntryKind::Folder if self.browse_available() => Some(kind),
+            EntryKind::File if self.files_available() => Some(kind),
+            _ => None,
+        }
+    }
+
     fn bind_tool(&self, tool: Tool) -> Target {
         let files = &self.files;
         Target {
@@ -237,6 +256,15 @@ impl Tab {
                 Entry(_) | Upload => files.directory.as_ref().map(|dir| dir.id),
                 _ if NAV.contains(&tool) => Some(files.history.latest_request),
                 _ => None,
+            },
+            entry_action: if let Entry(i) = tool {
+                files
+                    .directory
+                    .as_ref()
+                    .and_then(|d| d.entries.get(i))
+                    .and_then(|e| self.entry_action(e.kind))
+            } else {
+                None
             },
             job: if CARD.contains(&tool) {
                 files.front_id()
@@ -390,9 +418,9 @@ impl Tab {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.files.navigating() {
+        let Some(previous) = self.files.controls.as_ref().map(|c| c.current) else {
             return false;
-        }
+        };
         self.reconcile_tools();
         let blocked = self.blocked();
         let Some(keys) = &mut self.files.controls else {
@@ -402,7 +430,13 @@ impl Tab {
         let current = keys.current;
         let m = event.keystroke.modifiers;
         let key = event.keystroke.key.as_str();
-        if !blocked && !event.prefer_character_input && !m.control && !m.alt && !m.platform {
+        if previous == current
+            && !blocked
+            && !event.prefer_character_input
+            && !m.control
+            && !m.alt
+            && !m.platform
+        {
             match key {
                 "escape" => self.exit_tools(w, cx),
                 "right" if matches!(current.tool, Entry(_)) && !event.is_held => {
@@ -484,7 +518,9 @@ impl Tab {
                 }
             }
             EditPath => self.open_editor(Edit::Path, w, cx),
-            Directory | BrowseError => self.open_detail(Detail::Directory, w, cx),
+            Directory | BrowseError => {
+                self.open_detail(self.files.directory_detail(tool == BrowseError), w, cx)
+            }
             DismissError => {
                 self.files.error = None;
                 self.files.history.failed = None;
@@ -496,15 +532,13 @@ impl Tab {
                 let Some(entry) = dir.entries.get(i) else {
                     return;
                 };
-                match entry.kind {
-                    EntryKind::Folder if self.browse_available() => {
+                match target.entry_action {
+                    Some(EntryKind::Folder) => {
                         if let Ok(path) = remote_child(&dir.path, &entry.name) {
                             self.list_directory(path);
                         }
                     }
-                    EntryKind::File if self.files_available() => {
-                        self.pick_file(Some(entry.name.clone()), w, cx)
-                    }
+                    Some(EntryKind::File) => self.pick_file(Some(entry.name.clone()), w, cx),
                     _ => self.open_detail(Detail::Entry(dir.id, i), w, cx),
                 }
             }

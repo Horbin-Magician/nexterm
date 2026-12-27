@@ -10,7 +10,8 @@ use gpui::{prelude::*, *};
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Detail {
     Connection,
-    Directory,
+    Directory(Option<u64>),
+    FailedDirectory(u64),
     Entry(u64, usize),
     Transfer(JobId),
     Abandon(JobId),
@@ -23,6 +24,30 @@ pub(super) struct Dialog {
 }
 
 impl Explorer {
+    pub(crate) fn directory_detail(&self, error: bool) -> Detail {
+        if error && self.history.failed.is_some() {
+            Detail::FailedDirectory(self.history.latest_request)
+        } else {
+            Detail::Directory(self.directory.as_ref().map(|dir| dir.id))
+        }
+    }
+
+    fn directory_path(&self, kind: Detail) -> Option<&str> {
+        match kind {
+            Detail::FailedDirectory(id) if id == self.history.latest_request => self
+                .history
+                .failed
+                .as_ref()
+                .map(|route| route.path.as_str()),
+            Detail::Directory(Some(id)) => self
+                .directory
+                .as_ref()
+                .filter(|d| d.id == id)
+                .map(|d| d.path.as_str()),
+            _ => None,
+        }
+    }
+
     fn entry_path(&self, id: u64, index: usize) -> Option<String> {
         let dir = self.directory.as_ref().filter(|d| d.id == id)?;
         nexterm_session::remote_child(&dir.path, &dir.entries.get(index)?.name).ok()
@@ -110,12 +135,8 @@ impl Tab {
                     copied = self.files.rows().find(|r| r.id == id).map(|r| r.paths())
                 }
                 Detail::Entry(id, index) => copied = self.files.entry_path(id, index),
-                Detail::Directory => {
-                    copied =
-                        Some(self.files.history.failed.as_ref().map_or_else(
-                            || self.files.path().to_owned(),
-                            |route| route.path.clone(),
-                        ))
+                Detail::Directory(_) | Detail::FailedDirectory(_) => {
+                    copied = self.files.directory_path(d.kind).map(str::to_owned);
                 }
                 _ => {}
             }
@@ -200,16 +221,23 @@ impl Tab {
                     );
                 ("连接详情", "复制地址", true)
             }
-            Detail::Directory => {
+            Detail::Directory(_) | Detail::FailedDirectory(_) => {
+                let failed = matches!(d.kind, Detail::FailedDirectory(_));
+                let path = self.files.directory_path(d.kind);
+                if let Some(dir) = &self.files.directory {
+                    details = details.child(div().child(format!("当前目录  {}", dir.path)));
+                }
                 if let Some(route) = &self.files.history.failed {
                     details = details.child(div().child(format!("请求目录  {}", route.path)));
                 }
-                details = details
-                    .child(div().child(format!("当前目录  {}", self.files.path())))
-                    .when_some(self.files.error.clone(), |s, error| {
-                        s.child(div().text_color(rgb(RED)).child(error))
-                    });
-                ("远程目录", "复制路径", true)
+                details = details.when_some(self.files.error.clone(), |s, error| {
+                    s.child(div().text_color(rgb(RED)).child(error))
+                });
+                if failed {
+                    ("读取目录失败", "复制请求路径", path.is_some())
+                } else {
+                    ("远程目录", "复制当前路径", path.is_some())
+                }
             }
             Detail::Entry(id, index) => {
                 let path = self.files.entry_path(id, index);

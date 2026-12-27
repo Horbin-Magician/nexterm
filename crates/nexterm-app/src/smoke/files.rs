@@ -172,6 +172,20 @@ pub(super) async fn shell(ui: &Ui, cx: &mut Cx, command: &str, expected: &str) -
     .await
 }
 
+async fn copy_path(ui: &Ui, cx: &mut Cx, target: Target, expected: &str) -> Result<()> {
+    ui.update_in(cx, |t, _, _| t.surface.test_clipboard = Some(String::new()))?;
+    click(cx, target).await?;
+    ensure!(ui.read_with(cx, |t, _| t.files.in_dialog())?);
+    press(cx, "tab").await?;
+    super::activate(cx).await?;
+    ensure!(
+        ui.read_with(cx, |t, _| !t.files.in_dialog()
+            && t.surface.test_clipboard.as_deref() == Some(expected))?,
+        "wrong path copied from file details"
+    );
+    Ok(())
+}
+
 async fn navigation(ui: &Ui, cx: &mut Cx, out: &Path) -> Result<()> {
     directory(ui, cx, "/").await?;
     pick(ui, cx, None, None).await?;
@@ -237,6 +251,8 @@ async fn navigation(ui: &Ui, cx: &mut Cx, out: &Path) -> Result<()> {
     directory(ui, cx, "/docs").await?;
     capture(cx, out, "denied.png").await?;
     targets::center(cx, Target::Error("directory"))?;
+    copy_path(ui, cx, Target::Button("directory-details"), "/private").await?;
+    copy_path(ui, cx, Target::Button("current-directory"), "/docs").await?;
     ui.update_in(cx, |app, _, cx| {
         app.list_directory("/logs".to_owned());
         cx.notify();
@@ -489,6 +505,11 @@ async fn local(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> 
                 .is_some_and(|value| value.lines().nth(1) == Some("/commit.txt")))?,
         "offline transfer destination was not copied"
     );
+    copy_path(ui, cx, Target::Button("current-directory"), "/").await?;
+    let offline = file_target(ui, cx, "docs")?;
+    copy_path(ui, cx, offline, "/docs").await?;
+    ensure!(ui.read_with(cx, |t, _| t.phase == Phase::Closed
+        && t.files.needs_decision())?);
     ui.update_in(cx, |app, w, cx| app.reconnect(w, cx))?;
     ready(ui, cx).await?;
     report(ui, cx, Status::Review).await?;
@@ -521,9 +542,9 @@ async fn local(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> 
             .as_ref()
             .is_some_and(|r| r.cleanup.is_some() && r.cleanup == t.surface.test_clipboard)
     })?);
-    press(cx, "tab").await?;
-    press(cx, "tab").await?;
-    press(cx, "tab").await?;
+    for _ in 0..3 {
+        press(cx, "tab").await?;
+    }
     ensure!(ui.read_with(cx, |t, _| t.files.tool_focused(Tool::Entry(0)))?);
     press(cx, "enter").await?;
     directory(ui, cx, "/docs").await?;

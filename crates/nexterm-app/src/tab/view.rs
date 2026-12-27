@@ -151,7 +151,7 @@ impl Tab {
         {
             Detail::Transfer(r.id)
         } else if self.files.error.is_some() && self.message.is_none() {
-            Detail::Directory
+            self.files.directory_detail(true)
         } else {
             Detail::Connection
         };

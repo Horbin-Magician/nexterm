@@ -25,15 +25,11 @@ impl Tab {
             matches!(&report.operation,nexterm_session::Operation::Upload {remote, ..}
                 if parent(remote) == dir.path && super::transfer::name(&report.operation) == name)
         });
-        let enabled = if folder {
-            self.browse_available()
-        } else {
-            self.files_available() && kind == EntryKind::File
-        };
-        let tip = match kind {
-            EntryKind::Folder => format!("打开 {name}"),
-            EntryKind::File => format!("下载 {name}"),
-            EntryKind::Other => format!("{name} · 仅支持普通文件"),
+        let action = self.entry_action(kind);
+        let tip = match action {
+            Some(EntryKind::Folder) => format!("打开 {name}"),
+            Some(EntryKind::File) => format!("下载 {name}"),
+            _ => format!("仅查看详情  {name}"),
         };
         row()
             .id(("entry", index))
@@ -55,11 +51,9 @@ impl Tab {
                 16.,
             ))
             .child(div().flex_1().min_w_0().truncate().child(name.clone()))
-            .when(enabled, |s| {
-                s.cursor_pointer()
-                    .hover(|s| s.bg(rgb(HOVER)))
-                    .on_click(self.tool_click(Tool::Entry(index), cx))
-            })
+            .cursor_pointer()
+            .hover(|s| s.bg(rgb(HOVER)))
+            .on_click(self.tool_click(Tool::Entry(index), cx))
             .when(kind == EntryKind::File, |s| {
                 s.child(
                     div()
@@ -67,11 +61,11 @@ impl Tab {
                         .text_color(rgb(MUTED))
                         .child(entry.size.map(readable).unwrap_or_default()),
                 )
-                .child(icon("download", if enabled { SUBTLE } else { MUTED }, 14.))
             })
-            .when(folder, |s| s.child(icon("chevron", MUTED, 14.)))
-            .when(kind == EntryKind::Other, |s| {
-                s.child(div().text_color(rgb(MUTED)).child("—"))
+            .child(match action {
+                Some(EntryKind::Folder) => icon("chevron", MUTED, 14.),
+                Some(EntryKind::File) => icon("download", SUBTLE, 14.),
+                _ => icon("info", MUTED, 14.),
             })
     }
 
@@ -162,10 +156,13 @@ impl Tab {
             .bg(rgb(BG))
             .rounded(px(4.))
             .overflow_hidden();
+        let available = self.tool_enabled(Tool::Directory);
         let info = Button::icon("current-directory", "info")
             .focused(self.files.tool_focused(Tool::Directory))
+            .disabled_when(!available, "尚未读取目录")
             .on_click(self.tool_click(Tool::Directory, cx))
-            .tooltip(hint("查看或复制完整目录路径"));
+            .map(smoke_target!(Button("current-directory")))
+            .when(available, |s| s.tooltip(hint("查看或复制当前目录路径")));
         if path == "." {
             return bar
                 .child(
@@ -212,7 +209,7 @@ impl Tab {
             );
         }
         if !self.browse_available() {
-            return bar;
+            return bar.child(div().flex_1()).child(info);
         }
         bar.child(
             div()
@@ -229,7 +226,13 @@ impl Tab {
     }
 
     fn file_error(&self, message: &str, cx: &mut Context<Self>) -> Stateful<Div> {
-        let retry = self.files.history.failed.clone();
+        let retry = self.files.history.failed.as_ref();
+        let summary = retry.map_or_else(|| message.to_owned(), |r| format!("无法读取  {}", r.path));
+        let tip = if retry.is_some() {
+            format!("{summary}\n{message}")
+        } else {
+            message.to_owned()
+        };
         row()
             .id("directory-error")
             .map(smoke_target!(Error("directory")))
@@ -256,8 +259,8 @@ impl Tab {
                     .truncate()
                     .text_size(px(metrics::META))
                     .text_color(rgb(RED))
-                    .tooltip(hint(format!("{message} · 点击查看详情")))
-                    .child(message.to_owned()),
+                    .tooltip(hint(format!("{tip} · 点击查看详情")))
+                    .child(summary),
             )
             .when_some(retry, |s, route| {
                 s.child(
