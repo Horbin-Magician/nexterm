@@ -1416,3 +1416,74 @@ pub(super) async fn updater(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> 
     )?;
     Ok(())
 }
+
+pub(super) async fn tray(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    use super::until_root;
+    use crate::desktop::{self, Command};
+    #[cfg(windows)]
+    async fn visibility(ui: &Desk, cx: &mut Cx, expected: bool) -> Result<()> {
+        for _ in 0..64 {
+            if ui.update_in(cx, |_, w, _| desktop::visible(w))? == expected {
+                return Ok(());
+            }
+            settle(cx).await;
+        }
+        anyhow::bail!("window visibility failed: {expected}")
+    }
+    ensure!(
+        ui.read_with(cx, |_, cx| desktop::available(cx))?,
+        "native tray unavailable"
+    );
+    run(ui, cx, root, out, true, false).await?;
+    let tab = &active(ui, cx)?;
+    until(tab, cx, "connected", |t| {
+        t.phase == Phase::Live && t.files.directory.is_some()
+    })
+    .await?;
+    press(
+        cx,
+        if cfg!(target_os = "macos") {
+            "cmd-shift-p"
+        } else {
+            "ctrl-shift-p"
+        },
+    )
+    .await?;
+    text(cx, "隐藏窗口").await?;
+    press(cx, "enter").await?;
+    #[cfg(windows)]
+    visibility(ui, cx, false).await?;
+    tab.update_in(cx, |t, _, _| {
+        t.send(nexterm_session::Input::Text("echo m1-only-once\r".into()))
+    })?;
+    until_root(ui, cx, "input while hidden", |_| {
+        fs::read_to_string(root.join("events"))
+            .unwrap_or_default()
+            .contains("single-command")
+    })
+    .await?;
+    ui.read_with(cx, |_, cx| desktop::request(Command::Show, cx))?;
+    #[cfg(windows)]
+    visibility(ui, cx, true).await?;
+    until(tab, cx, "retained", |t| {
+        t.phase == Phase::Live
+            && t.frame
+                .as_ref()
+                .is_some_and(|f| f.text().contains("reply=m1-only-once"))
+    })
+    .await?;
+    ui.read_with(cx, |_, cx| desktop::request(Command::Quit, cx))?;
+    until_root(ui, cx, "guarded tray exit", |d| d.confirmation.is_some()).await?;
+    capture(cx, out, "exit.png").await?;
+    press(cx, "escape").await?;
+    ensure!(ui.read_with(cx, |d, _| d.confirmation.is_none())?);
+    ensure!(tab.read_with(cx, |t, _| t.phase == Phase::Live)?);
+    text(cx, "exit").await?;
+    press(cx, "enter").await?;
+    until(tab, cx, "exit", |t| t.phase == Phase::Closed).await?;
+    fs::write(
+        root.join("m11-tray.passed"),
+        "M11 native tray, hide, active transport, restore and guarded quit",
+    )?;
+    Ok(())
+}

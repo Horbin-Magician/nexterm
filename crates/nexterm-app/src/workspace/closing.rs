@@ -29,6 +29,17 @@ impl Workspace {
             .collect()
     }
 
+    pub(crate) fn desktop_quit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.profiles.pending.is_some() || self.profiles.busy || self.blocked() {
+            return;
+        }
+        if !self.tabs.is_empty() && !(self.in_profiles() && self.profiles.modified(cx)) {
+            self.close_panes(None, true, w, cx);
+        } else if self.window_close(w, cx) {
+            w.remove_window()
+        }
+    }
+
     pub(super) fn window_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.blocked() || self.profiles.busy {
             return false;
@@ -59,18 +70,19 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.close_panes(target.map(|id| vec![id]), window, cx);
+        self.close_panes(target.map(|id| vec![id]), false, window, cx);
     }
 
     pub(super) fn close_group(&mut self, id: TabId, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(group) = self.groups.iter().find(|g| g.tree.contains(id)) {
-            self.close_panes(Some(group.tree.ids()), w, cx);
+            self.close_panes(Some(group.tree.ids()), false, w, cx);
         }
     }
 
     fn close_panes(
         &mut self,
         target: Option<Vec<TabId>>,
+        desktop_quit: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -81,7 +93,8 @@ impl Workspace {
         {
             return;
         }
-        let mut ask = self.ops.risk(target.as_deref())
+        let mut ask = desktop_quit
+            || self.ops.risk(target.as_deref())
             || target.as_ref().is_some_and(|ids| ids.len() > 1)
             || target.is_none()
                 && (self.tabs.len() > 1 || (!self.in_profiles() && self.profiles.modified(cx)));

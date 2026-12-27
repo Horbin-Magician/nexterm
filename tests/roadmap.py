@@ -147,6 +147,9 @@ Host lab
                 assert (remote / "报告 2026" / "日志" / "记录.log").read_text(encoding="utf-8") == "测试"
                 assert not list(root.rglob("*.part"))
                 assert "unexpected-input" not in (root / "events").read_text()
+            if args.suite == "m11-tray":
+                events = (root / "events").read_text().splitlines()
+                assert events.count("shell") == events.count("connection") == events.count("single-command") == 1
             if args.suite == "m11-update":
                 assert not tomllib.loads((root / "updates.toml").read_text())["settings"]["automatic"]
                 assert not (root / "events").exists()
@@ -249,6 +252,7 @@ if __name__ == "__main__":
         "m11-link",
         "m11-recover",
         "m11-update",
+        "m11-tray",
     ])
     parser.add_argument("--release", action="store_true")
     options = parser.parse_args()

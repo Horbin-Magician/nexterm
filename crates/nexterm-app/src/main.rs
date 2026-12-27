@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod challenge;
+mod desktop;
 mod field;
 mod files;
 mod host_key;
@@ -19,7 +20,10 @@ mod workspace;
 use gpui::{App, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 use workspace::Workspace;
 
-gpui::actions!(nexterm, [FocusWorkspaceTools, QuitNexterm]);
+gpui::actions!(
+    nexterm,
+    [FocusWorkspaceTools, QuitNexterm, HideNexterm, ShowNexterm]
+);
 
 fn main() -> anyhow::Result<()> {
     if std::env::args_os().len() == 2 {
@@ -49,16 +53,24 @@ fn main() -> anyhow::Result<()> {
     let app = gpui_platform::application().with_assets(ui::Icons);
     #[cfg(target_os = "macos")]
     let mut links = launch::register(&app);
+    #[cfg(target_os = "macos")]
+    app.on_reopen(|cx| desktop::request(desktop::Command::Show, cx));
     app.run(move |cx: &mut App| {
         cx.on_app_quit(|_| async { nexterm_session::recovery::shutdown() })
             .detach();
+        desktop::install(cx);
         workspace::notifications::init(cx);
         // macOS keyboards need a path to local controls without
         // binding a shortcut that applications inside the PTY rely on.
         if cfg!(target_os = "macos") {
             use gpui::{Menu, MenuItem};
+            cx.set_dock_menu(vec![MenuItem::action("显示 Nexterm", ShowNexterm)]);
             cx.set_menus([
-                Menu::new("Nexterm").items([MenuItem::action("退出 Nexterm", QuitNexterm)]),
+                Menu::new("Nexterm").items([
+                    MenuItem::action("显示 Nexterm", ShowNexterm),
+                    MenuItem::action("隐藏窗口，保持连接", HideNexterm),
+                    MenuItem::action("退出 Nexterm", QuitNexterm),
+                ]),
                 Menu::new("窗口")
                     .items([MenuItem::action("聚焦工作区工具栏", FocusWorkspaceTools)]),
             ]);

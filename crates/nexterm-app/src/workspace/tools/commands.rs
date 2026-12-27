@@ -45,6 +45,8 @@ enum Delivery {
 #[derive(Clone, Copy)]
 enum Choice {
     New,
+    Hide,
+    Exit,
     Recovery,
     Updates,
     Backup,
@@ -245,8 +247,16 @@ impl Editor {
                 "检查更新",
                 "GitHub Releases · 新版本 · 推迟安装",
             ),
+            (Choice::Hide, "隐藏窗口", "保持连接 · 托盘 · 菜单栏"),
+            (Choice::Exit, "退出 Nexterm", "关闭窗口与会话"),
             (Choice::Backup, "备份与恢复", "加密导出 · 导入 · 本机回退"),
         ] {
+            if matches!(choice, Choice::Hide)
+                && !crate::desktop::available(cx)
+                && !cfg!(target_os = "macos")
+            {
+                continue;
+            }
             if self.original.is_none()
                 && matches!(choice, Choice::History | Choice::Log | Choice::Files)
             {
@@ -448,6 +458,8 @@ impl Workspace {
                     Choice::Settings => self.open_settings(w, cx),
                     Choice::Recovery => self.open_recovery(w, cx),
                     Choice::Updates => self.open_updates(w, cx),
+                    Choice::Hide => crate::desktop::request(crate::desktop::Command::Hide, cx),
+                    Choice::Exit => crate::desktop::request(crate::desktop::Command::Quit, cx),
                     Choice::Backup => self.open_backup(w, cx),
                     _ => {}
                 }

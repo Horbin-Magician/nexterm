@@ -516,10 +516,14 @@ impl Render for Workspace {
                     tab.update(cx, |t, cx| t.focus_tools(None, w, cx));
                 }
             }))
-            .on_action(cx.listener(|d, _: &crate::QuitNexterm, w, cx| {
-                if d.profiles.pending.is_none() && d.window_close(w, cx) {
-                    w.remove_window();
-                }
+            .on_action(cx.listener(|_, _: &crate::QuitNexterm, _, cx| {
+                crate::desktop::request(crate::desktop::Command::Quit, cx);
+            }))
+            .on_action(cx.listener(|_, _: &crate::ShowNexterm, _, cx| {
+                crate::desktop::request(crate::desktop::Command::Show, cx);
+            }))
+            .on_action(cx.listener(|_, _: &crate::HideNexterm, _, cx| {
+                crate::desktop::request(crate::desktop::Command::Hide, cx);
             }))
             .on_drop(
                 cx.listener(|ui, drag: &windows::TabDrag, w, cx| ui.drop_group(drag, None, w, cx)),

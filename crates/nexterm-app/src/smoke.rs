@@ -40,6 +40,7 @@ pub(super) fn test_directory() -> Option<std::path::PathBuf> {
             | "--m6"
             | "--m7"
             | "--m7-mfa"
+            | "--m11-tray"
             | "--m11-update"
             | "--m11-recover"
             | "--m11-link"
@@ -131,6 +132,8 @@ pub fn start(window: &Window, cx: &mut Context<Workspace>) {
             roadmap::interruption(&ui, cx, &root, &output).await
         } else if mode == "--m11-update" {
             roadmap::updater(&ui, cx, &root, &output).await
+        } else if mode == "--m11-tray" {
+            roadmap::tray(&ui, cx, &root, &output).await
         } else if mode == "--m7-mfa" {
             roadmap::mfa(&ui, cx, &root, &output).await
         } else if mode == "--m7" {
