@@ -2,13 +2,54 @@
 import copy
 import json
 from pathlib import Path
+import re
 import sys
 from tempfile import TemporaryDirectory
+import tomllib
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "packaging"))
 import publish
+
+
+class ReleaseDocumentation(unittest.TestCase):
+    def test_release_links_match_package_names(self):
+        root, version = publish.ROOT, publish.VERSION
+        tag = f"v{version}"
+        manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+        repo = manifest["workspace"]["package"]["repository"]
+        release = f"{repo}/releases"
+        base = f"{release}/download/{tag}/Nexterm-{version}-"
+        packages = {
+            base + label + "." + suffix
+            for label, installer in (("windows-x64", "msi"), ("macos-arm64", "dmg"))
+            for suffix in ("zip", installer)
+        }
+        packages.add(f"{release}/download/{tag}/SHA256SUMS")
+        manifests = {base + label + ".json" for label in ("windows-x64", "macos-arm64")}
+        readme = (root / "README.md").read_text(encoding="utf-8")
+        notes = (root / f"docs/releases/{tag}.md").read_text(encoding="utf-8")
+        self.assertIn(f"]({release}/tag/{tag})", readme)
+        for text, is_release in ((readme, False), (notes, True)):
+            links = re.findall(r"\]\(([^)\s]+)\)", text)
+            downloads = {link for link in links if "/releases/download/" in link}
+            self.assertFalse(packages - downloads, f"missing links: {packages - downloads}")
+            self.assertFalse(downloads - packages - manifests, f"unexpected links: {downloads - packages - manifests}")
+            if is_release:
+                self.assertEqual(downloads, packages | manifests)
+                for link in links:
+                    self.assertTrue(link.startswith(("https://", "mailto:")), link)
+                    if link.startswith(repo + "/blob/"):
+                        self.assertTrue(link.startswith(f"{repo}/blob/{tag}/"), link)
+                        target = link.split("#", 1)[0].removeprefix(f"{repo}/blob/{tag}/")
+                        self.assertTrue((root / target).is_file(), target)
+
+    def test_bundled_guide_points_to_its_release(self):
+        text = (publish.ROOT / "packaging/README.txt").read_text(encoding="utf-8")
+        self.assertEqual(text.splitlines()[0], f"Nexterm {publish.VERSION}")
+        self.assertIn(f"/tree/v{publish.VERSION}\n", text)
+        self.assertIn(f"/blob/v{publish.VERSION}/SECURITY.md", text)
 
 
 class Publishing(unittest.TestCase):
