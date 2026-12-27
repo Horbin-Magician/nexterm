@@ -47,3 +47,18 @@ Windows [Q08](windows-server/87ccea2/q08/summary.txt) 的 10 GiB 和 1 GiB 峰�
 表中差值为 10 GiB 峰值减去 1 GiB 峰值。查看 [Windows 1 GiB](windows-server/672ac75/q08/1GiB/file-large.txt) 和 [Mac 1 GiB](macos-arm64/672ac75/q08/1GiB/file-large.txt) 原始报告。Windows 生成 3,750 个定时输入，成功投递 3,635 个，绘制 1,529 次。Mac 生成 685 个，成功投递 684 个，绘制 658 次。两组都低于 60 FPS。连续输出 12 万行后，[Windows](windows-server/672ac75/quality/output.txt) 和 [Mac](macos-arm64/672ac75/quality/output.txt) 分别保留连续的 100,022 和 100,020 行，均能定位最后一行。
 
 该次独立的 [Windows ZIP 作业](https://github.com/Horbin-Magician/nexterm/actions/runs/52170332154/job/161332021191)在原生另存为对话框关闭后未找到指定的文件。它不计入 32 个桌面场景。后续版本单独验证取消、默认文件名、自定义路径和多选。
+
+## 0d59485 的滚动历史对照
+
+这一构建早于 9d6c20f 和 6c2c8bf。两端各执行两组 72 轮恢复测试，目标间隔 20 秒，每组约 24 分钟。第一组从空历史开始，第二组在 4 个持续连接的窗格各写入 180 行。各组均有含预热在内的 73 个不同文件摘要，只有标签 1 重连，标签 4 传输。每次采样都有 5 个会话、20 个运行时任务，关闭后全部回到 0。
+
+| 平台与作业 | 起始状态 | 历史行数 | 第 9 到 10 轮 RSS 之差 | 首末各六轮中位值（字节） | 变化 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [Windows Server](https://github.com/Horbin-Magician/nexterm/actions/runs/52167803379/job/161322755999) | [空](windows-server/0d59485/q09/cold/) | 0 → 126 | +4,087,808 | 46,071,808 / 19,462,144 | −57.757% |
+| Windows Server | [预填](windows-server/0d59485/q09/warm/) | 163 → 307 | −4,349,952 | 55,113,728 / 19,560,448 | −64.509% |
+| [macOS](https://github.com/Horbin-Magician/nexterm/actions/runs/52167803379/job/161322756003) | [空](macos-arm64/0d59485/q09/cold/) | 0 → 126 | +10,207,232 | 91,611,136 / 104,185,856 | **+13.726%** |
+| macOS | [预填](macos-arm64/0d59485/q09/warm/) | 163 → 307 | +114,688 | 102,113,280 / 103,907,328 | +1.757% |
+
+Mac 空历史组第 10 轮首次滚动时，RSS 增加超过 10 MB，从那时到第 72 轮净增 1,196,032 字节。预填组第 10 轮没有同量级跳升，初始占用比空历史组更高。Windows 的工作集在过程中大幅收缩，降幅不等同于应用主动释放的堆空间。上述区间均不足 72 小时。
+
+[Windows 桌面](windows-server/0d59485/results.tsv)与[Mac 桌面](macos-arm64/0d59485/results.tsv)均为 32/32。两轮 Q08 客户端峰值差分别为 [−0.191 MiB](windows-server/0d59485/q08/summary.txt)和 [+7.547 MiB](macos-arm64/0d59485/q08/summary.txt)。[Windows 10 GiB](windows-server/0d59485/q08/10GiB/file-large.txt)使用稀疏源和服务端，[Mac 10 GiB](macos-arm64/0d59485/q08/10GiB/file-large.txt)使用普通文件，测试服务双向限速 64 MiB/s。完整传输字节数与三端摘要均已核验。
