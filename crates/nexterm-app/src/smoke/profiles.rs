@@ -600,16 +600,33 @@ pub(super) async fn run(mode: &str, ui: &Desk, cx: &mut Cx, root: &Path, out: &P
     until_root(ui, cx, "read profile store", |app| !app.profiles.busy).await?;
     settle(cx).await;
     let step = mode.strip_prefix("--profile-").unwrap();
-    // Every address used by the test driver must match this loopback fixture.
+    // Only the read-only Q06 search fixture uses reserved documentation
+    // addresses. All login scenarios must stay on this loopback server.
     let port: u16 = fs::read_to_string(root.join("port"))?.parse()?;
     ensure!(
-        ui.read_with(cx, |app, _| app.profiles.book.entries().iter().all(|p| p
-            .host
-            == "127.0.0.1"
-            && p.port == port
-            && p.key_path
-                .as_ref()
-                .is_none_or(|path| path.parent() == Some(root))))?,
+        ui.read_with(cx, |app, _| app
+            .profiles
+            .book
+            .entries()
+            .iter()
+            .enumerate()
+            .all(|(i, p)| {
+                let address = if step == "many" {
+                    p.key_path.is_none()
+                        && p.host
+                            == if i % 2 == 0 {
+                                format!("192.0.2.{}", i % 100 + 1)
+                            } else {
+                                format!("edge-{i:04}.test")
+                            }
+                } else {
+                    p.host == "127.0.0.1"
+                        && p.key_path
+                            .as_ref()
+                            .is_none_or(|path| path.parent() == Some(root))
+                };
+                address && p.port == port
+            }))?,
         "not the expected test store"
     );
     match step {
@@ -679,9 +696,14 @@ async fn many(ui: &Desk, cx: &mut Cx, out: &Path) -> Result<()> {
         ("node op2", 100),
         ("group-18", 25),
         ("nothing", 0),
+        ("192.0.2.99", 10),
+        ("edge-0121.test", 1),
+        ("fleet-7", 125),
+        ("值班区 zone-0", 250),
+        ("op2 fleet-2", 25),
     ];
     press(cx, FIND).await?;
-    for round in 0..20 {
+    for round in 0..10 {
         for (case, (query, expected)) in queries.iter().enumerate() {
             cx.update(|w, cx| {
                 ensure!(w.dispatch_keystroke(Keystroke::parse(FIND)?, cx));
@@ -704,6 +726,39 @@ async fn many(ui: &Desk, cx: &mut Cx, out: &Path) -> Result<()> {
                 count == *expected
                     && ui.read_with(cx, |d, cx| d.profiles.search.read(cx).text() == *query)?,
                 "case {case}: painted {count}, expected {expected}"
+            );
+            // Compare exact visible identities and their order independently
+            // of the timed paint callback. A matching count is insufficient.
+            let ids = ui.read_with(cx, |d, cx| {
+                d.profiles
+                    .rows(cx)
+                    .1
+                    .into_iter()
+                    .filter_map(|row| {
+                        if let crate::profiles::ProfileRow::Entry(id) = row {
+                            Some(id.as_u128() - 1)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            })?;
+            let reference = (0u128..1000).filter(|&i| match case {
+                0 => true,
+                1 => i == 971,
+                2 => i % 10 == 2,
+                3 => i / 25 == 18,
+                4 => false,
+                5 => i % 100 == 98,
+                6 => i == 121,
+                7 => i % 8 == 7,
+                8 => i % 4 == 0,
+                9 => i % 10 == 2 && i % 8 == 2,
+                _ => unreachable!(),
+            });
+            ensure!(
+                ids.into_iter().eq(reference),
+                "wrong result order or identity at case {case}"
             );
             writeln!(
                 timings,

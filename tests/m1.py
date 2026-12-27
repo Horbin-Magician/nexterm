@@ -44,17 +44,21 @@ def read_book(root: Path):
 
 async def many_profiles(binary, root, output):
     port = (root / "port").read_text()
-    entries = ["schema_version = 1"]
+    entries = ["schema_version = 2"]
     for i in range(1000):
+        host = f"edge-{i:04}.test" if i % 2 else f"192.0.2.{i % 100 + 1}"
         entries.extend([
             "[[profiles]]",
             f'id = "{uuid.UUID(int=i+1)}"',
             f'name = "节点 node-{i:04}"',
             f'group = "分组 group-{i // 25:02}"',
-            'host = "127.0.0.1"',
+            f'host = "{host}"',
             f"port = {port}",
             f'user = "op{i % 10}"',
             'auth = "password"',
+            f'[details.{uuid.UUID(int=i+1)}]',
+            f'tags = ["fleet-{i % 8}", "基础设施"]',
+            f'notes = "值班区 zone-{i % 4}"',
         ])
     (root / "profiles.toml").write_text("\n".join(entries), encoding="utf-8")
     await launch(binary, "many", root, output)
