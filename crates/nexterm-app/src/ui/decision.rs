@@ -14,6 +14,15 @@ impl DecisionFocus {
         body(id).track_scroll(&self.scroll)
     }
 
+    pub fn select(&mut self, approve: bool) {
+        self.approve = approve;
+        self.pressed = None;
+    }
+
+    pub fn disarm(&mut self) {
+        self.pressed = None;
+    }
+
     pub fn selected(&self, approve: bool) -> bool {
         self.approve == approve
     }

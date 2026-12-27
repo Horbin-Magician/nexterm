@@ -64,6 +64,8 @@ pub(crate) struct Tab {
     pub page: Page,
     pub retry_secret: Entity<Field>,
     pub retry_error: Option<String>,
+    pub(super) retry_focus: crate::ui::DecisionFocus,
+    pub(super) retry_actions: [FocusHandle; 2],
     attempt: Option<Attempt>,
     task: Option<Task<()>>,
     closing: Option<Closing>,
@@ -107,6 +109,10 @@ impl Tab {
             page: Page::Terminal,
             retry_secret: Field::new(cx, 1, "", "", true),
             retry_error: None,
+            retry_focus: Default::default(),
+            retry_actions: std::array::from_fn(|i| {
+                cx.focus_handle().tab_index(i as isize + 2).tab_stop(true)
+            }),
             attempt: None,
             focus,
             _listeners: listeners,
@@ -140,10 +146,11 @@ impl Tab {
             if let Some(key) = &mut self.pending_host {
                 key.focus = Default::default();
             }
-            self.resume_field = self
-                .files
-                .editor_focus(cx)
-                .is_some_and(|f| f.is_focused(window));
+            if self.page == Page::Terminal {
+                self.remember_editor(window, cx);
+            } else {
+                self.retry_focus = Default::default();
+            }
             self.retry_secret.update(cx, |field, cx| {
                 field.take(cx);
             });
@@ -153,6 +160,13 @@ impl Tab {
         }
         self.terminal_activity(window, cx);
         cx.notify();
+    }
+
+    pub(super) fn remember_editor(&mut self, window: &Window, cx: &App) {
+        self.resume_field = self
+            .files
+            .editor_focus(cx)
+            .is_some_and(|f| f.is_focused(window));
     }
 
     pub fn restore_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -193,9 +207,7 @@ impl Tab {
         }
         self.clear_retry(cx);
         self.page = Page::Terminal;
-        if self.foreground {
-            self.focus.focus(window, cx);
-        }
+        self.restore_focus(window, cx);
         self.terminal_activity(window, cx);
         cx.notify();
     }

@@ -126,12 +126,14 @@ impl Tab {
                         .gap(px(3.))
                         .child(div().flex_1().min_w_0().child(editor.field.clone()))
                         .child(
-                            small_button("submit-path", "check")
+                            Button::icon("submit-path", "check")
+                                .build()
                                 .tooltip(hint("前往  Enter"))
                                 .on_click(cx.listener(|ui, _, w, cx| ui.submit_file_edit(w, cx))),
                         )
                         .child(
-                            small_button("cancel-path", "close")
+                            Button::icon("cancel-path", "close")
+                                .build()
                                 .tooltip(hint("取消  Esc"))
                                 .on_click(cx.listener(|ui, _, w, cx| ui.close_editor(w, cx))),
                         ),

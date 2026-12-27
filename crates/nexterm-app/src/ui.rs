@@ -27,7 +27,7 @@ pub mod shortcut;
 pub mod status;
 mod theme;
 
-pub use button::{Button, button, small_button};
+pub use button::Button;
 pub use decision::DecisionFocus;
 pub use hint::hint;
 pub use metrics::MONO;

@@ -11,10 +11,6 @@ use crate::{
     ui::*,
 };
 
-fn action(id: &'static str, label: &'static str, primary: bool) -> Stateful<Div> {
-    Button::new(id, label).compact().primary(primary).build()
-}
-
 fn heading(op: &Operation, title: &'static str, color: u32) -> Div {
     let glyph = if matches!(op, Operation::Upload { .. }) {
         "upload"
@@ -260,11 +256,14 @@ impl Tab {
                         .justify_end()
                         .gap(px(7.))
                         .child(
-                            action("cancel-rename", "取消", false)
+                            Button::new("cancel-rename", "取消")
+                                .compact()
                                 .on_click(cx.listener(|ui, _, w, cx| ui.close_editor(w, cx))),
                         )
                         .child(
-                            action("submit-rename", "确认另存", true)
+                            Button::new("submit-rename", "确认另存")
+                                .compact()
+                                .primary(true)
                                 .on_click(cx.listener(|ui, _, w, cx| ui.submit_file_edit(w, cx))),
                         ),
                 );

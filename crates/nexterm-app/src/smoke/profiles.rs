@@ -424,12 +424,19 @@ async fn test_password(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Resul
     capture(cx, out, "closed.png").await?;
     retry_prompt(ui, cx).await?;
     capture(cx, out, "reconnect.png").await?;
+    for key in ["tab", "tab", "tab"] {
+        press(cx, key).await?;
+    }
+    ensure!(ui.update_in(cx, |t, w, cx| {
+        t.retry_secret.read(cx).clone_focus().is_focused(w)
+    })?);
     press(cx, "enter").await?;
     ensure!(
         ui.read_with(cx, |app, _| app.retry_error.is_some()
             && app.session.is_none())?,
         "submitted empty retry password"
     );
+    capture(cx, out, "retry-required.png").await?;
     text(cx, "not-the-test-secret").await?;
     press(cx, "enter").await?;
     until(ui, cx, "rejected login", |app| {

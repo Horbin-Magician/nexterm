@@ -181,16 +181,3 @@ impl Button {
             })
     }
 }
-
-pub fn button(
-    id: &'static str,
-    glyph: &'static str,
-    label: &'static str,
-    primary: bool,
-) -> Stateful<Div> {
-    Button::new(id, label).glyph(glyph).primary(primary).build()
-}
-
-pub fn small_button(id: &'static str, glyph: &'static str) -> Stateful<Div> {
-    Button::icon(id, glyph).build()
-}

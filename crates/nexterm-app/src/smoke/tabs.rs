@@ -279,6 +279,23 @@ async fn isolation(desk: &Desk, cx: &mut Cx, tabs: &[Ui; 5], out: &Path) -> Resu
     selected(desk, cx, TabId(1))?;
     press(cx, ADDRESS).await?;
     text(cx, "/log").await?;
+    click(cx, Target::Button("reconnect")).await?;
+    press(cx, "shift-tab").await?;
+    capture(cx, out, "retry-action.png").await?;
+    press(cx, "enter").await?;
+    super::release(cx, "enter")?;
+    ensure!(
+        a.update_in(cx, |t, w, _| t.page == crate::tab::Page::Reconnect
+            && t.retry_actions[1].is_focused(w))?,
+        "a focused reconnect button bypassed explicit approval"
+    );
+    press(cx, "shift-tab").await?;
+    super::activate(cx).await?;
+    ensure!(
+        a.update_in(cx, |t, w, cx| t.page == crate::tab::Page::Terminal
+            && t.files.editor_focus(cx).is_some_and(|f| f.is_focused(w)))?,
+        "cancelled reconnect lost path draft or focus"
+    );
     click(cx, Target::Button("toggle-files")).await?;
     settle(cx).await;
     super::targets::check_workspace(cx, false)?;

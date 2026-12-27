@@ -348,6 +348,7 @@ impl Tab {
         if !window.is_window_active() {
             self.files.blur_details();
             self.files.disarm();
+            self.retry_focus.disarm();
         }
         if !window.is_window_active()
             && let Some(paste) = &mut self.surface.pending_paste

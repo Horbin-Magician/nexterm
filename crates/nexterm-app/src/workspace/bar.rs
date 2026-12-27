@@ -352,7 +352,8 @@ impl Workspace {
                     tip.push_str(&format!("\n#{} · {reason}", t.id.0));
                 }
             }
-            small_button(id, glyph)
+            Button::icon(id, glyph)
+                .build()
                 .relative()
                 .tooltip(hint(tip))
                 .map(smoke_target!(Button(id)))
@@ -408,7 +409,8 @@ impl Workspace {
             )
             .child(
                 group.child(
-                    small_button("new-tab", "plus")
+                    Button::icon("new-tab", "plus")
+                        .build()
                         .map(smoke_target!(Button("new-tab")))
                         .tooltip(hint(shortcut::NEW_TAB))
                         .on_click(cx.listener(|ui, _, w, cx| ui.show_profiles(w, cx))),

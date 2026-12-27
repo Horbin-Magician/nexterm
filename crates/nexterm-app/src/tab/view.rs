@@ -11,7 +11,15 @@ impl Tab {
         if !self.foreground || self.blocked() {
             return;
         }
-        if self.detail_up(e, w, cx) || self.tool_up(e, w, cx) {
+        if self.page == Page::Reconnect {
+            if let Some(approve) = self.retry_focus.up(e)
+                && self.retry_actions[usize::from(approve)].is_focused(w)
+            {
+                self.answer_retry(approve, w, cx);
+                w.prevent_default();
+                cx.stop_propagation();
+            }
+        } else if self.detail_up(e, w, cx) || self.tool_up(e, w, cx) {
             w.prevent_default();
             cx.stop_propagation();
         } else if let Some(key) = &mut self.pending_host {
@@ -121,7 +129,10 @@ impl Tab {
                         .ghost()
                         .primary(closed)
                         .focused(self.files.tool_focused(Tool::Reconnect))
-                        .on_click(cx.listener(|ui, _, w, cx| ui.reconnect(w, cx))),
+                        .on_click(cx.listener(|ui, _, w, cx| ui.reconnect(w, cx)))
+                        // Don't let the enclosing terminal steal the editor's
+                        // focus before the prompt records where to return.
+                        .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default()),
                 )
             })
             .when(!closed, |s| {
@@ -294,7 +305,7 @@ impl Render for Tab {
             .on_key_down(cx.listener(Self::key_down))
             .on_key_up(cx.listener(Self::tab_key_up));
         match self.page {
-            Page::Reconnect => return root.child(self.retry_view(cx)),
+            Page::Reconnect => return root.child(self.retry_view(window, cx)),
             Page::Terminal => {}
         }
         let root = match self.phase {
