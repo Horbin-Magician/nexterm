@@ -13,6 +13,8 @@ import time
 import tomllib
 import zipfile
 
+import window_check
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
@@ -71,6 +73,13 @@ def common(destination):
     (destination / "version.json").write_text(json.dumps(metadata(), indent=2) + "\n", encoding="utf-8")
 
 
+def verify_resources(origin, packaged):
+    for name in ["LICENSE", "THIRD-PARTY-NOTICES.txt", "README.txt", "version.json"]:
+        file = packaged / name
+        if file.is_symlink() or sha(file) != sha(origin / name):
+            raise ValueError(f"packaged file changed: {name}")
+
+
 def windows(tmp, binary):
     source = tmp / "Nexterm"
     source.mkdir()
@@ -86,6 +95,8 @@ def windows(tmp, binary):
     version(extracted)
     if sha(extracted) != sha(binary):
         raise ValueError("packaged executable changed")
+    verify_resources(source, extracted.parent)
+    window_check.exercise(extracted)
     # WiX 3 is available on GitHub's windows-2025 image. Developers can set WIX_BIN.
     wix = Path(os.getenv("WIX_BIN", Path(os.environ.get("WIX", r"C:\Program Files (x86)\WiX Toolset v3.14")) / "bin"))
     obj = tmp / "Nexterm.wixobj"
@@ -95,7 +106,7 @@ def windows(tmp, binary):
         "-out", obj, HERE / "Nexterm.wxs")
     run(wix / "light.exe", "-nologo", "-spdb", "-out", installer, obj)
     # Only exercise a real install on a disposable hosted CI machine.
-    if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted":
+    if window_check.hosted():
         destination = Path(os.environ["LOCALAPPDATA"]) / "Nexterm/nexterm.exe"
         if destination.exists():
             raise RuntimeError("unexpected pre-existing installation")
@@ -114,6 +125,8 @@ def windows(tmp, binary):
                     raise ValueError("missing optional SSH handler")
             if sha(destination) != sha(binary):
                 raise ValueError("MSI executable mismatch")
+            verify_resources(source, destination.parent)
+            window_check.exercise(destination)
         finally:
             run("msiexec.exe", "/x", installer, "/qn", "/norestart")
         if destination.exists():
@@ -125,14 +138,15 @@ def windows(tmp, binary):
             pass
         else:
             raise RuntimeError("MSI left an SSH handler behind")
+        window_check.preserved()
     return [archive, installer]
 
 
 def mac(tmp, binary):
     if subprocess.check_output(["lipo", "-archs", binary], text=True).strip() != "arm64":
         raise ValueError("expected arm64 binary")
-    mount = tmp / "volume"
-    app = mount / "Nexterm.app"
+    staging = tmp / "dmg-source"
+    app = staging / "Nexterm.app"
     contents = app / "Contents"
     resources = contents / "Resources"
     resources.mkdir(parents=True)
@@ -166,11 +180,17 @@ def mac(tmp, binary):
     extracted = tmp / "test/Nexterm.app"
     run("codesign", "--verify", "--strict", extracted)
     version(extracted / executable)
-    (mount / "Applications").symlink_to("/Applications")
+    if sha(extracted / executable) != sha(app / executable):
+        raise ValueError("ZIP executable differs from the signed app")
+    verify_resources(resources, extracted / "Contents/Resources")
+    window_check.exercise(extracted / executable)
+    (staging / "Applications").symlink_to("/Applications")
     dmg = DIST / f"{BASE}.dmg"
-    run("hdiutil", "create", "-ov", "-volname", "Nexterm", "-srcfolder", mount, "-format", "UDZO", dmg)
+    run("hdiutil", "create", "-ov", "-volname", "Nexterm", "-srcfolder", staging, "-format", "UDZO", dmg)
     disk_image("verify", dmg)
-    volume = tmp / "volume"
+    # A new, empty mount point. Never hide the reference app under
+    # the mounted image or compare a file to itself.
+    volume = tmp / "dmg-readonly"
     volume.mkdir()
     disk_image("attach", dmg, "-readonly", "-nobrowse", "-mountpoint", volume)
     try:
@@ -179,8 +199,17 @@ def mac(tmp, binary):
         version(delivered / executable)
         if sha(delivered / executable) != sha(app / executable):
             raise ValueError("DMG executable differs from the signed app")
+        verify_resources(resources, delivered / "Contents/Resources")
         if (volume / "Applications").readlink() != Path("/Applications"):
             raise ValueError("missing Applications link")
+        if window_check.hosted():
+            with tempfile.TemporaryDirectory(prefix="nexterm-copy-") as folder:
+                installed = Path(folder) / "Applications/Nexterm.app"
+                installed.parent.mkdir()
+                run("ditto", delivered, installed)
+                run("codesign", "--verify", "--strict", installed)
+                window_check.exercise(installed / executable)
+            window_check.preserved()
     finally:
         disk_image("detach", volume)
     return [archive, dmg]
@@ -197,6 +226,7 @@ def main():
     binary = Path(os.getenv("CARGO_TARGET_DIR", ROOT / "target")).resolve() / "release"
     binary /= "nexterm.exe" if WIN else "nexterm"
     version(binary)
+    window_check.initialize()
     DIST.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="nexterm-package-") as directory:
         artifacts = (windows if WIN else mac)(Path(directory), binary)
