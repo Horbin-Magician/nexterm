@@ -1,21 +1,17 @@
 use std::{sync::Arc, time::Duration};
 
+use crate::terminal_io::{Reader, TerminalIo, Writer};
 use anyhow::{Context, Result, bail, ensure};
-use nexterm_terminal::{Codec, Terminal};
+use nexterm_terminal::Terminal;
 use russh::{
     Channel, ChannelMsg, Disconnect, client,
     keys::{self, PrivateKeyWithHashAlg},
 };
-use tokio::{
-    sync::{mpsc, watch},
-    time::{Instant, sleep_until, timeout},
-};
+use tokio::{sync::mpsc, time::timeout};
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
-use crate::{
-    Auth, Connection, Event, Frame, Input, Key, Size, ViewAction, Worker, sftp, trust::Verifier,
-};
+use crate::{Auth, Connection, Event, Size, Worker, sftp, trust::Verifier};
 
 pub(super) type Client = client::Handle<Verifier>;
 type Shell = Channel<client::Msg>;
@@ -205,8 +201,9 @@ async fn drive(
         &done,
     );
     tokio::pin!(files);
+    let (read, write) = channel.split();
     let result = tokio::select! {
-        result = io.run(channel, prefix, &mut terminal) => Some(result),
+        result = io.run(Reader::Remote(read),Writer::Remote(write), prefix, &mut terminal) => Some(result),
         _ = &mut files => None,
         _ = stop.cancelled() => {
             let _ = timeout(Duration::from_secs(4), &mut files).await;
@@ -228,142 +225,4 @@ async fn drive(
         }
     }
     result
-}
-
-struct TerminalIo {
-    encoding: crate::Encoding,
-    input: mpsc::Receiver<Input>,
-    sizes: watch::Receiver<Size>,
-    visible: watch::Receiver<bool>,
-    frames: watch::Sender<Option<Arc<Frame>>>,
-    events: mpsc::Sender<Event>,
-}
-
-impl TerminalIo {
-    async fn run(mut self, channel: Shell, prefix: Vec<u8>, term: &mut Terminal) -> Result<()> {
-        let (mut read, write) = channel.split();
-        let (tx, mut rx) = mpsc::channel::<Vec<u8>>(32);
-        let writer = async {
-            while let Some(bytes) = rx.recv().await {
-                write.data_bytes(bytes).await?;
-            }
-            Ok::<_, anyhow::Error>(())
-        };
-        tokio::pin!(writer);
-
-        let mut codec = Codec::new(self.encoding);
-        let initial = term.feed(&codec.decode(&prefix, false));
-        if !initial.is_empty() {
-            tx.send(initial).await?;
-        }
-        let mut dirty = true;
-        let mut next_paint = Instant::now();
-        loop {
-            let visible = *self.visible.borrow_and_update();
-            if dirty && visible && Instant::now() >= next_paint {
-                self.frames.send_replace(Some(Arc::new(term.frame())));
-                dirty = false;
-                // A key echo and its command result can arrive in separate
-                // packets. Let both fit inside a 60 Hz display interval.
-                next_paint = Instant::now() + Duration::from_millis(8);
-            }
-            let sync = term.sync_deadline().map(Instant::from_std);
-            let bytes = tokio::select! {
-                status = &mut writer => return status,
-                _ = sleep_until(next_paint), if dirty && visible => continue,
-                changed = self.visible.changed() => {
-                    if changed.is_err() { return Ok(()); }
-                    continue;
-                }
-                _ = sleep_until(sync.unwrap_or(next_paint)), if sync.is_some() => {
-                    dirty = true;
-                    term.finish_sync()
-                }
-                msg = read.wait() => match msg {
-                    Some(ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. }) => {
-                        dirty = true;
-                        term.feed(&codec.decode(&data, false))
-                    }
-                    Some(ChannelMsg::Eof | ChannelMsg::Close) => {
-                        term.feed(&codec.decode(&[], true));
-                        term.finish_sync();
-                        self.frames.send_replace(Some(Arc::new(term.frame())));
-                        return Ok(());
-                    }
-                    None => bail!("SSH 连接意外中断"),
-                    _ => continue,
-                },
-                changed = self.sizes.changed() => {
-                    if changed.is_err() { return Ok(()); }
-                    let new_size = *self.sizes.borrow_and_update();
-                    term.resize(new_size);
-                    write.window_change(new_size.cols().into(), new_size.rows().into(), 0, 0).await?;
-                    dirty = true;
-                    continue;
-                }
-                command = self.input.recv() => {
-                    let Some(input) = command else { return Ok(()); };
-                    // The PTY owns echo. Painting the unchanged grid for
-                    // every key would delay the actual reply by a frame.
-                    // The worker can be ahead of the last drawn frame. Check the
-                    // live VT state again immediately before encoding the paste.
-                    if let Input::Paste { expected, .. } = &input
-                        && !term.mode().same_paste_mode(*expected)
-                    {
-                        let _ = self.events.try_send(Event::PasteCancelled);
-                        continue;
-                    }
-                    if matches!(input, Input::Text(_) | Input::Key { .. } | Input::Paste { .. }) {
-                        dirty |= term.bottom();
-                        dirty |= term.view(ViewAction::Clear);
-                    }
-                    match input {
-                        Input::View(action) => {
-                            dirty |= term.view(action);
-                            continue;
-                        }
-                        Input::Snapshot(reply) => {
-                            let doc = term.snapshot(|| reply.is_closed());
-                            let _ = reply.send(doc);
-                            continue;
-                        }
-                        Input::Copy(reply) => {
-                            let _ = reply.send(term.selected_text());
-                            continue;
-                        }
-                        Input::Focus(active) if term.mode().focus_reporting => {
-                            if active { b"\x1b[I".to_vec() } else { b"\x1b[O".to_vec() }
-                        }
-                        Input::Focus(_) => continue,
-                        Input::Mouse(event) => term.mode().mouse_bytes(event),
-                        Input::Text(text) => {
-                            let Some(data) = self.encoding.encode(&text) else {
-                                let _ = self.events.send(Event::Unrepresentable(self.encoding)).await;
-                                continue;
-                            };
-                            data
-                        }
-                        Input::Paste { text, .. } => {
-                            let bytes = term.mode().paste(&text);
-                            let Some(data) = self.encoding.encode(std::str::from_utf8(&bytes)?) else {
-                                let _ = self.events.send(Event::Unrepresentable(self.encoding)).await;
-                                continue;
-                            };
-                            data
-                        }
-                        Input::Key { name, ctrl, alt, shift } => {
-                            term.mode().encode(Key { name:&name, ctrl, alt, shift }).unwrap_or_default()
-                        }
-                    }
-                }
-            };
-            if !bytes.is_empty() {
-                // Keep the writer polled even when the bounded queue is full.
-                tokio::select! {
-                    sent = tx.send(bytes) => sent?,
-                    status = &mut writer => return status,
-                }
-            }
-        }
-    }
 }

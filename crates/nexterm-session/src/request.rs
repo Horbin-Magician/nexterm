@@ -166,6 +166,7 @@ impl Session {
         operation: Operation,
         collision: Collision,
     ) -> Result<FileTicket> {
+        ensure!(!self.local, "本地终端不提供 SFTP");
         ensure!(!self.stop.is_cancelled(), "文件服务已关闭");
         let ticket = FileTicket::new(self.stop.child_token());
         let request = FileRequest {

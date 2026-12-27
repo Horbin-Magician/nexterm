@@ -281,7 +281,7 @@ fn suggestion(name: &str) -> &str {
 
 impl Tab {
     fn browse_available(&self) -> bool {
-        self.phase == Phase::Live && !self.blocked() && !self.files.picking
+        self.local.is_none() && self.phase == Phase::Live && !self.blocked() && !self.files.picking
     }
 
     fn files_available(&self) -> bool {

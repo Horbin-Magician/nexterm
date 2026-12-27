@@ -1125,3 +1125,77 @@ async fn changing_sources_do_not_publish_a_mixed_version() {
     session.close();
     closed(&mut events).await.unwrap();
 }
+
+/// Q07. Keep the other 49 terminals live throughout a real TCP reset.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "run python tests/m0.py"]
+async fn fifty_independent_shells_release_their_transports() {
+    let peers = [Peer::start(false), Peer::start(false)];
+    let runtime = Handle::current();
+    let baseline = runtime.metrics().num_alive_tasks();
+    let started = Instant::now();
+    let mut jobs = (0..50)
+        .map(|i| start(peers[i % 2].config()))
+        .collect::<Vec<_>>();
+    for (i, (session, updates)) in jobs.iter_mut().enumerate() {
+        reply(updates, "你好 123").await;
+        send(session, &format!("echo owner-{i:02}"));
+    }
+    for (i, (_, updates)) in jobs.iter_mut().enumerate() {
+        let Event::Frame(frame) = wait(
+            updates,
+            |event| matches!(event,Event::Frame(f) if f.text().contains("reply=owner-")),
+        )
+        .await
+        else {
+            unreachable!()
+        };
+        let output = frame.text();
+        assert!(output.contains(&format!("reply=owner-{i:02}")));
+        assert_eq!(output.matches("reply=owner-").count(), 1);
+    }
+    let live = runtime.metrics().num_alive_tasks();
+    let (dropped, mut events) = jobs.remove(0);
+    send(&dropped, "drop-connection");
+    assert!(closed(&mut events).await.is_err());
+    drop((dropped, events));
+    for (i, (session, _)) in jobs.iter().enumerate() {
+        send(session, &format!("echo after-{:02}", i + 1));
+    }
+    for (i, (_, events)) in jobs.iter_mut().enumerate() {
+        let Event::Frame(frame) = wait(
+            events,
+            |event| matches!(event,Event::Frame(f) if f.text().contains("reply=after-")),
+        )
+        .await
+        else {
+            unreachable!()
+        };
+        assert!(frame.text().contains(&format!("reply=after-{:02}", i + 1)));
+        assert_eq!(frame.text().matches("reply=after-").count(), 1);
+    }
+    for (session, _) in &jobs {
+        session.close();
+    }
+    for (_, mut updates) in jobs {
+        closed(&mut updates).await.unwrap();
+    }
+    for peer in &peers {
+        peer.wait_disconnected(25).await;
+        assert_eq!(peer.count("connection"), 25);
+        assert_eq!(peer.count("shell"), 25);
+        assert_eq!(peer.count("disconnected"), 25);
+    }
+    timeout(Duration::from_secs(8), async {
+        while runtime.metrics().num_alive_tasks() > baseline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("session tasks not released");
+    eprintln!(
+        "Q07 50 sessions, 49 survived reset, tasks {baseline} -> {live} -> {}, elapsed {:?}",
+        runtime.metrics().num_alive_tasks(),
+        started.elapsed()
+    );
+}

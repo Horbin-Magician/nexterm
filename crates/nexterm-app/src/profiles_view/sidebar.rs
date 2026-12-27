@@ -71,6 +71,7 @@ impl Workspace {
                     )
                 },
             )
+            .child(self.local_button(cx))
             .child(
                 Button::new("new-profile", "新建")
                     .glyph("plus")

@@ -1,10 +1,13 @@
 //! SSH connection, shell and SFTP workers shared by GUI and integration tests.
 
+mod local;
+pub use local::{LocalProgram, LocalShell};
 pub mod profile;
 mod request;
 pub mod settings;
 mod sftp;
 mod ssh;
+mod terminal_io;
 mod transfer;
 mod trust;
 
@@ -160,6 +163,7 @@ pub struct Session {
     browsing: watch::Sender<Option<FileRequest>>,
     files: mpsc::Sender<FileRequest>,
     stop: CancellationToken,
+    local: bool,
 }
 
 pub struct Updates {
@@ -183,6 +187,11 @@ impl Updates {
             }
         }
     }
+}
+
+enum Backend {
+    Remote(Connection),
+    Local(LocalShell),
 }
 
 struct Worker {
@@ -209,6 +218,32 @@ impl Session {
         terminal: TerminalOptions,
     ) -> Result<(Self, Updates)> {
         config.validate()?;
+        Ok(Self::spawn(
+            runtime,
+            Backend::Remote(config),
+            size,
+            terminal,
+        ))
+    }
+
+    pub fn start_local(
+        runtime: &Handle,
+        shell: LocalShell,
+        size: Size,
+        mut terminal: TerminalOptions,
+    ) -> (Self, Updates) {
+        // ConPTY emits UTF-8 even when a console application uses another code page.
+        terminal.encoding = Encoding::Utf8;
+        Self::spawn(runtime, Backend::Local(shell), size, terminal)
+    }
+
+    fn spawn(
+        runtime: &Handle,
+        backend: Backend,
+        size: Size,
+        terminal: TerminalOptions,
+    ) -> (Self, Updates) {
+        let local = matches!(backend, Backend::Local(_));
         let (input, keys) = mpsc::channel(256);
         let (size, dimensions) = watch::channel(size);
         let (visible, visibility) = watch::channel(true);
@@ -229,11 +264,15 @@ impl Session {
             stop: stop.clone(),
         };
         runtime.spawn(async move {
-            let result = ssh::run(config, worker).await;
+            let result = match backend {
+                Backend::Remote(config) => ssh::run(config, worker).await,
+                Backend::Local(shell) => local::run(shell, worker).await,
+            };
             let _ = events.send(Event::Closed(result)).await;
         });
-        Ok((
+        (
             Self {
+                local,
                 input,
                 size,
                 visible,
@@ -246,7 +285,7 @@ impl Session {
                 frames: frame_rx,
                 frames_open: true,
             },
-        ))
+        )
     }
 
     pub fn send(&self, input: Input) -> Result<()> {

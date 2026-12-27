@@ -186,6 +186,9 @@ impl Explorer {
 
 impl Tab {
     pub(crate) fn has_files_toggle(&self) -> bool {
+        if self.local.is_some() {
+            return false;
+        }
         self.phase == Phase::Live
             || (self.phase == Phase::Closed
                 && (self.files.directory.is_some() || self.files.report.is_some()))

@@ -35,7 +35,7 @@ impl Tab {
             self.page = Page::Reconnect;
             self.surface.reset_input();
             self.terminal_activity(window, cx);
-            self.retry_secret.read(cx).clone_focus().focus(window, cx);
+            self.restore_focus(window, cx);
             cx.notify();
         } else {
             self.files.dismiss_editor();
@@ -45,6 +45,11 @@ impl Tab {
 
     pub(super) fn confirm_reconnect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.blocked() || self.page != Page::Reconnect {
+            return;
+        }
+        if self.local.is_some() {
+            self.show_terminal(window, cx);
+            self.replace_session(Zeroizing::default(), window, cx);
             return;
         }
         let target = &mut self.target;
@@ -59,7 +64,7 @@ impl Tab {
                 .to_string(),
             );
             self.retry_focus = Default::default();
-            self.retry_secret.read(cx).clone_focus().focus(window, cx);
+            self.restore_focus(window, cx);
             cx.notify();
             return;
         }
@@ -85,7 +90,9 @@ impl Tab {
         let target = &self.target;
         let profile = &target.profile;
         let active = self.session.is_some();
-        let message = if self.files.committing() {
+        let message = if self.local.is_some() {
+            "将结束当前本地进程并重新启动，未保存的内容可能丢失。".into()
+        } else if self.files.committing() {
             format!(
                 "将等待当前文件提交，取消 {} 项排队任务，再重新连接。",
                 self.files.waiting_count()
@@ -145,7 +152,9 @@ impl Tab {
         col().size_full().items_center().justify_center().child(
             decision::panel("retry-title", 456., "refresh", ACCENT, "重新连接")
                 .child(details)
-                .child(form::labeled(label, &self.retry_secret, false, w, cx).flex_shrink_0())
+                .when(self.local.is_none(), |s| {
+                    s.child(form::labeled(label, &self.retry_secret, false, w, cx).flex_shrink_0())
+                })
                 .when_else(
                     cancel_focus.is_focused(w) || confirm_focus.is_focused(w),
                     |s| s.child(decision::help()),

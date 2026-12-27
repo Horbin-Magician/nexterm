@@ -216,6 +216,7 @@ impl Workspace {
                             .read(cx);
                         SavedPane {
                             profile: t.target.profile.id,
+                            local_program: t.local.as_ref().map(|l| l.program.label.clone()),
                             files_hidden: t.files.hidden,
                             files_width: t.files_width,
                         }
@@ -254,7 +255,31 @@ impl Workspace {
         self.leave(w, cx);
         for saved in layout.groups {
             let tree = saved.tree.map(&mut |pane| {
-                let item = self.profiles.book.get(pane.profile);
+                if let Some(label) = &pane.local_program
+                    && let Some(program) = nexterm_session::LocalProgram::available()
+                        .into_iter()
+                        .find(|p| p.label == *label)
+                {
+                    let tab = self.create_pane(
+                        super::tools::local::target(&program, pane.profile),
+                        w,
+                        cx,
+                    );
+                    return tab.update(cx, |t, _| {
+                        t.local = Some(nexterm_session::LocalShell {
+                            program,
+                            directory: None,
+                            clean_start: true,
+                        });
+                        t.files.hidden = true;
+                        t.id
+                    });
+                }
+                let item = self
+                    .profiles
+                    .book
+                    .get(pane.profile)
+                    .filter(|_| pane.local_program.is_none());
                 let missing = item.is_none();
                 let profile = item.cloned().unwrap_or_else(|| Profile {
                     id: pane.profile,

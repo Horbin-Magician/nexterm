@@ -19,6 +19,8 @@ async def check(args):
         async with fixture(root):
             if args.suite == "m6":
                 (root / "moving.bin").write_bytes(b"M" * (16 * 1024 * 1024))
+            if args.suite == "m7":
+                (root / "本地 目录").mkdir()
             proc = subprocess.Popen([binary, "--" + args.suite, root, output])
             try:
                 code = await asyncio.to_thread(proc.wait, timeout=120)
@@ -49,12 +51,14 @@ async def check(args):
                 await asyncio.to_thread(subprocess.run, [binary, "--m6-restore", root, output], timeout=40, check=True)
                 assert (root / "restore.passed").is_file()
                 assert (root / "events").read_text().splitlines().count("connection") == 4
+            if args.suite == "m7":
+                assert not (root / "events").exists()
             print("PASS", marker.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=["m5","m6"])
+    parser.add_argument("suite", choices=["m5", "m6", "m7"])
     parser.add_argument("--release", action="store_true")
     options = parser.parse_args()
     subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke"] +

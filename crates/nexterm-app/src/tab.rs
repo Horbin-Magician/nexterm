@@ -77,6 +77,7 @@ pub(crate) struct Tab {
     pub(crate) observers: Option<(Subscription, Subscription)>,
     runtime: Handle,
     pub target: Target,
+    pub(crate) local: Option<nexterm_session::LocalShell>,
     pub page: Page,
     pub retry_secret: Entity<Field>,
     pub retry_error: Option<String>,
@@ -124,6 +125,7 @@ impl Tab {
             target,
             foreground: false,
             production: false,
+            local: None,
             sibling_visible: false,
             split: false,
             files_width: None,
@@ -209,7 +211,11 @@ impl Tab {
             return;
         }
         if self.page == Page::Reconnect {
-            self.retry_secret.read(cx).clone_focus().focus(window, cx);
+            if self.local.is_some() {
+                self.retry_actions[0].focus(window, cx);
+            } else {
+                self.retry_secret.read(cx).clone_focus().focus(window, cx);
+            }
         } else if self.find_open() {
             self.focus_find(window, cx);
         } else if self.resume_field
@@ -223,6 +229,9 @@ impl Tab {
     }
 
     pub(super) fn toggle_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.local.is_some() {
+            return;
+        }
         self.files.hidden = !self.files.hidden;
         if self.foreground {
             if !self.files.hidden
@@ -261,18 +270,26 @@ impl Tab {
         }
         self.generation += 1;
         let generation = self.generation;
-        let result = self
-            .target
-            .profile
-            .connection(secret, self.target.trust.clone())
-            .and_then(|config| {
-                Session::start_with(
-                    &self.runtime,
-                    config,
-                    self.surface.size.unwrap_or(GridSize::new(90, 26)),
-                    self.surface.style.terminal(),
-                )
-            });
+        let result = if let Some(shell) = &self.local {
+            Ok(Session::start_local(
+                &self.runtime,
+                shell.clone(),
+                self.surface.size.unwrap_or(GridSize::new(90, 26)),
+                self.surface.style.terminal(),
+            ))
+        } else {
+            self.target
+                .profile
+                .connection(secret, self.target.trust.clone())
+                .and_then(|config| {
+                    Session::start_with(
+                        &self.runtime,
+                        config,
+                        self.surface.size.unwrap_or(GridSize::new(90, 26)),
+                        self.surface.style.terminal(),
+                    )
+                })
+        };
         let (session, mut updates) = match result {
             Ok(pair) => pair,
             Err(error) => {
@@ -424,14 +441,21 @@ impl Tab {
                     self.split || self.surface.prefer_terminal_only(window)
                 };
                 self.files.connected(attempt.retry);
-                self.files.hidden = hidden && !self.files.needs_decision();
-                self.surface.encoding = self.surface.style.terminal().encoding;
+                self.files.hidden =
+                    self.local.is_some() || (hidden && !self.files.needs_decision());
+                self.surface.encoding = if self.local.is_some() {
+                    nexterm_session::Encoding::Utf8
+                } else {
+                    self.surface.style.terminal().encoding
+                };
                 self.surface.reset_session();
                 if self.foreground {
                     self.focus.focus(window, cx);
                 }
                 self.terminal_activity(window, cx);
-                self.list_directory(".".into());
+                if self.local.is_none() {
+                    self.list_directory(".".into());
+                }
             }
             Event::ShellExited => {
                 self.phase = Phase::Finishing;

@@ -231,7 +231,9 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003):
         process.exit(0)
 
     listener = await asyncssh.create_server(
-        Server, "127.0.0.1", 0, server_host_keys=[host_key], process_factory=shell,
+        # Q07 starts 25 local sessions per fixture simultaneously. The
+        # default MaxStartups begins randomly dropping connections at 10.
+        Server, "127.0.0.1", 0, server_host_keys=[host_key], process_factory=shell, max_startups=32,
         sftp_factory=None if deny_sftp else Files, allow_scp=False, encoding="utf-8",
     )
     async with listener:

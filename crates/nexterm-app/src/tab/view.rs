@@ -67,29 +67,42 @@ impl Tab {
                         .child(format!("#{}", self.id.0)),
                 )
             })
-            .child(
-                row()
-                    .id("connection-target")
-                    .min_w_0()
-                    .gap(px(8.))
-                    .h(px(28.))
-                    .px(px(4.))
-                    .map(smoke_target!(Button("connection-target")))
-                    .rounded(px(4.))
-                    .hover(|s| s.bg(rgb(HOVER)))
-                    .cursor_pointer()
-                    .tooltip(hint(format!(
-                        "#{} · {} · 查看连接详情",
-                        self.id.0,
-                        endpoint::full(profile)
-                    )))
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(icon("server", SUBTLE, 14.))
-                    .child(endpoint::inline(profile, false))
-                    .when(self.files.tool_focused(Tool::Endpoint), |s| {
-                        s.child(decision::ring(metrics::COMPACT_RADIUS, false))
-                    })
-                    .on_click(self.tool_click(Tool::Endpoint, cx)),
+            .when_else(
+                self.local.is_some(),
+                |s| {
+                    s.child(icon("terminal", SUBTLE, 14.)).child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .child(format!("本机  ·  {}", profile.name)),
+                    )
+                },
+                |s| {
+                    s.child(
+                        row()
+                            .id("connection-target")
+                            .min_w_0()
+                            .gap(px(8.))
+                            .h(px(28.))
+                            .px(px(4.))
+                            .map(smoke_target!(Button("connection-target")))
+                            .rounded(px(4.))
+                            .hover(|s| s.bg(rgb(HOVER)))
+                            .cursor_pointer()
+                            .tooltip(hint(format!(
+                                "#{} · {} · 查看连接详情",
+                                self.id.0,
+                                endpoint::full(profile)
+                            )))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(icon("server", SUBTLE, 14.))
+                            .child(endpoint::inline(profile, false))
+                            .when(self.files.tool_focused(Tool::Endpoint), |s| {
+                                s.child(decision::ring(metrics::COMPACT_RADIUS, false))
+                            })
+                            .on_click(self.tool_click(Tool::Endpoint, cx)),
+                    )
+                },
             )
             .when(!self.split || !live, |s| {
                 s.child(

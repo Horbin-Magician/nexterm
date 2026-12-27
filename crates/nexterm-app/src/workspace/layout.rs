@@ -178,6 +178,8 @@ impl Group {
 #[serde(deny_unknown_fields)]
 pub(crate) struct SavedPane {
     pub profile: ProfileId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_program: Option<String>,
     pub files_hidden: bool,
     pub files_width: Option<u16>,
 }
@@ -214,6 +216,10 @@ impl Tree<SavedPane> {
             Self::Pane { value } => {
                 ensure!(
                     !value.profile.is_nil()
+                        && value
+                            .local_program
+                            .as_ref()
+                            .is_none_or(|s| s.len() <= 256 && !s.contains(char::is_control))
                         && value.files_width.is_none_or(|w| (240..=960).contains(&w)),
                     "无效的窗格设置"
                 );
@@ -291,6 +297,7 @@ mod tests {
         let id = ProfileId::new_v4();
         let leaf = Tree::leaf(SavedPane {
             profile: id,
+            local_program: None,
             files_hidden: true,
             files_width: Some(303),
         });

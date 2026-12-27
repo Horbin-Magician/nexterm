@@ -132,6 +132,8 @@ impl Workspace {
             self.queue_key(e, w, cx);
         } else if e.prefer_character_input || m.alt {
             return;
+        } else if command && m.shift && name == "l" && !e.is_held {
+            self.open_local(w, cx);
         } else if command && m.shift && name == "n" && !e.is_held {
             self.new_window(None, w, cx);
         } else if self.in_profiles() && command && m.shift && name == "o" {

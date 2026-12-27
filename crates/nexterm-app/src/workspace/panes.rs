@@ -145,8 +145,13 @@ impl Workspace {
             }
         }
         let production = source.read(cx).production;
+        let local = source.read(cx).local.clone();
         let tab = self.create_pane(target, w, cx);
-        tab.update(cx, |t, _| t.production |= production);
+        tab.update(cx, |t, _| {
+            t.production |= production;
+            t.local = local;
+            t.files.hidden |= t.local.is_some();
+        });
         let id = tab.read(cx).id;
         if let Some(axis) = axis {
             let group = self

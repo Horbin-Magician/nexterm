@@ -216,3 +216,47 @@ pub(super) async fn panes(
     )?;
     Ok(())
 }
+
+pub(super) async fn local(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    use super::until_root;
+    until_root(ui, cx, "profile book", |d| !d.profiles.busy).await?;
+    let mac = cfg!(target_os = "macos");
+    press(cx, if mac { "cmd-shift-l" } else { "ctrl-shift-l" }).await?;
+    text(cx, &root.join("本地 目录").display().to_string()).await?;
+    capture(cx, out, "local-picker.png").await?;
+    targets::click(cx, targets::Target::Button("open-local")).await?;
+    until_root(ui, cx, "local tab", |d| d.tabs.len() == 1).await?;
+    let tab = active(ui, cx)?;
+    until(&tab, cx, "local start", |t| {
+        t.local.is_some() && t.phase == Phase::Live && t.frame.is_some()
+    })
+    .await?;
+    let command = if mac {
+        "printf '测试-%s\\n' '本机'"
+    } else {
+        "Write-Output ('测试-' + '本机')"
+    };
+    text(cx, command).await?;
+    press(cx, "enter").await?;
+    until(&tab, cx, "local echo", |t| {
+        t.frame
+            .as_ref()
+            .is_some_and(|f| f.text().contains("测试-本机"))
+    })
+    .await?;
+    ensure!(tab.read_with(cx, |t, _| t.files.hidden
+        && !t.has_files_toggle()
+        && t.files.directory.is_none())?);
+    capture(cx, out, "local.png").await?;
+    text(cx, "exit").await?;
+    press(cx, "enter").await?;
+    until(&tab, cx, "local exit", |t| {
+        t.phase == Phase::Closed && t.frame.is_some()
+    })
+    .await?;
+    fs::write(
+        root.join("m7.passed"),
+        "Local PTY, working directory, CJK echo, no SFTP, child exit and read-only final frame",
+    )?;
+    Ok(())
+}
