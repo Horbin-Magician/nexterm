@@ -1,5 +1,7 @@
 # 证据与核查范围
 
+> **改版前基线**　本文记录 `5dab46a`。源码行号以该提交为准，可用 `git show 5dab46a:路径` 查看原文。[当前实现](migration.md) · [回归结果](regression.md)
+
 [总览](README.md) · [审计](ui-audit.md) · [验收](validation.md)
 
 2026-12-27，Git `5dab46a`。[需求](../requirements.md)、[架构](../architecture.md)、[路线图](../roadmap.md)、[锁定依赖](../../Cargo.toml)与 [M4 实测](../m4.md)共同确定范围。实际界面以这个版本的源代码为准。以下每张图均已查看，路径可从干净检出打开。
