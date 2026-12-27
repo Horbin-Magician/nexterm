@@ -125,6 +125,75 @@ async fn management_paths_and_non_recursive_delete_behind_confirmation() {
 
 #[tokio::test]
 #[ignore = "run python tests/m0.py"]
+async fn directory_preview_uses_lstat_and_refuses_later_changes() {
+    let peer = Peer::start(false);
+    let (session, mut events) = peer.connect().await;
+    let source = peer.path("remote/preview");
+    fs::create_dir(&source).unwrap();
+    fs::write(source.join("data"), b"one").unwrap();
+    let dest = peer.path("out");
+    fs::create_dir(&dest).unwrap();
+
+    let mut cached = pick(&list(&session, remote("/")).await, "preview");
+    let actual = fs::metadata(&source)
+        .unwrap()
+        .modified()
+        .unwrap()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    // Windows SFTP servers can expose an older directory timestamp in
+    // READDIR even when LSTAT already sees the last child creation.
+    cached.mtime = Some(actual - 1);
+    let scan = |item| Action::Scan {
+        selection: vec![item],
+        destination: Location::Local(dest.canonicalize().unwrap()),
+    };
+    let Response::Plan(plan) = run(&session, scan(cached.clone())).await.unwrap() else {
+        panic!()
+    };
+    assert_eq!(plan.steps().len(), 2, "{:?}", plan.steps());
+    assert_eq!(plan.steps()[0].source.mtime, Some(actual));
+    assert!(!dest.join("preview").exists());
+
+    // Permission differences must still reject the directory before traversal.
+    cached.mode = cached.mode.map(|mode| mode ^ 0o100);
+    let Response::Plan(rejected) = run(&session, scan(cached)).await.unwrap() else {
+        panic!()
+    };
+    assert_eq!(rejected.steps().len(), 1);
+    assert!(matches!(rejected.steps()[0].operation, Transfer::Error(_)));
+
+    // Move the timestamp by a full minute without waiting on wall time.
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_FLAG_BACKUP_SEMANTICS, FILE_WRITE_ATTRIBUTES,
+        };
+        options
+            .access_mode(FILE_WRITE_ATTRIBUTES)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
+    }
+    options
+        .open(&source)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(actual + 60))
+        .unwrap();
+    let Response::Report(report) = run(&session, Action::Copy(plan)).await.unwrap() else {
+        panic!()
+    };
+    assert_eq!(report.count(Outcome::Failed), 1, "{:?}", report.records);
+    assert_eq!(report.count(Outcome::Skipped), 1);
+    assert!(!dest.join("preview").exists());
+    send(&session, "exit");
+    closed(&mut events).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "run python tests/m0.py"]
 async fn management_directory_roundtrip_and_cancel() {
     let peer = Peer::start(false);
     let (s, mut events) = peer.connect().await;

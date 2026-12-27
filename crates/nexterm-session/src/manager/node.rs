@@ -248,18 +248,25 @@ impl Work<'_> {
         ensure!(canonical == parent, i18n::t("父目录已被替换或重定向"));
         Ok(())
     }
-    pub(super) async fn verify(&self, item: &Item) -> Result<()> {
+    pub(super) async fn inspect(&self, item: &Item) -> Result<Item> {
         self.check_parent(&item.path).await?;
         ensure!(
             item.kind != EntryKind::Other,
             i18n::t("默认不操作链接或特殊文件")
         );
-        let current = self.stat(&item.path).await?;
+        let current = self
+            .stat(&item.path)
+            .await?
+            .context(i18n::t("文件属性已变化，请刷新后重试"))?;
+        self.check()?;
+        Ok(current)
+    }
+    pub(super) async fn verify(&self, item: &Item) -> Result<()> {
         ensure!(
-            current.as_ref() == Some(item),
+            self.inspect(item).await? == *item,
             i18n::t("文件属性已变化，请刷新后重试")
         );
-        self.check()
+        Ok(())
     }
     pub(super) async fn list(&self, root: Location) -> Result<Listing> {
         let directory = self.directory(root).await?;

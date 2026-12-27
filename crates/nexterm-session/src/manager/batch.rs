@@ -71,7 +71,7 @@ impl Work<'_> {
         let mut seen = HashSet::new();
         let mut steps = Vec::new();
         let mut size = 0u64;
-        while let Some((source, dir, parent, depth, existing)) = queue.pop_front() {
+        while let Some((mut source, dir, parent, depth, existing)) = queue.pop_front() {
             self.check()?;
             let id = steps.len();
             ensure!(id < MAX_NODES, i18n::t("每批最多扫描 16384 项，请缩小范围"));
@@ -101,7 +101,15 @@ impl Work<'_> {
                     return Ok(Transfer::File);
                 }
                 ensure!(depth < MAX_DEPTH, i18n::t("目录超过 48 层"));
-                self.verify(&source).await?;
+                // A Windows SFTP server can return an older directory mtime
+                // in READDIR than in LSTAT. Capture the direct observation
+                // before enumerating children for this read-only preview.
+                // Execution still verifies the entire immutable snapshot.
+                let current = self.inspect(&source).await?;
+                if source.path.remote() && source.mtime.is_some() && current.mtime.is_some() {
+                    source.mtime = current.mtime;
+                }
+                ensure!(source == current, i18n::t("文件属性已变化，请刷新后重试"));
                 let children = self.list(source.path.clone()).await?;
                 ensure!(
                     children.directory == source.path,
