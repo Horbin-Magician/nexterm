@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      desktop_metrics:
+        type: boolean
+        description: Measure native desktop behavior on the hosted runners
+        default: false
 
 permissions:
   contents: read
@@ -20,6 +25,10 @@ jobs:
       CARGO_BUILD_JOBS: "3"
       CARGO_TERM_COLOR: always
       PYTHONUTF8: "1"
+      DESKTOP_METRICS: >-
+        ${{ (github.event_name == 'workflow_dispatch' && inputs.desktop_metrics) ||
+          (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') &&
+          contains(github.event.head_commit.message, '[desktop-metrics]')) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,6 +77,27 @@ jobs:
             target/release/nexterm
           if-no-files-found: error
           retention-days: 3
+
+      # These tests rebuild with ui-smoke. The artifact above must always
+      # come from the uninstrumented build. Hosted runners may lack a GPU.
+      - name: Collect optional desktop measurements
+        if: env.DESKTOP_METRICS == 'true'
+        timeout-minutes: 20
+        continue-on-error: true
+        env:
+          NEXTERM_SMOKE_BACKGROUND: "1"
+          PYTHONUNBUFFERED: "1"
+        run: python tests/quality.py startup echo output
+      - name: Preserve desktop samples
+        if: always() && env.DESKTOP_METRICS == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-probes-${{ matrix.os }}
+          path: |
+            target/quality/**/*.tsv
+            target/quality/**/*.txt
+          if-no-files-found: warn
+          retention-days: 14
 
   notices:
     if: github.event_name != 'pull_request'
