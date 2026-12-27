@@ -45,7 +45,7 @@ impl Notice {
 #[derive(Default)]
 struct Hub {
     config: Store<Options>,
-    routes: VecDeque<(SharedString, TabId)>,
+    routes: VecDeque<(SharedString, TabId, u64)>,
     warning: Option<String>,
 }
 impl Global for Hub {}
@@ -61,44 +61,60 @@ pub(crate) fn init(cx: &mut App) {
         }
     }
     cx.set_global(hub);
-    cx.on_system_notification_response(|answer, cx| {
-        let hub = cx.global_mut::<Hub>();
-        let Some(i) = hub.routes.iter().position(|(t, _)| t == &answer.tag) else {
-            return;
-        };
-        let Some((_, id)) = hub.routes.remove(i) else {
-            return;
-        };
-        if lock::active(cx) {
-            return;
-        }
-        for handle in cx
-            .windows()
-            .into_iter()
-            .filter_map(|w| w.downcast::<Workspace>())
-        {
-            if handle
-                .update(cx, |ui, w, cx| {
-                    if ui.tab(id, cx).is_none() {
-                        return false;
-                    }
-                    if !ui.blocked()
-                        && ui.profiles.pending.is_none()
-                        && (!ui.in_profiles() || !ui.profiles.modified(cx))
-                    {
-                        ui.select_tab(id, w, cx);
-                    }
-                    w.activate_window();
-                    true
-                })
-                .unwrap_or(false)
-            {
-                break;
-            }
-        }
-    });
+    cx.on_system_notification_response(|answer, cx| respond(&answer.tag, cx));
 }
-pub(crate) fn post(id: TabId, notice: Notice, cx: &mut App) {
+
+fn respond(tag: &str, cx: &mut App) {
+    let hub = cx.global_mut::<Hub>();
+    let Some(i) = hub.routes.iter().position(|(t, _, _)| t.as_ref() == tag) else {
+        return;
+    };
+    let Some((_, id, generation)) = hub.routes.remove(i) else {
+        return;
+    };
+    if lock::active(cx) {
+        return;
+    }
+    for handle in cx
+        .windows()
+        .into_iter()
+        .filter_map(|w| w.downcast::<Workspace>())
+    {
+        if handle
+            .update(cx, |ui, w, cx| {
+                if ui
+                    .tab(id, cx)
+                    .is_none_or(|tab| tab.read(cx).generation != generation)
+                {
+                    return false;
+                }
+                if !ui.blocked()
+                    && ui.profiles.pending.is_none()
+                    && (!ui.in_profiles() || !ui.profiles.modified(cx))
+                {
+                    ui.select_tab(id, w, cx);
+                }
+                #[cfg(feature = "ui-smoke")]
+                if crate::smoke::background_run() {
+                    return true;
+                }
+                w.activate_window();
+                true
+            })
+            .unwrap_or(false)
+        {
+            break;
+        }
+    }
+}
+
+#[cfg(feature = "ui-smoke")]
+pub(crate) fn respond_latest(cx: &mut App) {
+    let tag = cx.global::<Hub>().routes.front().unwrap().0.clone();
+    cx.defer(move |cx| respond(&tag, cx));
+}
+
+pub(crate) fn post(id: TabId, generation: u64, notice: Notice, cx: &mut App) {
     if lock::active(cx) {
         return;
     }
@@ -109,7 +125,7 @@ pub(crate) fn post(id: TabId, notice: Notice, cx: &mut App) {
         .to_owned()
         .into();
     let hub = cx.global_mut::<Hub>();
-    hub.routes.push_front((tag.clone(), id));
+    hub.routes.push_front((tag.clone(), id, generation));
     hub.routes.truncate(128);
     #[cfg(feature = "ui-smoke")]
     if crate::smoke::test_directory().is_some() {

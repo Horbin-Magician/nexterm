@@ -207,6 +207,9 @@ Host lab
 Host lab
     Port 2022
 """)
+            if args.suite == "m9-events":
+                (root / "notifications.toml").write_text("schema_version = 1\n[settings]\nseconds = 1\n")
+                (root / "signal-test").touch()
             if args.suite == "m8-pool":
                 (root / "files.toml").write_text("schema_version = 1\n[settings]\npaths = {}\nparallel = 2\n")
                 (root / "notifications.toml").write_text(
@@ -351,6 +354,10 @@ Host lab
                 assert second.count("monitor") >= 3
                 assert not any("unexpected" in v for v in first + second)
                 assert not tomllib.loads((root / "audit.toml").read_text())["settings"]["records"]
+            if args.suite == "m9-events":
+                events = (root / "events").read_text().splitlines()
+                assert events.count("hook") == events.count("m9-event-lost") == 1, events
+                assert events.count("m9-event-watch") == 2 and events.count("shell") == 3, events
             if args.suite == "m9-startup":
                 events = (root / "events").read_text().splitlines()
                 assert events.count("shell") == 2 and events.count("startup-ok") == 1, events
@@ -395,6 +402,7 @@ if __name__ == "__main__":
         "m6-organize",
         "m7-outage",
         "m8-pool",
+        "m9-events",
     ])
     parser.add_argument("--release", action="store_true")
     options = parser.parse_args()

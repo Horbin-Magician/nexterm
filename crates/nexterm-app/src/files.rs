@@ -392,6 +392,7 @@ impl Tab {
                 {
                     crate::workspace::notifications::post(
                         self.id,
+                        self.generation,
                         crate::workspace::notifications::Notice::Check,
                         cx,
                     );
@@ -432,6 +433,7 @@ impl Tab {
                 use crate::workspace::notifications::{Notice, post};
                 post(
                     self.id,
+                    self.generation,
                     if cleanup.is_some() {
                         Notice::Check
                     } else {

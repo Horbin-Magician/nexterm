@@ -58,7 +58,7 @@ impl Installation {
     pub fn command(&self) -> String {
         // The prompt hook reports only status and cwd. Never capture the command,
         // the line editor buffer, environment, or shell history.
-        let after = r#"__nx_after() { local s=$?; builtin printf '\033]133;D;%s;aid=__NX_ID__\007\033]7;file://nexterm-__NX_ID__%s\007' "$s" "$PWD"; return 0; }"#;
+        let after = r#"__nx_after() { local s=$?; builtin printf '\033]133;D;%s;aid=__NX_ID__\007' "$s"; if [[ $PWD != *[[:cntrl:]]* ]]; then builtin printf '\033]7;file://nexterm-__NX_ID__%s\007' "$PWD"; fi; return __NX_RETURN__; }"#;
         let hook = match self.shell {
             Shell::Bash => {
                 r#"if [[ -n $BASH_VERSION ]] && (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )); then if [[ -z ${__nx_installed+set} ]]; then __nx_ps0=${PS0-}; __nx_prompts=("${PROMPT_COMMAND[@]}"); __nx_installed=1; fi; AFTER; PS0='\e]133;C;aid=__NX_ID__\a'"$__nx_ps0"; PROMPT_COMMAND=(__nx_after "${__nx_prompts[@]}"); else builtin printf '%s\n' 'Nexterm needs Bash 5.1+'; fi"#
@@ -67,7 +67,17 @@ impl Installation {
                 r#"if [[ -n $ZSH_VERSION ]]; then autoload -Uz add-zsh-hook; __nx_before() { builtin printf '\033]133;C;aid=__NX_ID__\007'; }; AFTER; add-zsh-hook preexec __nx_before; add-zsh-hook precmd __nx_after; else builtin printf '%s\n' 'Nexterm needs zsh'; fi"#
             }
         };
+        // Existing Bash PROMPT_COMMAND entries expect the user's $? value.
+        // A nonzero zsh hook instead stops subsequent hooks.
         hook.replace("AFTER", after)
+            .replace(
+                "__NX_RETURN__",
+                if self.shell == Shell::Bash {
+                    r#""$s""#
+                } else {
+                    "0"
+                },
+            )
             .replace("__NX_ID__", &self.id.simple().to_string())
     }
     pub fn remove(&self) -> &'static str {
@@ -352,7 +362,7 @@ mod real {
             .args(args)
             .env("HOME", home.path())
             .env("HISTFILE", "")
-            .env("PROMPT_COMMAND", "")
+            .env("PROMPT_COMMAND", "builtin printf 'ORIGINAL=%s\\n' \"$?\"")
             .env("PS1", "")
             .env("TERM", "dumb")
             .env_remove("BASH_ENV")
@@ -370,7 +380,9 @@ mod real {
             .unwrap();
         assert!(proc.wait().unwrap().success());
         let data = std::fs::read(&output_path).unwrap();
-        eprintln!("test shell captured {} bytes", data.len());
+        if shell == Shell::Bash {
+            assert!(String::from_utf8_lossy(&data).contains("ORIGINAL=1"));
+        }
         let mut observer = Observer::new(hook);
         let (tx, rx) = watch::channel(None);
         observer.feed(&data, &tx);

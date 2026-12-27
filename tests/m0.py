@@ -334,6 +334,18 @@ PAGE 4096
                 out.write(f"\033]7;file://nexterm-{marker}/日志 ' 01\007")
                 out.write(f"\033]133;D;7;aid={marker}\007")
                 out.write("\033]7;file://nexterm-wrong/docs\007")
+            elif command in ("m9-event-watch", "m9-event-lost") and marker:
+                record(command)
+                out.write(f"\033]133;C;aid={marker}\007")
+                out.write("\033]133;D;0;aid=another-pty\007")
+                await asyncio.sleep(1.4)
+                if command == "m9-event-lost":
+                    process.get_extra_info("connection").abort()
+                    return
+                for _ in range(2):
+                    out.write(f"\033]133;D;23;aid={marker}\007")
+                    out.write(f"\033]7;file://nexterm-{marker}/logs\007")
+                    await asyncio.sleep(.05)
             elif command.startswith("builtin cd -- ") and marker:
                 record("correct-cd" if command == r"builtin cd -- '/日志 '\'' 01'" else "bad-cd")
             elif "unset -f __nx_after" in command and marker:

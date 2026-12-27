@@ -450,6 +450,7 @@ impl Manager {
                                             .all(|r| r.bytes == 0 || r.message.is_empty());
                                     post(
                                         t.read(cx).id,
+                                        generation,
                                         if good {
                                             Notice::Complete
                                         } else {

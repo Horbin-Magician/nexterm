@@ -45,11 +45,16 @@ impl Tab {
             if let Some(p) = self.manager.clone() {
                 let path = path.clone();
                 let epoch = self.generation;
+                let source = signal.source.clone();
                 cx.defer(move |cx| {
                     p.update(cx, |m, cx| {
                         if m.epoch == epoch
                             && m.tab.upgrade().is_some_and(|t| {
-                                t.read(cx).generation == epoch && t.read(cx).integration.is_some()
+                                let t = t.read(cx);
+                                t.generation == epoch
+                                    && t.integration.as_ref() == Some(&source)
+                                    && t.signal.as_ref().and_then(|s| s.directory.as_ref())
+                                        == Some(&path)
                             })
                         {
                             m.follow = Some(path);
@@ -68,6 +73,7 @@ impl Tab {
         {
             crate::workspace::notifications::post(
                 self.id,
+                self.generation,
                 crate::workspace::notifications::Notice::Command(done.elapsed),
                 cx,
             );

@@ -609,6 +609,15 @@ impl Tab {
                 self.pending_host.take();
                 self.challenge.take();
                 self.session = None;
+                self.integration = None;
+                // A closed PTY has no way to deliver the missing completion.
+                // A previous command's exit code must not stand in for it.
+                if let Some(signal) = &mut self.signal
+                    && signal.running
+                {
+                    signal.running = false;
+                    signal.last = None;
+                }
                 self.files.stop(self.closing.is_some());
                 let attempt = self.attempt.take();
                 let action = self.closing.take();
