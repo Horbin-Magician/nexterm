@@ -97,8 +97,13 @@ class Dialogs:
                 self.message(field, 0xB1, 0, -1)  # EM_SETSEL, select all
                 self.message(field, 0xC2, 1, ctypes.addressof(data))
                 time.sleep(.35)
-                if self.filename(field) != value:
-                    raise RuntimeError("native file name control rejected the chosen paths")
+                found_value = self.filename(field)
+                if found_value != value:
+                    limit = self.message(field, 0xD5, 0, 0)  # EM_GETLIMITTEXT
+                    raise RuntimeError(
+                        f"file name input mismatch: wanted {len(value)}, got {len(found_value)}, "
+                        f"limit {limit}, prefix={value.startswith(found_value)}"
+                    )
             self.post(buttons[0], 0xF5)  # BM_CLICK
         wait("File dialog closed", lambda: not self.owned(dlg))
         time.sleep(.6)
@@ -132,9 +137,11 @@ def exercise(window, root, wait, events):
     wait("Native Save As completed", dest.is_file)
     assert dest.read_bytes() == source.read_bytes()
     assert events().count("read-sample") == 2
-    samples = root / "native-picker"
+    # The Open dialog uses a single edit field for all quoted paths. Keep
+    # their combined length small even in a nested runner temp directory.
+    samples = root / "p"
     samples.mkdir()
-    paths = [samples / name for name in ("empty.txt", "中文 上传.bin", "space file.dat")]
+    paths = [samples / name for name in ("0.txt", "中 文.bin", "a b.dat")]
     for i, path in enumerate(paths):
         path.write_bytes(os.urandom(i * 32768))
     for cancel in (True, False):
