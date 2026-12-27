@@ -73,4 +73,4 @@ Windows 使用 `%APPDATA%\Nexterm\config\`，macOS 使用 `~/Library/Application
 - [架构设计](docs/architecture.md)说明线程、消息和文件写入边界。
 - [实施计划](docs/roadmap.md)列出终端兼容性、多标签、队列和双平台验收。当前未包含 SSH Agent、交互式多因素认证、目录递归和断点续传。
 
-项目计划开源，许可证待定。
+项目采用 [MIT 许可证](LICENSE)。

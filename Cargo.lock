@@ -3525,7 +3525,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nexterm-app"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "directories",
@@ -3539,7 +3539,7 @@ dependencies = [
 
 [[package]]
 name = "nexterm-session"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "nexterm-terminal",
@@ -3557,7 +3557,7 @@ dependencies = [
 
 [[package]]
 name = "nexterm-terminal"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
 ]

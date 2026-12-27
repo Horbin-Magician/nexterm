@@ -3,6 +3,8 @@ name = "nexterm-terminal"
 edition.workspace = true
 version.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [dependencies]
 alacritty_terminal.workspace = true
