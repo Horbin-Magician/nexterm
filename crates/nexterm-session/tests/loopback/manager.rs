@@ -140,8 +140,23 @@ async fn management_directory_roundtrip_and_cancel() {
         )
         .unwrap();
     }
+    let link = peer.path("src/根/second/loop");
     #[cfg(unix)]
-    std::os::unix::fs::symlink("../", peer.path("src/根/second/loop")).unwrap();
+    std::os::unix::fs::symlink("../", &link).unwrap();
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // Directory junctions exercise reparse points even when the host
+        // disallows unprivileged symbolic links. Both ends are disposable.
+        let status = Command::new("powershell.exe")
+            .creation_flags(0x08000000) // CREATE_NO_WINDOW
+            .args(["-NoProfile","-NonInteractive","-Command",
+                "New-Item -ItemType Junction -Path $env:NEXTERM_TEST_LINK -Target $env:NEXTERM_TEST_SOURCE -ErrorAction Stop | Out-Null"])
+            .env("NEXTERM_TEST_LINK",&link)
+            .env("NEXTERM_TEST_SOURCE",peer.path("src/根"))
+            .status().unwrap();
+        assert!(status.success());
+    }
     let up = pick(&list(&s, Location::Local(peer.path("src"))).await, "根");
     let Response::Plan(plan) = run(
         &s,
@@ -155,7 +170,12 @@ async fn management_directory_roundtrip_and_cancel() {
         panic!()
     };
     let n = plan.steps().len();
-    assert_eq!(n, 77 + usize::from(cfg!(unix)));
+    assert_eq!(n, 78);
+    assert!(
+        plan.steps()
+            .iter()
+            .any(|s| s.source.path.name() == "loop" && matches!(s.operation, Transfer::Skip(_)))
+    );
     assert_eq!(plan.size(), 72 * 1024);
     assert!(matches!(plan.steps()[0].operation, Transfer::Merge));
     assert_eq!(peer.read("remote/根/same"), "keep");
@@ -175,6 +195,12 @@ async fn management_directory_roundtrip_and_cancel() {
             .collect::<Vec<_>>()
     );
     assert_eq!(report.count(Outcome::Skipped), n - 76);
+    assert!(!peer.path("remote/根/second/loop").exists());
+    #[cfg(windows)]
+    fs::remove_dir(&link).unwrap(); // unlink only the test junction
+    #[cfg(unix)]
+    fs::remove_file(&link).unwrap();
+    assert!(peer.path("src/根/second/deep/空").is_dir());
     assert_eq!(peer.read("remote/根/same"), "keep");
     let down = pick(&list(&s, remote("/")).await, "根");
     let dest = Location::Local(peer.path("out").canonicalize().unwrap());
