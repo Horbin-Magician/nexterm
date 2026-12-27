@@ -1,0 +1,10 @@
+suite	result	seconds
+m7-lock	PASS	7.98
+m1	PASS	32.25
+m4	PASS	80.94
+q06-search	PASS	5.20
+q06-tabs	PASS	19.56
+m6	PASS	21.13
+m11-language	PASS	9.04
+q08-1	PASS	23.77
+q08-10	PASS	181.10

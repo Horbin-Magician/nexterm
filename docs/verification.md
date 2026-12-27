@@ -20,6 +20,12 @@
 
 以上为 7f1c02e 的[汇总验证](https://github.com/Horbin-Magician/nexterm/actions/runs/52154254050/job/161280529177)。两端在托管机上运行，启动子进程的搜索路径去除开发工具，未连接个人 Agent。系统本身仍有开发工具。预置 v1 数据逐字节比对通过。凭据库用例在一次性账户创建、读取、替换和清除测试记录。Windows 未签名，macOS 为临时签名且未公证。
 
+### 安装中断与恢复
+
+7e771da 的 [Windows 测试](https://github.com/Horbin-Magician/nexterm/actions/runs/52157382582/job/161290696141)用[一次性 MSI](../packaging/msi.py)模拟旧产品。安装包版本 0.0.1，使用同一客户端程序和特有的说明文件，只存在于托管作业的临时目录。先分别从 ZIP 和 MSI 启动，再安装模拟旧产品。让测试升级事务在执行更改后、最终确认前返回 1603。检查日志确实到达指定步骤，旧产品注册、说明文件和原配置恢复，窗口仍可启动。再用正常 MSI 升级，核对文件和版本，重开窗口并卸载。四次开窗均为 1024 × 700。没有上一正式版可验证跨版本客户端兼容性。
+
+同一提交的 [macOS 作业](https://github.com/Horbin-Magician/nexterm/actions/runs/52157382582/job/161290696170)核对 ZIP 与重新挂载的 DMG，两次均打开 1024 × 681 窗口。[七份文件汇总校验](https://github.com/Horbin-Magician/nexterm/actions/runs/52157382582/job/161291139648)通过。
+
 ## 共同回归
 
 | [路线图场景](roadmap.md#4-windows-和-macos-通用回归) | 覆盖和结果 | 边界 |
@@ -65,7 +71,7 @@
 - Windows 11 的 [Q01–Q05](evidence/0.1.0/windows-x64/b7c62db/README.md)、[绘制复测](evidence/0.1.0/windows-x64/bdceb5b/README.md)、[检索和大文件](evidence/0.1.0/windows-x64/440eb8d/README.md)、[并发](evidence/0.1.0/windows-x64/4913209/protocol.txt)。Q04 另测 OpenSSH 来宾，空闲、上传、下载的 P95 为 32.4、49.8、39.3 ms，虚拟网卡承载 64 MiB 双向传输。
 - [Windows Server 初测](evidence/0.1.0/windows-server/440eb8d/README.md)与 [macOS 初测](evidence/0.1.0/macos-arm64/440eb8d/README.md)。Mac 第一次出现窄窗口文件栏被自动收起，测试未主动展开导致 M0 中止。[c8a54fb 复测](evidence/0.1.0/macos-arm64/c8a54fb/README.md)补齐 Q04 与 Q06，锁屏和大文件场景出现另外三项失败。
 - Q01 每次使用新进程和空配置，未清除操作系统缓存。Q02 单窗口空闲 60 秒后连续采样 300 秒。Q03 两个托管桌面初测均低于 60 FPS。Windows 11 使用独立节拍投递滚轮事件后达到 60 FPS，高刷屏仍待验。Q04 仍缺 RTT ≤ 10 ms 的物理局域网。Q05 末行均为 119999，保留行数包括 100,000 行历史和当前可见的带序号内容。
-- Q07 使用两个独立回环服务。Q08 普通文件与稀疏夹具分开记录，均通过 SFTP 传输实际字节。Q09 需 5 个会话连续运行 72 小时，每小时一轮，末 6 小时的空闲常驻集中位值相对前 6 小时增幅不超过 10%，最终任务数回到起点。快速循环仅检查回收趋势。
+- Q07 使用两个独立回环服务。Q08 普通文件与稀疏夹具分开记录，均通过 SFTP 传输实际字节。Q09 需 5 个会话连续运行 72 小时，每小时一轮，末 6 小时的空闲常驻集中位值相对前 6 小时增幅不超过 10%，最终任务数回到起点。[短周期对照](evidence/0.1.0/windows-x64/a900654/README.md)中，16 轮样本增长 14.610%，第 10 轮首次分配历史缓冲。另两组 72 轮分别为 +1.929% 和 −10.365%。三组关闭后任务数均回到 0。
 
 ## 复现与扩大验证
 
