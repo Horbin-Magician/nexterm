@@ -1,0 +1,11 @@
+Loopback SFTP, 10 GiB round trip, one SSH connection.
+idle n=100 p50=18.3ms p95=33.9ms max=34.4ms
+upload n=100 p50=19.2ms p95=35.2ms max=36.0ms
+Upload in 175.64 s, 1706 distinct progress observations
+download n=100 p50=32.7ms p95=114.7ms max=444.2ms
+Download in 130.18 s, 1013 distinct progress observations
+
+Client peak working set by ~64 MiB uploaded: 58.0 MiB
+Client peak RSS (Windows, release, GPUI included): 58.0 MiB
+Sparse source and server, SFTP payload bytes 10737418240 up / 10737418240 down
+10 GiB source / server / download SHA-256 9225f2e3279fd0c20718bc5ecd659a6cc757544117d573ef2458c4b1343aad7b
