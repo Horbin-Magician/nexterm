@@ -17,7 +17,6 @@ impl Tab {
     fn file_row(&self, index: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let dir = self.files.directory.as_ref().unwrap();
         let entry = &dir.entries[index];
-        let id = dir.id;
         let name = entry.name.clone();
         let kind = entry.kind;
         let folder = kind == EntryKind::Folder;
@@ -33,7 +32,7 @@ impl Tab {
         };
         row()
             .id(("entry", index))
-            .map(smoke_target!(Entry(self.id, id, index)))
+            .map(smoke_target!(Entry(self.id, dir.id, index)))
             .w_full()
             .h(px(metrics::FILE_ROW))
             .px(px(8.))
