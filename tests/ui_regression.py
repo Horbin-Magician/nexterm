@@ -42,8 +42,14 @@ def capture(args):
         run("large", "m3", "--large")
     for i in range(1, args.rounds + 1):
         run(f"bench{i}", "m4", "--bench")
-    summary(output)
-    (output / "complete").touch()
+    finish(output, args.rounds)
+
+
+def finish(output, rounds):
+    count, _ = summary(output)
+    if count != rounds:
+        raise ValueError(f"Expected {rounds} rounds, found {count}")
+    (output / "complete").write_text(str(count), encoding="ascii")
 
 
 def samples(path):
@@ -62,7 +68,8 @@ def samples(path):
 
 def summary(root):
     runs = [samples(folder / "m4/tabs-latency.tsv")
-            for folder in sorted(root.glob("bench[0-9]*"))]
+            for folder in sorted(root.glob("bench[0-9]*"))
+            if folder.is_dir() and folder.name[5:].isdigit()]
     print(f"{root} ({len(runs)} rounds)")
     medians = {}
     for phase in PHASES if runs else ():
@@ -92,6 +99,9 @@ def compare(args):
             raise SystemExit(f"Incomplete capture {root}")
     count, before = summary(args.before)
     other, after = summary(args.after)
+    for root, found in ((args.before, count), (args.after, other)):
+        if found != int((root / "complete").read_text(encoding="ascii")):
+            raise SystemExit(f"Missing benchmark data in {root}")
     if count != other or (not count and args.latency_only):
         raise SystemExit("Use matching benchmark rounds")
     failed = False
