@@ -106,10 +106,14 @@ impl Terminal {
     }
 
     pub fn set_history(&mut self, limit: usize) {
-        if limit < self.term.history_size() {
+        let evicting = limit < self.term.history_size();
+        if evicting {
             self.term.selection = None;
         }
         self.term.set_options(Self::config(limit));
+        if evicting {
+            self.term.grid_mut().truncate();
+        }
         self.revision += 1;
     }
 

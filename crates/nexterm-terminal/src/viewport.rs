@@ -179,6 +179,10 @@ impl Terminal {
 
     pub fn into_scrollback(mut self) -> Scrollback {
         self.finish_sync();
+        // The live grid allocates rows in batches of 1,000. Once the PTY
+        // exits it no longer needs spare rows for incoming output. Keep
+        // every retained line and the current selection in place.
+        self.term.grid_mut().truncate();
         Scrollback(self)
     }
 }

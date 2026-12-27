@@ -107,6 +107,32 @@ fn select_all_includes_history_without_inactive_screen_or_unused_rows() {
 }
 
 #[test]
+fn closing_rotated_history_preserves_visible_cells_and_keeps_the_new_limit() {
+    let mut term = Terminal::with_history(Size::new(12, 4), 1200);
+    for i in 0..2345 {
+        term.feed(format!("行{i:04}\r\n").as_bytes());
+    }
+    term.view(ViewAction::Top);
+    term.view(ViewAction::History(7));
+    term.feed("末行".as_bytes());
+    term.view(ViewAction::Top);
+    term.view(ViewAction::SelectAll);
+    let selection = term.selected_text().unwrap();
+    assert_eq!(selection.lines().count(), 11);
+    assert!(selection.starts_with("行2335\n"));
+    assert!(selection.ends_with("行2344\n末行"));
+    let original = term.frame();
+    let mut closed = term.into_scrollback();
+    assert_eq!(closed.frame(), original);
+    assert_eq!(closed.selected_text().as_ref(), Some(&selection));
+    closed.view(ViewAction::Bottom);
+    assert_eq!(closed.frame().line(3), "末行");
+    closed.resize(Size::new(13, 5));
+    closed.view(ViewAction::SelectAll);
+    assert_eq!(closed.selected_text().as_ref(), Some(&selection));
+}
+
+#[test]
 fn history_limit_can_be_reached_and_cleared_without_overflow() {
     let mut t = Terminal::new(Size::new(15, 3));
     for i in 0..5_120 {
