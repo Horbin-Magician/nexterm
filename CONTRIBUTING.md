@@ -59,4 +59,8 @@ python packaging/build.py
 
 各平台写入 `dist`，包含 ZIP、MSI 或 DMG 及清单。把同一次提交的两套产物放在一个干净的 `dist`，运行 `python packaging/verify.py` 校验版本、架构、锁文件摘要、实际文件及 ZIP 内容，生成 `SHA256SUMS`。本机默认只验证包内容与程序版本。真实安装、卸载和故障模拟仅在专用 GitHub 托管环境运行。
 
-分支构建与 Pull Request 不创建 Release。维护者可在 Actions 手动启用 `desktop_metrics` 运行桌面与性能检查，或在分支推送的最后一条提交信息加入 `[desktop-metrics]`。同时加 `[desktop-soak]` 可把加速回收测试从 3 轮扩到 72 轮，仍然不等同于 72 小时。仅推送形如 `vX.Y.Z` 且匹配项目版本的发布标签才进入发布流程。发布说明位于 `docs/releases/vX.Y.Z.md`。工作流先在草稿中上传产物，重新下载并复核后再公开。
+分支构建与 Pull Request 不创建 Release。维护者可在 Actions 手动启用 `desktop_metrics` 运行桌面与性能检查，或在分支推送的最后一条提交信息加入 `[desktop-metrics]`。同时加 `[desktop-soak]` 可把加速回收测试从 3 轮扩到 72 轮，仍然不等同于 72 小时。仅推送形如 `vX.Y.Z` 且匹配项目版本的发布标签才进入发布流程。发布说明位于 `docs/releases/vX.Y.Z.md`。
+
+[发布脚本](packaging/publish.py)先检查远端标签与构建提交，再创建 [GitHub 草稿](https://cli.github.com/manual/gh_release_create)。公开前比对每个[附件](https://docs.github.com/en/rest/releases/assets)的状态、名称、大小和 SHA-256，重新下载校验，并复核提交和附件列表。可用 `python tests/release_publish.py` 在本地离线检查发布和恢复行为。
+
+网络中断时，在**原运行**中重试失败的发布作业。脚本只接续带有该运行编号和相同说明的草稿，核验已有文件后补传缺项。遇到同名不同内容、上传状态异常或名称不符时停止，先核对草稿和产物，不自动删除或替换。已经公开且核验一致的版本只复查，不会重复发布。
