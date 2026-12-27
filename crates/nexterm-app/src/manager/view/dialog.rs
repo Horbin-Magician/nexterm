@@ -249,6 +249,7 @@ impl Manager {
                         let path = dir.clone();
                         div()
                             .id(("favorite-place", i))
+                            .map(smoke_target!(Favorite(i)))
                             .p_2()
                             .bg(rgb(RAISED))
                             .rounded_md()

@@ -1,4 +1,5 @@
 //! Exercise each incremental desktop workflow with an isolated profile root.
+mod browser;
 mod compact;
 pub(super) mod events;
 pub(super) mod organization;
@@ -890,24 +891,13 @@ pub(super) async fn resume(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> R
 }
 
 pub(super) async fn manage(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
-    use crate::manager::Manager;
-    use gpui::{
-        MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, WeakEntity, px,
-    };
+    use browser::ready;
+    use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, px};
     use nexterm_session::manager::Outcome;
     use targets::{
         Target::{Button, Column, Managed},
         center, click,
     };
-    async fn ready(panel: &WeakEntity<Manager>, cx: &mut Cx) -> Result<()> {
-        for _ in 0..200 {
-            settle(cx).await;
-            if panel.read_with(cx, |p, _| p.ready())? {
-                return Ok(());
-            }
-        }
-        anyhow::bail!("manager timed out")
-    }
     run(ui, cx, root, out, true, false).await?;
     let tab = &active(ui, cx)?;
     until(tab, cx, "SSH directory", |t| t.files.directory.is_some()).await?;
@@ -1060,10 +1050,11 @@ pub(super) async fn manage(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> R
                 .as_ref()
                 .is_some_and(|dir| dir.path == "/日志 ' 01")
     })?);
+    browser::check(&panel, cx, root).await?;
     press(cx, "escape").await?;
     fs::write(
         root.join("m8-manage.passed"),
-        "directory DnD and explicit preview, cancel delete, edit/save conflict, save as",
+        "directory DnD and explicit preview, cancel delete, edit/save conflict, save as, filter, sort, hidden entries, favorites, permission denial and retry",
     )?;
     Ok(())
 }

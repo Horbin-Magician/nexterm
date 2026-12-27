@@ -271,6 +271,7 @@ impl Manager {
                                     p.goto(i, parent, cx);
                                 }
                             }))
+                            .map(smoke_target!(Button("manager-up")))
                             .tooltip(hint(i18n::t("上级目录"))),
                     )
                     .child(div().flex_1().min_w_0().child(s.address.clone()))
@@ -303,6 +304,7 @@ impl Manager {
                                     p.goto(i, p.entered(i, cx), cx);
                                 }
                             }))
+                            .map(smoke_target!(Button("manager-reload")))
                             .tooltip(hint(i18n::t("返回目录并刷新"))),
                     ),
             )

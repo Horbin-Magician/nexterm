@@ -233,6 +233,14 @@ Host lab
                 (sample / "日志" / "归档").mkdir(parents=True)
                 (sample / "日志" / "记录.log").write_text("测试", encoding="utf-8")
                 (root / "remote" / "日记.txt").write_text("原始内容", encoding="utf-8")
+                listing = root / "remote" / "日志 ' 01"
+                (listing / "索引-子目录").mkdir(parents=True)
+                # Unique modification times and sizes with different sort orders.
+                for i, (name, size) in enumerate([("索引-b", 3), (".索引-c", 1), ("索引-a", 9), ("其他", 2)]):
+                    item = listing / name
+                    item.write_bytes(bytes([i]) * size)
+                    stamp = 1_700_000_000 + 60 * i
+                    os.utime(item, (stamp, stamp))
             proc = subprocess.Popen([binary, "--" + args.suite, root, output])
             try:
                 code = await asyncio.to_thread(proc.wait, timeout=120)
@@ -246,6 +254,11 @@ Host lab
             if args.suite == "m8-manage":
                 events = (root / "events").read_text().splitlines()
                 assert events.count("correct-cd") == 1 and events.count("hook") == 1 and events.count("unhook") == 1
+                paths = tomllib.loads((root / "files.toml").read_text(encoding="utf-8"))["settings"]["paths"]
+                peer = "demo@127.0.0.1:" + (root / "port").read_text().strip()
+                assert paths.get("local") == [] and paths.get(peer) == ["/日志 ' 01"], paths
+                assert (listing / "待创建 03.txt").read_bytes() == b""
+                assert (listing / ".索引-c").read_bytes() == b"\x01"
                 assert "bad-cd" not in events
                 remote = root / "remote"
                 assert (remote / "日记.txt").read_text(encoding="utf-8") == "另一份"

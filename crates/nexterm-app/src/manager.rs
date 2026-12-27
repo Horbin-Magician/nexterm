@@ -369,11 +369,34 @@ impl Manager {
             Request::Delete(v) => v.len(),
             _ => 0,
         };
+        // SFTP errors can be as brief as "permission denied". Retain the
+        // operation's own name even if the selection changes while waiting.
+        // Never carry a draft, file contents or a full local path into this label.
+        let item = match &request {
+            Request::Create { path, .. } | Request::Save { path, .. } => Some(path),
+            Request::Rename { item, .. } | Request::Mode { item, .. } | Request::Read(item) => {
+                Some(&item.path)
+            }
+            _ => None,
+        }
+        .filter(|p| !p.name().is_empty() && !p.name().contains(char::is_control))
+        .map(|p| (p.remote(), p.name().to_owned()));
+        let describe_error = move |e: &anyhow::Error| match &item {
+            Some((remote, name)) => {
+                let side = if *remote {
+                    i18n::t("远程")
+                } else {
+                    i18n::t("本地")
+                };
+                format!("{side} · {name} · {e:#}")
+            }
+            None => format!("{e:#}"),
+        };
         let job = match session.manage(request) {
             Ok(job) => job,
             Err(e) => {
                 self.reload.clear();
-                self.fail(e.to_string(), cx);
+                self.fail(describe_error(&e), cx);
                 return;
             }
         };
@@ -468,7 +491,7 @@ impl Manager {
                             m.complete(response, cx);
                         }
                         Err(e) => {
-                            let msg = format!("{e:#}");
+                            let msg = describe_error(&e);
                             if let Some(side) = side {
                                 m.sides[side].error = Some(msg);
                             } else {

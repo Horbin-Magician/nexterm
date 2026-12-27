@@ -33,6 +33,7 @@ pub(crate) enum Target {
     Recipient(TabId),
     Managed(usize, usize),
     Column(usize),
+    Favorite(usize),
     Entry(TabId, u64, usize),
     Crumb(usize),
     QueueRow(Key),
@@ -429,6 +430,43 @@ pub(super) async fn click(cx: &mut Cx, target: Target) -> Result<()> {
     settle(cx).await;
     let at = center(cx, target)?;
     terminal::drag(cx, at, at, 1, false)
+}
+
+/// Each file-manager column uses the same IDs. Require a single visible
+/// hit inside the selected column instead of relying on the paint order.
+pub(super) async fn column_click(
+    cx: &mut Cx,
+    side: usize,
+    target: Target,
+    shift: bool,
+) -> Result<()> {
+    settle(cx).await;
+    let at = cx.update(|window, cx| {
+        let frame = Frame::current(window, cx);
+        let column = frame.find(Target::Column(side))?;
+        let hits = frame.hits.borrow();
+        let mut matches = hits
+            .iter()
+            .filter(|(key, bounds)| *key == target && column.contains(&bounds.center()));
+        let (_, bounds) = matches
+            .next()
+            .with_context(|| format!("missing {target:?} in column {side}"))?;
+        ensure!(
+            matches.next().is_none(),
+            "ambiguous {target:?} in column {side}"
+        );
+        Ok::<_, anyhow::Error>(bounds.center())
+    })??;
+    terminal::drag_with(
+        cx,
+        at,
+        at,
+        1,
+        Modifiers {
+            shift,
+            ..Default::default()
+        },
+    )
 }
 
 pub(super) async fn click_field(cx: &mut Cx, field: Entity<crate::field::Field>) -> Result<()> {
