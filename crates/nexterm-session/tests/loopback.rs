@@ -1058,6 +1058,7 @@ async fn replaced_remote_staging_file_is_neither_renamed_nor_removed() {
         })
         .unwrap();
     let error = failure(&mut events, job.id, FailureKind::Failed).await;
+    assert_eq!(peer.count("fault-replaced-stage"), 1);
     assert!(error.message.contains("属性已变化"));
     let warning = error
         .cleanup
@@ -1117,6 +1118,7 @@ async fn changing_sources_do_not_publish_a_mixed_version() {
         error.message.contains("远端源文件") && error.cleanup.is_none(),
         "{error}"
     );
+    assert_eq!(peer.count("fault-appended-source"), 1);
     assert_eq!(peer.read("remote/mutable.log"), "initial\nnew line\n");
     assert!(!peer.path("snapshot.log").exists());
     peer.assert_no_parts("");

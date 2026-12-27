@@ -29,6 +29,10 @@ def smoke_output(target: Path, suite: str) -> Path:
 
 @asynccontextmanager
 async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003):
+    # AsyncSSH canonicalizes its chroot. macOS temp paths often start with
+    # /var, a symlink to /private/var. Compare fault targets in the same
+    # namespace so CLOSE actually performs the requested mutation.
+    root = root.resolve(strict=True)
     remote = root / "remote"
     remote.mkdir()
     (remote / "docs").mkdir()
@@ -133,11 +137,13 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003):
                 if path == remote / "mutable.log":
                     with path.open("ab") as log:
                         log.write(b"new line\n")
+                    record("fault-appended-source")
             if name and (root / "replace-stage").exists():
                 path = Path(os.fsdecode(name))
                 if path.parent == remote and path.match(".nexterm-*.part"):
                     path.rename(remote / "moved-by-other")
                     path.write_bytes(b"another process")
+                    record("fault-replaced-stage")
             return result
 
         def rename(self, oldpath, newpath):
