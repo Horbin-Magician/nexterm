@@ -1,5 +1,6 @@
 //! Exercise each incremental desktop workflow with an isolated profile root.
 pub(super) mod organization;
+pub(super) mod pool;
 use super::{Cx, Desk, Phase, active, capture, press, run, settle, targets, text, until};
 use anyhow::{Result, ensure};
 use std::{fs, path::Path};

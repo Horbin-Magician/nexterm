@@ -179,6 +179,16 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
             # Make overlap with the terminal observable even on fast loopback.
             if bench or write_delay:
                 await asyncio.sleep(0.017 if bench else write_delay)
+            if (root / "gate-pool").exists() and offset >= 1024**2:
+                kind = {b"A": "a", b"B": "b", b"C": "c"}[data[:1]]
+                marker = root / f"gate-{kind}"
+                if marker.exists():
+                    (root / f"busy-{kind}").touch()
+                    async with asyncio.timeout(40):
+                        while marker.exists():
+                            await asyncio.sleep(.015)
+                if kind == "b":
+                    raise asyncssh.SFTPFailure("No space left on device")
             if offset >= 65536 and (root / "disk-full").exists():
                 raise asyncssh.SFTPFailure("No space left on device")
             return super().write(file_obj, offset, data)

@@ -207,6 +207,14 @@ Host lab
 Host lab
     Port 2022
 """)
+            if args.suite == "m8-pool":
+                (root / "files.toml").write_text("schema_version = 1\n[settings]\npaths = {}\nparallel = 2\n")
+                (root / "notifications.toml").write_text(
+                    "schema_version = 1\n[settings]\ntransfers = true\nfailures = true\n")
+                (root / "gate-pool").touch()
+                for token in "abc":
+                    (root / ("gate-"+token)).touch()
+                    (root / (token+".bin")).write_bytes(token.upper().encode() * (3 * 1024**2))
             if args.suite == "m8-resume":
                 (root / "upload.bin").write_bytes(bytes(range(256)) * (12 * 4096))
             if args.suite == "m8-manage":
@@ -359,6 +367,13 @@ Host lab
                 assert b"m9-all" not in logs[0].read_bytes()
                 assert b"m9-once" not in (root / "commands.toml").read_bytes()
                 assert (root / "secret").read_bytes() not in logs[0].read_bytes()
+            if args.suite == "m8-pool":
+                events = (root / "events").read_text().splitlines()
+                assert events.count("shell") == events.count("sftp") == events.count("authenticated") == 3, events
+                for source in ("a.bin", "c.bin"):
+                    assert (root / source).read_bytes() == (root / "remote" / source).read_bytes()
+                assert not (root / "remote/b.bin").exists()
+                assert not list(root.rglob("*.part")) and "unexpected-input" not in events
             if args.suite == "m8-resume":
                 assert (root / "upload.bin").read_bytes() == (root / "remote" / "upload.bin").read_bytes()
                 assert not list(root.rglob("*.part"))
@@ -379,6 +394,7 @@ if __name__ == "__main__":
         "m11-language",
         "m6-organize",
         "m7-outage",
+        "m8-pool",
     ])
     parser.add_argument("--release", action="store_true")
     options = parser.parse_args()

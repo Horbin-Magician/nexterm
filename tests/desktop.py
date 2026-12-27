@@ -28,7 +28,7 @@ import roadmap
 SUITES = (
     "m0", "m1", "m2", "m3", "m4", "q06-search", "q06-tabs", "q04-loopback",
     "m5", "m6", "m6-organize", "m7", "m7-mfa", "m7-retry", "m7-outage", "m7-config", "m7-lock",
-    "m8-resume", "m8-manage", "m9", "m9-startup", "m10", "m11-backup", "m11-link",
+    "m8-resume", "m8-manage", "m8-pool", "m9", "m9-startup", "m10", "m11-backup", "m11-link",
     "m11-recover", "m11-tray", "m11-language",
 )
 
