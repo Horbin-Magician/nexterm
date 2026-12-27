@@ -100,7 +100,7 @@ def prepare(root, packaged):
     return cfg, args, profiles, downloads / token / file.name, sha256(payload).digest()
 
 
-def exercise(app, root, packaged):
+def exercise(app, root, packaged, dialogs):
     if WIN:
         from native_win import Window
     else:
@@ -150,6 +150,9 @@ def exercise(app, root, packaged):
         window.text("echo m1-only-once")
         window.key("enter")
         wait("Terminal input delivered", lambda: "single-command" in trace(root))
+        if dialogs:
+            import native_dialogs
+            native_dialogs.exercise(window, root, wait)
         preview(window, upload=False)
         if target.parent.exists():
             raise AssertionError("download before confirmation")
@@ -199,19 +202,22 @@ def exercise(app, root, packaged):
             proc.wait(timeout=15)
 
 
-async def main(packaged):
+async def main(packaged, dialogs):
+    if dialogs and not (WIN and packaged and window_check.hosted()):
+        raise RuntimeError("native dialogs require a disposable packaged Windows runner")
     if not WIN and not (sys.platform == "darwin" and packaged and window_check.hosted()):
         raise RuntimeError("use Windows or a disposable packaged macOS runner")
     with tempfile.TemporaryDirectory(prefix="nexterm-native-") as tmp:
         root = Path(tmp).resolve()
         app = executable(root, packaged)
         async with fixture(root):
-            await asyncio.to_thread(exercise, app, root, packaged)
+            await asyncio.to_thread(exercise, app, root, packaged, dialogs)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--packaged", action="store_true")
+    parser.add_argument("--dialogs", action="store_true", help="also exercise native Windows file dialogs")
     options = parser.parse_args()
     with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
-        runner.run(main(options.packaged))
+        runner.run(main(options.packaged, options.dialogs))

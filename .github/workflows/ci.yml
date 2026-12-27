@@ -261,7 +261,8 @@ jobs:
     if: >-
       ${{ (github.event_name == 'workflow_dispatch' && inputs.desktop_metrics) ||
         (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') &&
-        contains(github.event.head_commit.message, '[desktop-metrics]')) }}
+        (contains(github.event.head_commit.message, '[desktop-metrics]') ||
+          contains(github.event.head_commit.message, '[native-dialogs]'))) }}
     needs: verify
     strategy:
       fail-fast: false
@@ -287,7 +288,9 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check --only-binary=:all: -r tests/requirements.txt
       - name: Verify ZIP and drive its own window through the OS
-        run: python tests/native_window.py --packaged
+        run: >-
+          python tests/native_window.py --packaged
+          ${{ runner.os == 'Windows' && contains(github.event.head_commit.message, '[native-dialogs]') && '--dialogs' || '' }}
 
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
