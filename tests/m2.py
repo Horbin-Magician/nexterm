@@ -15,7 +15,9 @@ from m0 import CARGO, PROJECT, fixture, smoke_output
 async def server(args, root, cache):
     if args.linux:
         from linux_guest import guest
-        with guest(root, cache, args.qemu, args.fetch):
+        if args.fullscreen:
+            (root / "fullscreen").touch()
+        with guest(root, cache, args.qemu, args.fetch, fullscreen=args.fullscreen):
             print("Ready: disposable Linux / OpenSSH on loopback", flush=True)
             yield
     else:
@@ -25,8 +27,10 @@ async def server(args, root, cache):
 
 async def run(args):
     target = Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve()
-    binary = target / "debug" / ("nexterm.exe" if os.name == "nt" else "nexterm")
+    binary = target / ("release" if args.release else "debug") / ("nexterm.exe" if os.name == "nt" else "nexterm")
     output = smoke_output(target, "m2")
+    failure = output / "failure.txt"
+    failure.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="nexterm-m2-") as directory:
         root = Path(directory)
         async with server(args, root, target / "m2/linux"):
@@ -39,7 +43,8 @@ async def run(args):
                     proc.kill()
                     await asyncio.to_thread(proc.wait)
             if code or not (root / "m2.passed").is_file():
-                raise RuntimeError(f"Native terminal check failed (exit {code})")
+                reason = failure.read_text(encoding="utf-8") if failure.exists() else "no marker"
+                raise RuntimeError(f"Native terminal check failed (exit {code}): {reason}")
             if args.demo:
                 return
             if args.linux:
@@ -50,6 +55,9 @@ async def run(args):
                 reference = "Nexterm\n中文输入测试\n第一行\n第二行\n".encode()
                 assert actual == reference, f"Vim file mismatch (expected {len(reference)} bytes, got {len(actual)})"
                 print("PASS: Vim saved exact UTF-8, SFTP verified, less and top interactive")
+                if args.fullscreen:
+                    assert (root / "nano.txt").read_bytes() == "终端测试 Nano\n".encode()
+                    print("PASS: Nano round trip, htop and tmux interactive")
             else:
                 events = Counter((root / "events").read_text().splitlines())
                 for name in ("connection", "authenticated", "shell", "sftp", "ime-once", "paste-once"):
@@ -62,12 +70,17 @@ async def run(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linux", action="store_true", help="use an isolated QEMU OpenSSH guest")
+    parser.add_argument("--fullscreen", action="store_true", help="include real Nano, htop and tmux (M5)")
+    parser.add_argument("--release", action="store_true", help="test the optimized binary")
     parser.add_argument("--fetch", action="store_true", help="download missing pinned Alpine test assets")
     parser.add_argument("--qemu", type=Path, help="path to qemu-system-x86_64")
     parser.add_argument("--demo", action="store_true", help="interactive window, no scripted input")
     args = parser.parse_args()
-    if not args.linux and (args.fetch or args.qemu):
-        parser.error("--fetch and --qemu apply to --linux")
-    subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke"], cwd=PROJECT, check=True)
+    if args.fullscreen and args.demo:
+        parser.error("--fullscreen requires scripted checks")
+    if not args.linux and (args.fetch or args.qemu or args.fullscreen):
+        parser.error("--fetch, --fullscreen and --qemu apply to --linux")
+    subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke",
+                    *(["--release"] if args.release else [])], cwd=PROJECT, check=True)
     with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
         runner.run(run(args))

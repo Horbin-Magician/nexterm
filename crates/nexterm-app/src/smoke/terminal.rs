@@ -833,6 +833,113 @@ async fn linux(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> 
         f.text().lines().any(|l| l.trim() == "interrupted")
     })
     .await?;
+    let mut programs = String::from("Vim + less + top");
+    if root.join("fullscreen").is_file() {
+        fullscreen(ui, cx, root, out).await?;
+        programs.push_str(" + Nano + htop + tmux");
+    }
     done(ui, cx).await?;
-    Ok("Vim + less + top verified via a single SSH session".into())
+    Ok(format!("{programs} verified via a single SSH session"))
+}
+
+async fn returned(ui: &Ui, cx: &mut Cx, name: &str) -> Result<()> {
+    wait_frame(ui, cx, name, |f| {
+        !f.mode.alternate
+            && f.mode.mouse == Tracking::Off
+            && f.cursor.is_some()
+            && f.text()
+                .lines()
+                .rev()
+                .find(|s| !s.trim().is_empty())
+                .is_some_and(|l| l.trim() == "demo@nexterm-lab:~$")
+    })
+    .await?;
+    check_dimensions(ui, cx).await
+}
+
+async fn fullscreen(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    resize(ui, cx, 1150., 730.).await?;
+    line(cx, "nano -I -m nano.txt").await?;
+    wait_frame(ui, cx, "nano editor", |f| {
+        f.mode.alternate && f.mode.mouse != Tracking::Off && f.text().contains("GNU nano")
+    })
+    .await?;
+    text(cx, "终端测试 Nano").await?;
+    contains(ui, cx, "终端测试 Nano").await?;
+    press(cx, "left").await?;
+    press(cx, "right").await?;
+    toggle_files(ui, cx).await?;
+    contains(ui, cx, "终端测试 Nano").await?;
+    capture(cx, out, "nano.png").await?;
+    press(cx, "ctrl-o").await?;
+    contains(ui, cx, "Write to File: nano.txt").await?;
+    press(cx, "enter").await?;
+    wait_frame(ui, cx, "Nano write", |f| {
+        f.text().contains("Wrote 1 line") || f.text().contains("Wrote one line")
+    })
+    .await?;
+    press(cx, "ctrl-x").await?;
+    returned(ui, cx, "Nano exit").await?;
+    ui.update_in(cx, |app, _, cx| {
+        app.list_directory(".".into());
+        cx.notify();
+    })?;
+    super::files::entry(ui, cx, "nano.txt").await?;
+    ui.update_in(cx, |app, _, cx| {
+        app.transfer(root.join("nano.txt"), Some("nano.txt".into()))?;
+        cx.notify();
+        Ok::<_, anyhow::Error>(())
+    })??;
+    super::files::report(ui, cx, crate::files::Status::Success).await?;
+    ensure!(fs::read_to_string(root.join("nano.txt"))? == "终端测试 Nano\n");
+    toggle_files(ui, cx).await?;
+
+    line(cx, "htop -d 3").await?;
+    wait_frame(ui, cx, "htop process list", |f| {
+        f.mode.alternate && f.text().contains("PID") && f.text().contains("htop")
+    })
+    .await?;
+    press(cx, "f3").await?;
+    text(cx, "sshd").await?;
+    contains(ui, cx, "Search: sshd").await?;
+    press(cx, "escape").await?;
+    press(cx, "down").await?;
+    resize(ui, cx, 1080., 670.).await?;
+    contains(ui, cx, "sshd").await?;
+    capture(cx, out, "htop.png").await?;
+    text(cx, "q").await?;
+    returned(ui, cx, "htop exit").await?;
+
+    line(cx, "tmux -f /dev/null new-session -s nx").await?;
+    wait_frame(ui, cx, "tmux status", |f| {
+        f.mode.alternate && f.text().contains("[nx]")
+    })
+    .await?;
+    line(cx, "printf 'tmux-%s\\n' first").await?;
+    contains(ui, cx, "tmux-first").await?;
+    press(cx, "ctrl-b").await?;
+    text(cx, "\"").await?;
+    settle(cx).await;
+    line(cx, "printf 'tmux-%s\\n' second").await?;
+    wait_frame(ui, cx, "tmux split", |f| {
+        f.text().contains("tmux-first") && f.text().contains("tmux-second")
+    })
+    .await?;
+    resize(ui, cx, 1180., 760.).await?;
+    let size = grid(ui, cx)?.size;
+    line(
+        cx,
+        "tmux display-message -p 'nx=#{window_width}x#{window_height}'",
+    )
+    .await?;
+    let expected = format!("nx={}x{}", size.cols(), size.rows() - 1);
+    contains(ui, cx, &expected).await?;
+    capture(cx, out, "tmux.png").await?;
+    line(cx, "exit").await?;
+    wait_frame(ui, cx, "tmux single pane", |f| {
+        f.text().contains("tmux-first") && !f.text().contains("tmux-second")
+    })
+    .await?;
+    line(cx, "exit").await?;
+    returned(ui, cx, "tmux exit").await
 }

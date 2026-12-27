@@ -27,10 +27,12 @@ URLS = {
 }
 
 
-def assets(cache: Path, fetch: bool, python=False):
+def assets(cache: Path, fetch: bool, python=False, fullscreen=False):
     cache.mkdir(parents=True, exist_ok=True)
     hashes = Path(__file__).with_name("linux-assets.sha256").read_text().splitlines()
 
+    if fullscreen:
+        hashes.extend(Path(__file__).with_name("linux-fullscreen.sha256").read_text().splitlines())
     if python:
         hashes.append("0f107d0a2179138115b2c41537f381f642c1181d1f004d9e90898adcfb475d57  python3-3.12.16-r0.apk")
 
@@ -144,11 +146,11 @@ def overlay(packages, server, user):
 
 
 @contextmanager
-def guest(root: Path, cache: Path, qemu=None, fetch=False, *, python=False):
+def guest(root: Path, cache: Path, qemu=None, fetch=False, *, python=False, fullscreen=False):
     qemu = qemu or shutil.which("qemu-system-x86_64") or cache / "qemu/qemu-system-x86_64.exe"
     if not Path(qemu).is_file():
         raise RuntimeError("Specify --qemu with the path to qemu-system-x86_64")
-    packages = assets(cache, fetch, python)
+    packages = assets(cache, fetch, python, fullscreen)
     with socket.socket() as local:
         local.bind(("127.0.0.1", 0))
         port = local.getsockname()[1]

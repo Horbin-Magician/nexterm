@@ -170,7 +170,8 @@ pub fn start(window: &Window, cx: &mut Context<Workspace>) {
         };
         if let Err(err) = &result {
             eprintln!("GUI smoke failure: {err:#}");
-            if mode == "--tabs-soak" || mode.starts_with("--quality-") {
+            if mode == "--tabs-soak" || mode.starts_with("--quality-") || mode == "--terminal-linux"
+            {
                 let _ = fs::write(output.join("failure.txt"), format!("{err:#}"));
             }
         }
