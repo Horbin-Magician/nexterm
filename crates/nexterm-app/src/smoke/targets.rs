@@ -17,7 +17,7 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Target {
     Frame,
-    Results(usize),
+    Results(usize, usize),
     Region(&'static str),
     Button(&'static str),
     Field { index: isize, focused: bool },
@@ -35,10 +35,11 @@ pub(crate) enum Target {
 }
 
 #[derive(Default)]
-pub(super) struct Frame(
-    RefCell<Vec<(Target, Bounds<Pixels>)>>,
-    pub(super) std::cell::Cell<Option<(usize, std::time::Instant)>>,
-);
+pub(super) struct Frame {
+    hits: RefCell<Vec<(Target, Bounds<Pixels>)>>,
+    pub(super) query_len: std::cell::Cell<usize>,
+    pub(super) results: std::cell::Cell<Option<(usize, std::time::Instant)>>,
+}
 
 impl Global for Frame {}
 
@@ -52,13 +53,13 @@ pub(crate) fn mark<E: ParentElement>(element: E, target: Target) -> E {
                 let Some(frame) = cx.try_global::<Frame>() else {
                     return;
                 };
-                if let Target::Results(count) = target {
-                    if frame.1.get().is_none() {
-                        frame.1.set(Some((count, std::time::Instant::now())));
+                if let Target::Results(count, len) = target {
+                    if len == frame.query_len.get() && frame.results.get().is_none() {
+                        frame.results.set(Some((count, std::time::Instant::now())));
                     }
                     return;
                 }
-                let mut hits = frame.0.borrow_mut();
+                let mut hits = frame.hits.borrow_mut();
                 if target == Target::Frame {
                     hits.clear();
                 }
@@ -77,7 +78,7 @@ pub(crate) fn mark<E: ParentElement>(element: E, target: Target) -> E {
 
 impl Frame {
     fn find(&self, target: Target) -> Result<Bounds<Pixels>> {
-        let hits = self.0.borrow();
+        let hits = self.hits.borrow();
         let mut matches = hits.iter().filter(|(key, _)| *key == target);
         let (_, bounds) = matches
             .next()
@@ -87,7 +88,7 @@ impl Frame {
     }
 
     fn append_bounds(&self, report: &mut String) {
-        for (target, bounds) in self.0.borrow().iter() {
+        for (target, bounds) in self.hits.borrow().iter() {
             let b = bounds.map(f32::from);
             writeln!(
                 report,
@@ -177,7 +178,7 @@ pub(super) fn check_workspace(cx: &mut Cx, files_visible: bool) -> Result<()> {
         } else {
             ensure!(
                 !frame
-                    .0
+                    .hits
                     .borrow()
                     .iter()
                     .any(|(t, _)| *t == Target::Region("sftp"))
@@ -250,7 +251,7 @@ mod tests {
         let rect = Bounds::new(point(px(4.), px(6.)), size(px(30.), px(20.)));
         let frame = Frame::default();
         assert!(frame.find(target).is_err());
-        frame.0.borrow_mut().push((target, rect));
+        frame.hits.borrow_mut().push((target, rect));
         assert_eq!(frame.find(target).unwrap(), rect);
         assert!(frame.find(Target::QueueAction(key, Action::Retry)).is_err());
         for stale in [
@@ -273,7 +274,7 @@ mod tests {
                     .is_err()
             );
         }
-        frame.0.borrow_mut().push((target, rect));
+        frame.hits.borrow_mut().push((target, rect));
         assert!(frame.find(target).is_err());
     }
 }
