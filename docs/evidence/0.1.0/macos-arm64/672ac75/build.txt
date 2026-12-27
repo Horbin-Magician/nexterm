@@ -1,0 +1,8 @@
+672ac75f21ff0219cf74a28620b4d59d12fc5220 dirty=False release ui-smoke
+macOS-15.8.3-arm64-arm-64bit-Mach-O arm64
+logical CPUs 3
+binary sha256 64b752c530ee07cd051158c5d9df6d6fcaef00c10a8829217d9741b2df49ebf7
+rustc 1.100.1 (20ddd0171 2026-11-25)
+Python 3.14.11
+machdep.cpu.brand_string: Apple M1 (Virtual)
+hw.memsize: 7516192768

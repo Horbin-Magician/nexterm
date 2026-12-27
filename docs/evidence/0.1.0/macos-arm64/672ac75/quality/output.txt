@@ -1,0 +1,2 @@
+Q05 120000 rows x 80 columns in 60.00087s, checked 100020 consecutive rows through 119999, 110x22, history=100000, first search=131ms, refreshed in 60.803s
+Q03 scroll frames=658 seconds=30 fps=21.93 longest=87.94ms pass=false wheel_inputs=684/685 received=684 longest_receive_gap=77.20ms

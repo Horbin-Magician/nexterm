@@ -34,3 +34,16 @@ RSS 受系统内存回收策略影响。Mac 上第 9 到第 10 轮单次增长 9
 Windows [Q08](windows-server/87ccea2/q08/summary.txt) 的 10 GiB 和 1 GiB 峰值相差 −8.449 MiB。Mac [10 GiB 通过](macos-arm64/87ccea2/q08/10GiB/file-large.txt)，1 GiB 在回显索引 93 时已结束，M1 的连续按键也未通过。该构建早于 f0133ea 和 24abf3e。Mac 的 30 秒滚动共投递 672 个事件，绘制 654 次。成功投递的事件生成间隔 P95 为 73.580 ms，生成到投递的等待 P95 为 0.191 ms，实际平均 21.80 FPS。
 
 另见 [Windows 11 首屏尺寸对照](windows-x64/6c2c8bf/README.md)和[正式 ZIP 的独立复测](../../verification.md#使用-zip-中的正式程序登录和传输)。此表的分母只统计桌面套件，未计入单独的打包和安装作业。
+
+## 672ac75 的完整桌面套件
+
+两端都完成了全部 32 个桌面场景。Windows 因磁盘空间采用稀疏源文件和服务端文件，两种大小的上传、下载和哈希仍覆盖完整文件。macOS 使用普通文件，测试服务每个方向限速 64 MiB/s，保证传输期间有时间收集 100 次回显。所有文件的三端 SHA-256 一致。这里测的是回环，不用于判断物理局域网是否达标。
+
+| 平台与工作流 | 通过数 | 启动中位值 / 空闲单核 CPU | 本地回显 P95 | 30 秒滚动 / 最长间隔 | 1 GiB / 10 GiB 峰值差 | 10 GiB 上传 / 下载期间回显 P95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Windows Server](https://github.com/Horbin-Magician/nexterm/actions/runs/52170332154/job/161331478401) | [32](windows-server/672ac75/results.tsv) | [103.359 ms / 0.8125%](windows-server/672ac75/quality/summary.txt) | [3.185 ms](windows-server/672ac75/quality/echo.txt) | [50.97 FPS / 65.45 ms](windows-server/672ac75/quality/scroll.txt) | [−7.484 MiB](windows-server/672ac75/q08/summary.txt) | [35.8 / 82.3 ms](windows-server/672ac75/q08/10GiB/file-large.txt) |
+| [macOS](https://github.com/Horbin-Magician/nexterm/actions/runs/52170332154/job/161331478332) | [32](macos-arm64/672ac75/results.tsv) | [198.256 ms / 0.0333%](macos-arm64/672ac75/quality/summary.txt) | [1.720 ms](macos-arm64/672ac75/quality/echo.txt) | [21.93 FPS / 87.94 ms](macos-arm64/672ac75/quality/scroll.txt) | [+6.109 MiB](macos-arm64/672ac75/q08/summary.txt) | [29.8 / 49.4 ms](macos-arm64/672ac75/q08/10GiB/file-large.txt) |
+
+表中差值为 10 GiB 峰值减去 1 GiB 峰值。查看 [Windows 1 GiB](windows-server/672ac75/q08/1GiB/file-large.txt) 和 [Mac 1 GiB](macos-arm64/672ac75/q08/1GiB/file-large.txt) 原始报告。Windows 生成 3,750 个定时输入，成功投递 3,635 个，绘制 1,529 次。Mac 生成 685 个，成功投递 684 个，绘制 658 次。两组都低于 60 FPS。连续输出 12 万行后，[Windows](windows-server/672ac75/quality/output.txt) 和 [Mac](macos-arm64/672ac75/quality/output.txt) 分别保留连续的 100,022 和 100,020 行，均能定位最后一行。
+
+该次独立的 [Windows ZIP 作业](https://github.com/Horbin-Magician/nexterm/actions/runs/52170332154/job/161332021191)在原生另存为对话框关闭后未找到指定的文件。它不计入 32 个桌面场景。后续版本单独验证取消、默认文件名、自定义路径和多选。
