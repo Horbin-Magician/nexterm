@@ -20,7 +20,14 @@ def fields(template):
 
 def check():
     catalogue = (CRATES / "nexterm-i18n/src/catalog.rs").read_text(encoding="utf-8")
-    translations = {json.loads(zh): json.loads(en) for zh, en in re.findall(PAIR, catalogue)}
+    translations = {}
+    previous = ""
+    for source, target in re.findall(PAIR, catalogue):
+        zh, en = json.loads(source), json.loads(target)
+        assert previous < zh, f"Unsorted or duplicate translation: {previous!r} followed by {zh!r}"
+        assert en.strip(), f"Empty translation: {zh!r}"
+        translations[zh] = en
+        previous = zh
     labels = set()
     formats = 0
     for source in CRATES.glob("nexterm-*/src/**/*.rs"):
