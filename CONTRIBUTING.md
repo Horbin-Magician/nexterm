@@ -65,3 +65,5 @@ python packaging/build.py
 [发布脚本](packaging/publish.py)先检查远端标签与构建提交，再创建 [GitHub 草稿](https://cli.github.com/manual/gh_release_create)。公开前比对每个[附件](https://docs.github.com/en/rest/releases/assets)的状态、名称、大小和 SHA-256，重新下载校验，并复核提交和附件列表。可用 `python tests/release_publish.py` 在本地离线检查发布和恢复行为。
 
 网络中断时，在**原运行**中重试失败的发布作业。脚本只接续带有该运行编号和相同说明的草稿，核验已有文件后补传缺项。遇到同名不同内容、上传状态异常或名称不符时停止，先核对草稿和产物，不自动删除或替换。已经公开且核验一致的版本只复查，不会重复发布。
+
+发布后，Windows 和 macOS 的只读作业会用客户端的更新代码查询公开的最新版本，核对版本与发布前记录的 `SHA256SUMS` 文件摘要。两端各自下载对应的安装包到临时目录，校验后再次读取，退出时清理，不启动安装。发布已经成功而 `published-update` 失败时，先检查公开页面和网络状态，再单独重跑失败的作业。也可指定 `NEXTERM_TEST_SUMS_SHA256` 为已核对的 `SHA256SUMS` 文件本身的 SHA-256，手动运行 `cargo test -p nexterm-session --lib --locked updates::tests::official_latest -- --ignored --exact --nocapture`。

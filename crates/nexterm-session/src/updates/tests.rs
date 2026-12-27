@@ -257,7 +257,15 @@ fn install_handoff_needs_a_checkpoint_and_can_restore_the_previous_schema() {
 #[tokio::test]
 #[ignore = "opt-in HTTPS check of the official latest release"]
 async fn official_latest() {
-    if let Some(release) = check().await.unwrap() {
+    let latest = check().await.unwrap();
+    // The tag workflow knows the exact SHA256SUMS that passed verification.
+    // A missing release, stale CDN response or repackaged tag must fail it.
+    if let Ok(expected) = std::env::var("NEXTERM_TEST_SUMS_SHA256") {
+        let published = latest.as_ref().expect("published release not visible");
+        assert_eq!(published.version(), env!("CARGO_PKG_VERSION"));
+        assert_eq!(published.sums.sha().unwrap(), expected);
+    }
+    if let Some(release) = latest {
         // Verify a real installer even when the published tag is the
         // current build. Use a disposable directory and never launch it.
         let root = tempdir().unwrap();
