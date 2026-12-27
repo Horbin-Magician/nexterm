@@ -2,6 +2,7 @@
 
 mod codec;
 mod frame;
+mod history;
 mod search;
 
 pub use codec::{Codec, Encoding};
@@ -21,8 +22,8 @@ use std::{sync::mpsc, time::Instant};
 
 use alacritty_terminal::{
     event::{Event, EventListener, WindowSize},
-    grid::{Dimensions, Grid, Row, Scroll},
-    term::{Config, Osc52, Term, cell::Cell},
+    grid::{Dimensions, Scroll},
+    term::{Config, Osc52, Term},
     vte::ansi::{Processor, Rgb},
 };
 
@@ -81,6 +82,7 @@ impl EventListener for Listener {
 
 pub struct Terminal {
     term: Term<Listener>,
+    initial_history: Option<history::InitialHistory>,
     parser: Processor,
     events: mpsc::Receiver<Event>,
     size: Size,
@@ -110,7 +112,15 @@ impl Terminal {
         if evicting {
             self.term.selection = None;
         }
-        self.term.set_options(Self::config(limit));
+        let config = Self::config(limit);
+        if self
+            .initial_history
+            .as_ref()
+            .is_some_and(|h| h.limit != config.scrolling_history)
+        {
+            self.initial_history = None;
+        }
+        self.term.set_options(config);
         if evicting {
             self.term.grid_mut().truncate();
         }
@@ -123,19 +133,10 @@ impl Terminal {
         let limit = config.scrolling_history;
         let mut term = Term::new(config, &size, Listener(tx));
 
-        // Alacritty grows in blocks of 1,000 rows. For short interactive
-        // sessions use a smaller starting block, capped for very wide panes.
-        // Shrink a fresh, empty primary grid to the real viewport before the
-        // parser sees it. The spare rows aren't scrollback or PTY rows.
-        let bytes_per_row = size.columns() * size_of::<Cell>() + size_of::<Row<Cell>>();
-        let spare = limit.min(128).min(512 * 1024 / bytes_per_row);
-        if spare != 0 {
-            let mut grid = Grid::new(size.screen_lines() + spare, size.columns(), limit);
-            grid.resize(false, size.screen_lines(), size.columns());
-            *term.grid_mut() = grid;
-        }
+        let initial_history = history::InitialHistory::new(term.grid_mut(), limit);
         Self {
             revision: 0,
+            initial_history,
             term,
             parser: Processor::default(),
             events,
@@ -147,6 +148,11 @@ impl Terminal {
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
         self.revision = self.revision.wrapping_add(bytes.len() as u64);
         self.parser.advance(&mut self.term, bytes);
+        if let Some(reserve) = &mut self.initial_history
+            && !reserve.after_output(&mut self.term)
+        {
+            self.initial_history = None;
+        }
         self.replies()
     }
 
@@ -188,6 +194,7 @@ impl Terminal {
     pub fn resize(&mut self, size: Size) {
         if size != self.size {
             self.revision += 1;
+            self.initial_history = None;
             self.term.resize(size);
             self.size = size;
         }
