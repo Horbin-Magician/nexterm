@@ -35,13 +35,15 @@ impl Tab {
         let live = self.phase == Phase::Live;
         let closed = self.phase == Phase::Closed;
         let profile = &self.target.profile;
-        let status = if closed {
-            "已断开 · 只读末屏"
+        let status: SharedString = if closed && self.frame.is_some() {
+            format!("{} · 只读末屏", self.status()).into()
         } else {
-            self.status()
+            self.status().into()
         };
         let color = if live {
             SUCCESS
+        } else if self.connection_issue().is_some() {
+            RED
         } else if self.pending_host.is_some() {
             AMBER
         } else {
@@ -169,6 +171,53 @@ impl Tab {
         self.open_detail(detail, window, cx);
     }
 
+    // A background first login can end before a terminal frame exists.
+    // Leave any real scrollback completely visible on subsequent failures.
+    pub(crate) fn no_session(&self, cx: &Context<Self>) -> Div {
+        col()
+            .absolute()
+            .inset_0()
+            .items_center()
+            .justify_center()
+            .cursor_default()
+            .child(
+                col()
+                    .w_full()
+                    .max_w(px(480.))
+                    .px(px(24.))
+                    .gap(px(12.))
+                    .child(
+                        row()
+                            .gap(px(8.))
+                            .text_size(px(metrics::TITLE))
+                            .child(icon("disconnect", SUBTLE, 18.))
+                            .child("未建立终端会话"),
+                    )
+                    .child(
+                        div()
+                            .text_color(rgb(SUBTLE))
+                            .truncate()
+                            .child(endpoint::full(&self.target.profile)),
+                    )
+                    .child(
+                        Button::new("connection-info", "查看连接详情")
+                            .glyph("info")
+                            .on_click(self.tool_click(Tool::Endpoint, cx))
+                            .self_start(),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(metrics::META))
+                            .text_color(rgb(MUTED))
+                            .child(format!(
+                                "{}    {}",
+                                shortcut::RECONNECT,
+                                shortcut::CLOSE_TAB
+                            )),
+                    ),
+            )
+    }
+
     fn footer(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let frame = self.frame.as_ref();
         let dims = frame
@@ -217,7 +266,9 @@ impl Tab {
                         shortcut::TERMINAL
                     }))
                     .child(icon("terminal", ACCENT, 14.))
-                    .child(if self.phase == Phase::Closed {
+                    .child(if self.phase == Phase::Closed && frame.is_none() {
+                        "未连接"
+                    } else if self.phase == Phase::Closed {
                         "只读末屏"
                     } else if alt {
                         "备用屏"

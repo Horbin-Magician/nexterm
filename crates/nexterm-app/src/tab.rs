@@ -25,6 +25,15 @@ pub(crate) enum Page {
     Reconnect,
 }
 
+// Derive closed-state labels from the lifecycle, never from server text.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum End {
+    Disconnected,
+    Exited,
+    LoginFailed,
+    Interrupted,
+}
+
 /// The endpoint is a snapshot, independent of later edits.
 /// Neither password nor key passphrase is retained.
 #[derive(Clone)]
@@ -73,6 +82,7 @@ pub(crate) struct Tab {
     resume_field: bool,
     pub pending_host: Option<HostKey>,
     pub phase: Phase,
+    end: End,
     pub session: Option<Session>,
     pub generation: u64,
     pub frame: Option<Arc<Frame>>,
@@ -124,6 +134,7 @@ impl Tab {
             session: None,
             generation: 0,
             phase: Phase::Closed,
+            end: End::Disconnected,
             frame: None,
             surface: Surface::default(),
             files: Explorer::default(),
@@ -311,6 +322,14 @@ impl Tab {
         cx: &mut Context<Self>,
     ) {
         self.phase = Phase::Closed;
+        self.end = if error.is_some() {
+            End::LoginFailed
+        } else {
+            End::Disconnected
+        };
+        if self.frame.is_none() && !self.has_files_toggle() {
+            self.files.hidden = true;
+        }
         self.message = error.clone();
         if !retry {
             cx.emit(TabEvent::FirstLoginFailed(error));
@@ -430,6 +449,15 @@ impl Tab {
                 self.files.stop(self.closing.is_some());
                 let attempt = self.attempt.take();
                 let action = self.closing.take();
+                self.end = if action.is_some() {
+                    End::Disconnected
+                } else if result.is_err() {
+                    End::Interrupted
+                } else if self.phase == Phase::Finishing {
+                    End::Exited
+                } else {
+                    End::Disconnected
+                };
                 self.phase = Phase::Closed;
                 self.message = None;
                 match action {
@@ -563,6 +591,11 @@ impl Tab {
         cx.notify();
     }
 
+    pub(crate) fn connection_issue(&self) -> Option<&'static str> {
+        (self.phase == Phase::Closed && matches!(self.end, End::LoginFailed | End::Interrupted))
+            .then(|| self.status())
+    }
+
     pub fn status(&self) -> &'static str {
         if self.closing.is_some() {
             "正在断开"
@@ -573,7 +606,12 @@ impl Tab {
                 Phase::Live => "已连接",
                 Phase::Finishing => "终端已退出",
                 Phase::Connecting => "连接中",
-                Phase::Closed => "已断开",
+                Phase::Closed => match self.end {
+                    End::Disconnected => "已断开",
+                    End::Exited => "终端已退出",
+                    End::LoginFailed => "连接失败",
+                    End::Interrupted => "连接中断",
+                },
             }
         }
     }

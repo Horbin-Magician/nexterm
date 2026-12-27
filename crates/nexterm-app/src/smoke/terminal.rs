@@ -333,7 +333,10 @@ async fn done(ui: &Ui, cx: &mut Cx) -> Result<()> {
     until(ui, cx, "normal exit", |app| {
         app.phase == Phase::Closed && app.session.is_none()
     })
-    .await
+    .await?;
+    ensure!(ui.read_with(cx, |app, _| app.status() == "终端已退出"
+        && app.connection_issue().is_none())?);
+    Ok(())
 }
 
 async fn local(ui: &Ui, cx: &mut Cx, out: &Path) -> Result<String> {

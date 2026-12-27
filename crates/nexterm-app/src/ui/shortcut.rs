@@ -14,6 +14,7 @@ pub const BOTTOM: &str = "Shift+End";
 pub const PASTE_CONFIRM: &str =
     platform("Esc 取消    ⌘ Enter 确认", "Esc 取消    Ctrl + Enter 确认");
 pub const EDIT_PATH: &str = platform("编辑路径  ⇧⌘L", "编辑路径  Ctrl+Shift+L");
+pub const RECONNECT: &str = platform("重新连接  ⇧⌘R", "重新连接  Ctrl+Shift+R");
 pub const CLOSE_TAB: &str = platform("关闭标签  ⌘W", "关闭标签  Ctrl+Shift+W");
 pub const NEW_TAB: &str = platform("新标签  ⌘T", "新标签  Ctrl+Shift+T");
 pub const QUEUE: &str = platform("传输队列  ⇧⌘J", "传输队列  Ctrl+Shift+J");

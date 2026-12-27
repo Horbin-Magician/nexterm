@@ -22,7 +22,9 @@ impl Tab {
             attention: if self.pending_host.is_some() {
                 Some("等待核对主机指纹")
             } else {
-                self.files.attention_label()
+                self.files
+                    .attention_label()
+                    .or_else(|| self.connection_issue())
             },
         }
     }
@@ -180,7 +182,7 @@ impl Workspace {
             endpoint::full(profile),
             badge.status
         );
-        if let Some(note) = badge.attention {
+        if let Some(note) = badge.attention.filter(|note| *note != badge.status) {
             tip.push_str(&format!("   ·   {note}"));
         }
         if let Some(percent) = badge.percent {

@@ -485,7 +485,7 @@ impl Tab {
         true
     }
 
-    pub(super) fn tool_click(
+    pub(crate) fn tool_click(
         &self,
         tool: Tool,
         cx: &Context<Self>,

@@ -778,6 +778,51 @@ async fn close_selected(desk: &Desk, cx: &mut Cx) -> Result<()> {
     Ok(())
 }
 
+// Use a disposable fixture account that the test server does not accept.
+// Select the live terminal in the same GPUI update, before the asynchronous
+// reply. The foreground form and PTY must both remain untouched.
+async fn background_failure(desk: &Desk, cx: &mut Cx, live: &Ui, out: &Path) -> Result<()> {
+    let (id, mut target) = live.read_with(cx, |t, _| (t.id, t.target.clone()))?;
+    target.profile.name = "数据归档与构建验证".repeat(6);
+    target.profile.user = "unavailable-fixture-".repeat(5);
+    let failed = desk.update_in(cx, |d, w, cx| {
+        d.start_login(
+            crate::tab::Login {
+                target,
+                secret: Default::default(),
+            },
+            w,
+            cx,
+        );
+        let failed = d.active(cx).unwrap().downgrade();
+        d.select_tab(id, w, cx);
+        failed
+    })?;
+    until(&failed, cx, "rejected background login", |t| {
+        t.phase == Phase::Closed
+    })
+    .await?;
+    selected(desk, cx, id)?;
+    ensure!(live.update_in(cx, |t, w, _| t.focus.is_focused(w)
+        && t.phase == Phase::Live)?);
+    ensure!(
+        failed.read_with(cx, |t, _| t.connection_issue() == Some("连接失败")
+            && t.message.is_some()
+            && t.frame.is_none()
+            && !t.foreground)?
+    );
+    let rejected = failed.read_with(cx, |t, _| t.id)?;
+    select(desk, cx, 1, rejected).await?;
+    capture(cx, out, "login-failed.png").await?;
+    click(cx, Target::Button("connection-info")).await?;
+    ensure!(failed.read_with(cx, |t, _| t.files.in_dialog())?);
+    capture(cx, out, "login-failed-details.png").await?;
+    press(cx, "escape").await?;
+    close_selected(desk, cx).await?;
+    selected(desk, cx, id)?;
+    Ok(())
+}
+
 async fn baseline(desk: &Desk, cx: &mut Cx, count: usize) -> Result<()> {
     until_root(desk, cx, "workers back to baseline", |d| {
         d.runtime.metrics().num_alive_tasks() <= count
@@ -840,6 +885,7 @@ async fn local(desk: &Desk, cx: &mut Cx, root: &Path, out: &Path, demo: bool) ->
     // coordinator. The test driver must not close them individually.
     let a = open(desk, cx, root, "开发机", false).await?;
     ready(&a, cx).await?;
+    background_failure(desk, cx, &a, out).await?;
     let second = root.join("second");
     let b = open(desk, cx, &second, "归档节点", false).await?;
     ready(&b, cx).await?;

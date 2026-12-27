@@ -88,7 +88,9 @@ def check_local(root):
         assert events["connection"] == events["disconnected"], events
         assert events["authenticated"] == events["shell"] == events["sftp"], events
         assert not events["unexpected-input"], events
-        assert events["connection"] == (27 if n == 0 else 2), events
+        # Host 1 also rejects a background test login without starting a shell.
+        assert events["authenticated"] == (27 if n == 0 else 2), events
+        assert events["connection"] == (28 if n == 0 else 2), events
         results.append(f"Host {n + 1} {dict(events)}")
     results.append("Window close drained two active and two waiting transfers across both hosts.")
     data = (root / "session-list.toml").read_bytes()

@@ -166,6 +166,10 @@ impl Tab {
                 )
                 .size_full(),
             )
+            .when(
+                self.phase == crate::tab::Phase::Closed && self.frame.is_none(),
+                |s| s.child(self.no_session(cx)),
+            )
             .when(self.surface.pending_paste.is_some(), |s| {
                 s.child(self.paste_prompt(cx))
             })
