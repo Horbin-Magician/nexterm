@@ -592,6 +592,7 @@ pub(super) static EN: &[(&str, &str)] = &[
     ("已核对生产环境，执行", "Run on verified production hosts"),
     ("已核对，替换记录", "Verified, replace key"),
     ("已核对，未发现同名目标。可从头重试", "No matching file found. You can restart."),
+    ("已移除系统凭据，但未能清除会话引用。请重新加载会话后重试。", "The system credential was removed, but session references remain. Reload sessions and retry."),
     ("已经是最后一页", "Last page"),
     ("已经是第一页", "First page"),
     ("已结束", "Finished"),

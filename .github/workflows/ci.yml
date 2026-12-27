@@ -54,6 +54,10 @@ jobs:
       - run: cargo clippy --workspace --locked --all-targets --all-features -- -D warnings
       - run: cargo test --workspace --locked
         timeout-minutes: 15
+      - name: Verify disposable OS credential references on hosted runners
+        if: runner.environment == 'github-hosted' && github.event_name != 'pull_request'
+        timeout-minutes: 3
+        run: cargo test -p nexterm-session --lib --locked vault::tests:: -- --ignored --nocapture
       - name: Install isolated SSH test fixture
         timeout-minutes: 3
         run: |

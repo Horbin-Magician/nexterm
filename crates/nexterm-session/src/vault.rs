@@ -101,14 +101,24 @@ pub fn commit(
         }
         Update::Replace { id, value } => {
             ensure!(network.vault.contains_key(&id), i18n::t("凭据引用已移除"));
-            book.guarded_commit(directory, Change::Network(Box::new(network)), || {
-                save(id, value)
-            })
+            book.with_current(directory, || save(id, value))
         }
         Update::Remove(id) => {
             ensure!(network.vault.contains_key(&id), i18n::t("凭据引用已移除"));
             network.forget(id);
-            book.guarded_commit(directory, Change::Network(Box::new(network)), || delete(id))
+            let mut removed = false;
+            let saved = book.guarded_commit(directory, Change::Network(Box::new(network)), || {
+                delete(id)?;
+                removed = true;
+                Ok(())
+            });
+            if removed {
+                saved.context(i18n::t(
+                    "已移除系统凭据，但未能清除会话引用。请重新加载会话后重试。",
+                ))
+            } else {
+                saved
+            }
         }
     }
 }
@@ -129,5 +139,95 @@ mod tests {
             save(id, second.clone().into()).is_ok() && read(id).is_ok_and(|v| v.as_str() == second);
         delete(id).unwrap();
         assert!(found && changed && read(id).is_err());
+    }
+
+    #[test]
+    #[ignore = "Creates and removes a disposable OS record shared by two synthetic profiles"]
+    fn shared_reference_replace_stale_remove_and_cleanup() {
+        use crate::profile::{Change, Method, Profile, ProfileBook};
+        use std::fs;
+        struct Cleanup(ProfileId);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = delete(self.0);
+            }
+        }
+        let profile = |name: &str| Profile {
+            id: ProfileId::new_v4(),
+            name: name.to_owned(),
+            group: "lab".into(),
+            host: format!("{name}.example"),
+            port: 2222,
+            user: "synthetic".into(),
+            auth: Method::Password,
+            key_path: None,
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let a = profile("alpha");
+        let b = profile("beta");
+        let book = ProfileBook::default()
+            .commit(
+                dir,
+                Change::Batch(vec![Change::Save(a.clone()), Change::Save(b.clone())]),
+            )
+            .unwrap();
+        let first = Zeroizing::new(ProfileId::new_v4().to_string());
+        let second = Zeroizing::new(ProfileId::new_v4().to_string());
+        let one = commit(
+            &book,
+            dir,
+            Update::Create {
+                label: "synthetic".into(),
+                profile: a.id,
+                value: first.clone(),
+            },
+        )
+        .unwrap();
+        let id = one.network.reference(&a).unwrap();
+        let _cleanup = Cleanup(id);
+        let mut links = one.network.clone();
+        links.bind(&b, Some(id)).unwrap();
+        let both = one.commit(dir, Change::Network(Box::new(links))).unwrap();
+        assert_eq!(both.network.users(id).count(), 2);
+        assert!(
+            commit(
+                &one,
+                dir,
+                Update::Replace {
+                    id,
+                    value: second.clone()
+                }
+            )
+            .is_err()
+        );
+        assert!(commit(&one, dir, Update::Remove(id)).is_err());
+        assert!(read(id).is_ok_and(|s| s.as_str() == first.as_str()));
+        let path = dir.join("profiles.toml");
+        let old = fs::read_to_string(&path).unwrap();
+        let changed = commit(
+            &both,
+            dir,
+            Update::Replace {
+                id,
+                value: second.clone(),
+            },
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), old);
+        for p in [&a, &b] {
+            assert!(
+                read(changed.network.reference(p).unwrap())
+                    .is_ok_and(|s| s.as_str() == second.as_str())
+            );
+        }
+        let removed = commit(&changed, dir, Update::Remove(id)).unwrap();
+        assert_eq!(removed.network.users(id).count(), 0);
+        assert!(read(id).is_err());
+        assert!(ProfileBook::load(dir).unwrap().network.vault.is_empty());
+        for file in fs::read_dir(dir).unwrap() {
+            let s = fs::read_to_string(file.unwrap().path()).unwrap();
+            assert!(!s.contains(first.as_str()) && !s.contains(second.as_str()));
+        }
     }
 }

@@ -460,15 +460,7 @@ impl ProfileBook {
         })
     }
 
-    fn replace(
-        &self,
-        directory: &Path,
-        raw: &str,
-        version: u32,
-        action: impl FnOnce() -> Result<()>,
-        backup: Option<&str>,
-    ) -> Result<()> {
-        ensure!(raw.len() as u64 <= MAX_BYTES, i18n::t("会话配置超过 4 MiB"));
+    fn writer(directory: &Path) -> Result<File> {
         fs::create_dir_all(directory).context(i18n::t("无法创建 Nexterm 配置目录"))?;
         let lock = OpenOptions::new()
             .read(true)
@@ -479,7 +471,40 @@ impl ProfileBook {
             .context(i18n::t("无法打开会话配置锁"))?;
         lock.try_lock()
             .context(i18n::t("另一个窗口正在保存，请稍后重试"))?;
+        Ok(lock)
+    }
 
+    fn check_original(&self, path: &Path) -> Result<()> {
+        ensure!(
+            read_file(path)?.as_deref() == self.original.as_deref(),
+            i18n::t("会话配置已被其他程序修改，请刷新列表后重试")
+        );
+        Ok(())
+    }
+
+    /// Only the native credential value changes. A TOML write here could
+    /// fail *after* the password was successfully updated in the OS.
+    pub(crate) fn with_current(
+        &self,
+        directory: &Path,
+        action: impl FnOnce() -> Result<()>,
+    ) -> Result<Self> {
+        let _lock = Self::writer(directory)?;
+        self.check_original(&directory.join(FILENAME))?;
+        action()?;
+        Ok(self.clone())
+    }
+
+    fn replace(
+        &self,
+        directory: &Path,
+        raw: &str,
+        version: u32,
+        action: impl FnOnce() -> Result<()>,
+        backup: Option<&str>,
+    ) -> Result<()> {
+        ensure!(raw.len() as u64 <= MAX_BYTES, i18n::t("会话配置超过 4 MiB"));
+        let _lock = Self::writer(directory)?;
         let path = directory.join(FILENAME);
         let mut temp = NamedTempFile::new_in(directory).context(i18n::t("无法创建临时配置文件"))?;
         temp.write_all(raw.as_bytes())
@@ -487,10 +512,7 @@ impl ProfileBook {
         temp.as_file()
             .sync_all()
             .context(i18n::t("刷新临时配置失败"))?;
-        ensure!(
-            read_file(&path)?.as_deref() == self.original.as_deref(),
-            i18n::t("会话配置已被其他程序修改，请刷新列表后重试")
-        );
+        self.check_original(&path)?;
         if (self.version < version || backup.is_some())
             && let Some(previous) = &self.original
         {
@@ -505,6 +527,9 @@ impl ProfileBook {
                 .context(i18n::t("旧版配置备份失败，已取消升级"))?;
         }
         action()?;
+        // The native keychain can display a prompt. An external editor is
+        // not required to obey our lock while the user is responding.
+        self.check_original(&path)?;
         temp.persist(path)
             .context(i18n::t("保存失败，原会话配置已保留"))?;
         Ok(())
@@ -535,4 +560,34 @@ fn read_file(path: &Path) -> Result<Option<String>> {
         .context(i18n::t("无法读取 UTF-8 会话配置"))?;
     ensure!(raw.len() as u64 <= MAX_BYTES, i18n::t("会话配置超过 4 MiB"));
     Ok(Some(raw))
+}
+
+#[cfg(test)]
+mod guarded_tests {
+    use super::*;
+
+    #[test]
+    fn preserve_external_changes_during_native_credential_prompt() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let original = ProfileBook::default()
+            .commit(dir, Change::Batch(vec![]))
+            .unwrap();
+        let path = dir.join(FILENAME);
+        let external = "# changed while waiting for approval\nschema_version = 1\nprofiles = []\n";
+        let result = original.guarded_commit(dir, Change::Batch(vec![]), || {
+            fs::write(&path, external)?;
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), external);
+        assert!(
+            original
+                .with_current(dir, || panic!("obsolete reference used"))
+                .is_err()
+        );
+        let current = ProfileBook::load(dir).unwrap();
+        current.with_current(dir, || Ok(())).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), external);
+    }
 }
