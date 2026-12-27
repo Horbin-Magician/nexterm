@@ -280,7 +280,21 @@ async fn test_password(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Resul
         ui.read_with(cx, |app, _| app.profiles.highlighted == Some(archive))?,
         "keyboard selected a collapsed profile"
     );
-    text(cx, "demo").await?;
+    // Candidate navigation must not select a profile, clear the query,
+    // change focus, or submit the form until the input method commits.
+    let search = ui.read_with(cx, |app, _| app.profiles.search.clone())?;
+    search.update_in(cx, |f, w, cx| {
+        f.replace_and_mark_text_in_range(None, "demo", None, w, cx)
+    })?;
+    let before = ui.read_with(cx, |app, _| app.profiles.highlighted)?;
+    for key in ["down", "tab", "enter", "escape"] {
+        super::composition_key(cx, key)?;
+        ensure!(ui.read_with(cx, |app, _| app.profiles.highlighted == before)?);
+        ensure!(search.update_in(cx, |f, w, _| f.composing()
+            && f.clone_focus().is_focused(w)
+            && f.text() == "demo")?);
+    }
+    search.update_in(cx, |f, w, cx| f.replace_text_in_range(None, "demo", w, cx))?;
     press(cx, "down").await?;
     press(cx, "down").await?;
     let build = find_profile(ui, cx, "构建节点")?;

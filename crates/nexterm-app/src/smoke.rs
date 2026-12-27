@@ -184,6 +184,23 @@ async fn press(cx: &mut Cx, key: &'static str) -> Result<()> {
     Ok(())
 }
 
+// Leave the keystroke to the platform input method. Do not synthesize
+// committed characters for unhandled keys during preedit.
+fn composition_key(cx: &mut Cx, key: &'static str) -> Result<()> {
+    let keystroke = Keystroke::parse(key)?;
+    cx.update(|w, cx| {
+        w.dispatch_event(
+            PlatformInput::KeyDown(KeyDownEvent {
+                keystroke,
+                is_held: false,
+                prefer_character_input: false,
+            }),
+            cx,
+        )
+    })?;
+    Ok(())
+}
+
 fn release(cx: &mut Cx, key: &'static str) -> Result<()> {
     let keystroke = Keystroke::parse(key)?;
     cx.update(|w, cx| w.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx))?;

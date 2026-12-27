@@ -253,7 +253,23 @@ async fn compose(ui: &Ui, cx: &mut Cx, out: &Path, file: &str) -> Result<()> {
         Ok::<_, anyhow::Error>(())
     })??;
     capture(cx, out, file).await?;
+    let mac = cfg!(target_os = "macos");
+    for key in [
+        "menu",
+        "tab",
+        "enter",
+        if mac { "cmd-shift-l" } else { "ctrl-shift-l" },
+        if mac { "cmd-shift-r" } else { "ctrl-shift-r" },
+    ] {
+        super::composition_key(cx, key)?;
+    }
     ui.update_in(cx, |app, w, cx| {
+        ensure!(
+            app.marked_text_range(w, cx) == Some(0..6)
+                && app.focus.is_focused(w)
+                && !app.files.navigating(),
+            "local tools interrupted IME preedit"
+        );
         ensure!(
             app.frame.as_ref().unwrap().text() == previous,
             "preedit was sent before commit"
@@ -626,6 +642,15 @@ async fn linux(ui: &Ui, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> 
     line(cx, "echo term=$TERM").await?;
     contains(ui, cx, "term=xterm-256color").await?;
     check_dimensions(ui, cx).await?;
+    // Only the disposable OpenSSH guest enters raw mode. The sentinel is
+    // assembled by printf so the echoed command cannot satisfy the wait.
+    line(cx, "saved=$(stty -g); stty raw -echo; printf 'keys-%s\\r\\n' ready; timeout 8 dd bs=1 count=14 2>/dev/null | od -An -tx1; stty \"$saved\"").await?;
+    contains(ui, cx, "keys-ready").await?;
+    for key in ["tab", "up", "left", "f6", "ctrl-r", "ctrl-s"] {
+        press(cx, key).await?;
+    }
+    contains(ui, cx, "09 1b 5b 41 1b 5b 44 1b 5b 31 37 7e 12 13").await?;
+    eprintln!("PASS: local tools left Tab, arrows, F6, Ctrl+R and Ctrl+S with the PTY");
     line(cx, "vim notes.txt").await?;
     wait_frame(ui, cx, "Vim alternate screen", |f| {
         f.mode.alternate && f.text().contains("Nexterm")

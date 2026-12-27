@@ -82,6 +82,24 @@ impl Controls {
 }
 
 impl Profiles {
+    pub(crate) fn composing(&self, w: &Window, cx: &App) -> bool {
+        let e = &self.editor;
+        [
+            &self.search,
+            &e.name,
+            &e.group,
+            &e.host,
+            &e.port,
+            &e.user,
+            &e.secret,
+        ]
+        .into_iter()
+        .any(|f| {
+            let field = f.read(cx);
+            field.composing() && field.clone_focus().is_focused(w)
+        })
+    }
+
     fn at(&self, slot: Slot, cx: &App) -> FocusHandle {
         let e = &self.editor;
         match slot {

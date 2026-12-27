@@ -407,9 +407,9 @@ impl Tab {
             self.menu_key(name, shortcut, window, cx);
         } else if self.surface.pending_paste.is_some() && self.page == Page::Terminal {
             self.paste_key(event, command, cx);
-        } else if self.file_editor_key(event, window, cx)
+        } else if self.surface.ime.active()
+            || self.file_editor_key(event, window, cx)
             || self.tab_key(event, window, cx)
-            || self.surface.ime.active()
             || self.tool_down(event, window, cx)
         {
             return;

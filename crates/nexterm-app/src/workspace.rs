@@ -340,7 +340,11 @@ impl Workspace {
     }
 
     fn profile_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.in_profiles() || self.blocked() || event.prefer_character_input {
+        if !self.in_profiles()
+            || self.blocked()
+            || event.prefer_character_input
+            || self.profiles.composing(window, cx)
+        {
             return;
         }
         if self.profile_control_key(event, window, cx) {
