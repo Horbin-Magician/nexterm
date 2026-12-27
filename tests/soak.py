@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 import time
 
-from m0 import CARGO, PROJECT, fixture
+from m0 import CARGO, PROJECT, fixture, require_probe
 from m4 import prepare
 
 
@@ -149,13 +149,19 @@ async def check(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--prebuilt", action="store_true", help="reuse release ui-smoke")
     parser.add_argument("--debug", action="store_true", help="diagnostic only")
     parser.add_argument("--cycles", type=int, default=72)
     parser.add_argument("--interval", type=int, default=3600, help="seconds between cycle starts")
     options = parser.parse_args()
     if not 1 <= options.cycles <= 240 or not 10 <= options.interval <= 3600:
         parser.error("Use 1–240 cycles, with intervals of 10–3600 seconds")
-    subprocess.run([CARGO, "build", *([] if options.debug else ["--release"]), "--locked", "--features", "ui-smoke"],
-                   cwd=PROJECT, check=True)
+    if options.prebuilt and options.debug:
+        parser.error("--prebuilt requires release mode")
+    if not options.prebuilt:
+        subprocess.run([CARGO, "build", *([] if options.debug else ["--release"]), "--locked", "--features", "ui-smoke"],
+                       cwd=PROJECT, check=True)
+    if not options.debug:
+        require_probe(Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve())
     with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
         runner.run(check(options))

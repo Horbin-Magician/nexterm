@@ -81,6 +81,7 @@ async def check(suite, *, sparse=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--prebuilt", action="store_true", help="reuse a release build with ui-smoke")
     parser.add_argument("--large", action="store_true", help="include 1 and 10 GiB transfers where space permits")
     parser.add_argument("--sparse", action="store_true",
                         help="use sparse source and server files for both Q08 sizes")
@@ -88,9 +89,11 @@ def main():
     args = parser.parse_args()
     if args.sparse and not args.large:
         parser.error("--sparse requires --large")
-    subprocess.run([m0.CARGO, "build", "--release", "--locked", "-p", "nexterm-app",
-                    "--features", "ui-smoke"], cwd=m0.PROJECT, check=True)
+    if not args.prebuilt:
+        subprocess.run([m0.CARGO, "build", "--release", "--locked", "-p", "nexterm-app",
+                        "--features", "ui-smoke"], cwd=m0.PROJECT, check=True)
     target = Path(os.getenv("CARGO_TARGET_DIR", m0.PROJECT / "target")).resolve()
+    m0.require_probe(target)
     output = target / "desktop" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     output.mkdir(parents=True)
     os.environ["NEXTERM_SMOKE_BACKGROUND"] = "1"

@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 
 import asyncssh
 
@@ -19,6 +20,15 @@ CARGO = shutil.which("cargo") or str(
     Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")) / "bin"
     / ("cargo.exe" if os.name == "nt" else "cargo")
 )
+
+
+def require_probe(target: Path):
+    """Prebuilt test jobs must not run a normal desktop against user data."""
+    app = target / "release" / ("nexterm.exe" if os.name == "nt" else "nexterm")
+    version = tomllib.loads((PROJECT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
+    found = subprocess.check_output([app, "--version"], timeout=15, text=True).strip()
+    if found != f"Nexterm {version} (ui-smoke)":
+        raise ValueError("expected a matching release binary built with --features ui-smoke")
 
 
 def smoke_output(target: Path, suite: str) -> Path:

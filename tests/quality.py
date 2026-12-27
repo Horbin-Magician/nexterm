@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 import time
 
-from m0 import CARGO, PROJECT, fixture
+from m0 import CARGO, PROJECT, fixture, require_probe
 from soak import measure
 
 
@@ -94,10 +94,12 @@ def launch(binary, output, sample_idle=False):
                 proc.wait()
 
 
-def prepare():
+def prepare(prebuilt=False):
     target = Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve()
-    subprocess.run([CARGO, "build", "--locked", "--release", "--features", "ui-smoke",
-                    "--bin", "nexterm", "--example", "key_echo"], cwd=PROJECT, check=True)
+    if not prebuilt:
+        subprocess.run([CARGO, "build", "--locked", "--release", "--features", "ui-smoke",
+                        "--bin", "nexterm", "--example", "key_echo"], cwd=PROJECT, check=True)
+    require_probe(target)
     output = target / "quality" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     output.mkdir(parents=True)
     binary = output / ("nexterm.exe" if os.name == "nt" else "nexterm")
@@ -176,6 +178,7 @@ async def terminal(binary, output, probe, *, qemu=None, fetch=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--prebuilt", action="store_true", help="reuse release ui-smoke and key_echo")
     parser.add_argument("--fetch", action="store_true", help="download pinned guest assets for linux")
     parser.add_argument("--qemu", type=Path, help="path to qemu-system-x86_64 for linux")
     parser.add_argument("modes", nargs="*", choices=["startup", "echo", "output", "linux"],
@@ -183,7 +186,7 @@ if __name__ == "__main__":
     options = parser.parse_args()
     if "linux" not in options.modes and (options.fetch or options.qemu):
         parser.error("--fetch and --qemu require linux")
-    exe, directory = prepare()
+    exe, directory = prepare(options.prebuilt)
     for mode in options.modes:
         if mode == "startup":
             startup(exe, directory)

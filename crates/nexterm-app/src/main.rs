@@ -34,7 +34,12 @@ fn main() -> anyhow::Result<()> {
             .and_then(|s| s.to_str())
         {
             Some("--version" | "-V") => {
-                println!("Nexterm {}", env!("CARGO_PKG_VERSION"));
+                let kind = if cfg!(feature = "ui-smoke") {
+                    " (ui-smoke)"
+                } else {
+                    ""
+                };
+                println!("Nexterm {}{kind}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
             }
             Some("--help" | "-h") => {
