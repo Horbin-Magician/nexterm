@@ -18,6 +18,8 @@ use tokio::{runtime::Handle, time::timeout};
 mod manager;
 #[path = "loopback/operations.rs"]
 mod operations;
+#[path = "loopback/tunnel.rs"]
+mod tunnel;
 
 struct Peer {
     process: Child,

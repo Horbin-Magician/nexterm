@@ -23,6 +23,7 @@ pub use ssh::retryable;
 mod terminal_io;
 mod transfer;
 pub mod trust;
+pub mod tunnel;
 
 use std::{path::PathBuf, sync::Arc};
 

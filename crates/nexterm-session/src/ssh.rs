@@ -53,7 +53,8 @@ async fn prepare(auth: Auth) -> Result<Credential> {
 /// The UI retries only transport failures explicitly classified here, never
 /// a login rejection, changed host key or an intentionally closed shell.
 #[derive(Debug)]
-struct Interrupted;
+pub(super) struct Interrupted;
+impl std::error::Error for Interrupted {}
 impl std::fmt::Display for Interrupted {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("网络连接中断")
@@ -185,13 +186,21 @@ async fn resolve(
     prepare(config.auth).await
 }
 
+pub(super) type Pin = Arc<std::sync::OnceLock<crate::transfer::resume::Peer>>;
+pub(super) struct PathOptions<'a> {
+    pub peers: &'a [Pin],
+    pub forwarded: Option<mpsc::Sender<crate::tunnel::Forward>>,
+    pub authenticated: Option<&'a (dyn Fn(usize) + Send + Sync)>,
+}
+
 async fn login(
     hop: Hop,
     previous: Option<&Client>,
     proxy: Option<&Proxy>,
     events: mpsc::Sender<Event>,
     stop: CancellationToken,
-    peer: Arc<std::sync::OnceLock<crate::transfer::resume::Peer>>,
+    peer: Pin,
+    forwarded: Option<mpsc::Sender<crate::tunnel::Forward>>,
 ) -> Result<Client> {
     let Hop {
         connection: mut config,
@@ -217,6 +226,7 @@ async fn login(
     options.nodelay = true;
     let (verifying, wait) = tokio::sync::oneshot::channel();
     let verifier = Verifier {
+        forwarded,
         peer,
         user: config.user.clone(),
         host: config.host.to_ascii_lowercase(),
@@ -347,7 +357,7 @@ pub(super) async fn connect(
     route: Route,
     events: mpsc::Sender<Event>,
     stop: CancellationToken,
-    peer: Arc<std::sync::OnceLock<crate::transfer::resume::Peer>>,
+    path: PathOptions<'_>,
 ) -> Result<Vec<Client>> {
     let multi = route.hops.len() > 1;
     let mut clients = Vec::new();
@@ -360,10 +370,11 @@ pub(super) async fn connect(
             route.proxy.as_ref(),
             events.clone(),
             stop.clone(),
+            path.peers.get(index).context("缺失路径验证信息")?.clone(),
             if index + 1 == count {
-                peer.clone()
+                path.forwarded.clone()
             } else {
-                Arc::default()
+                None
             },
         )
         .await
@@ -375,6 +386,9 @@ pub(super) async fn connect(
             }
         })?;
         clients.push(client);
+        if let Some(done) = path.authenticated {
+            done(index + 1);
+        }
     }
     Ok(clients)
 }
@@ -392,11 +406,18 @@ pub(super) async fn finish(mut clients: Vec<Client>) {
 pub(super) async fn run(route: Route, mut worker: Worker) -> Result<()> {
     let stop = worker.stop.clone();
     let init = async {
+        let mut peers = Vec::<Pin>::new();
+        peers.resize_with(route.hops.len().saturating_sub(1), Default::default);
+        peers.push(worker.peer.clone());
         let clients = connect(
             route,
             worker.events.clone(),
             stop.clone(),
-            worker.peer.clone(),
+            PathOptions {
+                peers: &peers,
+                forwarded: None,
+                authenticated: None,
+            },
         )
         .await?;
         let size = *worker.size.borrow_and_update();
@@ -417,6 +438,11 @@ pub(super) async fn run(route: Route, mut worker: Worker) -> Result<()> {
     worker.operations.attach(&client, lifetime.clone());
     let result = drive(&client, worker, channel, prefix, size).await;
     lifetime.cancel();
+    finish_shared(client, clients).await;
+    result.context(Interrupted)
+}
+
+pub(super) async fn finish_shared(client: Arc<Client>, mut clients: Vec<Client>) {
     // An in-flight operation may hold a short-lived reference. Always shut
     // the transport down before releasing the jump chain.
     match Arc::try_unwrap(client) {
@@ -430,7 +456,6 @@ pub(super) async fn run(route: Route, mut worker: Worker) -> Result<()> {
         }
     }
     finish(clients).await;
-    result.context(Interrupted)
 }
 
 async fn drive(

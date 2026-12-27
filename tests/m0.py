@@ -59,6 +59,16 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
     class Server(asyncssh.SSHServer):
         def connection_made(self, conn):
             record("connection")
+            if (root / "watch-network").is_file():
+                def reset():
+                    if conn.is_closed():
+                        return
+                    if (root / "reset-network").exists():
+                        (root / "reset-network").unlink()
+                        conn.abort()
+                    else:
+                        asyncio.get_running_loop().call_later(.05, reset)
+                reset()
             if (root / "refuse-next").exists():
                 (root / "refuse-next").unlink()
                 record("transient-reset")
@@ -69,6 +79,12 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
             if (allowed.is_file() and dest_host in ("127.0.0.1", "::1")
                     and allowed.read_text() == f"{dest_host} {dest_port}"):
                 record("direct-tcpip")
+                return True
+            return False
+
+        def server_requested(self, listen_host, listen_port):
+            if (root / "allow-remote").is_file() and listen_host == "127.0.0.1":
+                record("remote-tcpip")
                 return True
             return False
 

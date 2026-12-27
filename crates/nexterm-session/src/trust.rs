@@ -15,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{Event, Trust};
 
 pub(super) struct Verifier {
+    pub forwarded: Option<mpsc::Sender<crate::tunnel::Forward>>,
     pub user: String,
     pub host: String,
     pub port: u16,
@@ -27,6 +28,35 @@ pub(super) struct Verifier {
 
 impl client::Handler for Verifier {
     type Error = anyhow::Error;
+
+    async fn server_channel_open_forwarded_tcpip(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        connected_address: &str,
+        connected_port: u32,
+        originator_address: &str,
+        _originator_port: u32,
+        reply: client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<()> {
+        // Dropping a reply explicitly rejects unrequested, malformed or
+        // excess channels. A jump host never receives this capability.
+        if let Some(queue) = &self.forwarded
+            && let (Ok(address), Ok(port), Ok(origin)) = (
+                connected_address.parse(),
+                u16::try_from(connected_port),
+                originator_address.parse(),
+            )
+        {
+            let _ = queue.try_send(crate::tunnel::Forward {
+                channel,
+                listener: std::net::SocketAddr::new(address, port),
+                origin,
+                reply,
+            });
+        }
+        Ok(())
+    }
 
     async fn check_server_key(&mut self, presented: &PublicKeyOrCertificate) -> Result<bool> {
         if let Some(signal) = self.verifying.take() {

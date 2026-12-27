@@ -209,6 +209,6 @@ impl Remote {
 
 /// Remote text is data. These views do not interpret terminal sequences or
 /// allow bidirectional overrides to rearrange nearby application labels.
-fn printable(input: &[u8]) -> String {
+pub(super) fn printable(input: &[u8]) -> String {
     String::from_utf8_lossy(input).chars().filter(|&c| matches!(c,'\n'|'\t') || !c.is_control() && !matches!(c,'\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')).collect()
 }
