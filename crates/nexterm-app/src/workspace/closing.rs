@@ -8,6 +8,7 @@ pub(crate) struct Confirmation {
     target: Option<Vec<TabId>>,
     warned: Vec<Key>,
     pub(super) focus: DecisionFocus,
+    desktop_quit: Option<std::rc::Rc<std::cell::Cell<bool>>>,
 }
 
 impl Workspace {
@@ -29,12 +30,17 @@ impl Workspace {
             .collect()
     }
 
-    pub(crate) fn desktop_quit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn desktop_quit(
+        &mut self,
+        once: std::rc::Rc<std::cell::Cell<bool>>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.profiles.pending.is_some() || self.profiles.busy || self.blocked() {
             return;
         }
         if !self.tabs.is_empty() && !(self.in_profiles() && self.profiles.modified(cx)) {
-            self.close_panes(None, true, w, cx);
+            self.close_panes(None, Some(once), w, cx);
         } else if self.window_close(w, cx) {
             w.remove_window()
         }
@@ -70,19 +76,19 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.close_panes(target.map(|id| vec![id]), false, window, cx);
+        self.close_panes(target.map(|id| vec![id]), None, window, cx);
     }
 
     pub(super) fn close_group(&mut self, id: TabId, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(group) = self.groups.iter().find(|g| g.tree.contains(id)) {
-            self.close_panes(Some(group.tree.ids()), false, w, cx);
+            self.close_panes(Some(group.tree.ids()), None, w, cx);
         }
     }
 
     fn close_panes(
         &mut self,
         target: Option<Vec<TabId>>,
-        desktop_quit: bool,
+        desktop_quit: Option<std::rc::Rc<std::cell::Cell<bool>>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -93,7 +99,7 @@ impl Workspace {
         {
             return;
         }
-        let mut ask = desktop_quit
+        let mut ask = desktop_quit.is_some()
             || self.ops.risk(target.as_deref())
             || target.as_ref().is_some_and(|ids| ids.len() > 1)
             || target.is_none()
@@ -109,6 +115,7 @@ impl Workspace {
             ask |= t.files.busy();
         }
         let request = Confirmation {
+            desktop_quit,
             warned: self.close_risks(target.as_deref(), cx),
             target,
             focus: DecisionFocus::default(),
@@ -154,7 +161,16 @@ impl Workspace {
 
     fn finish_close(&mut self, request: Confirmation, window: &mut Window, cx: &mut Context<Self>) {
         if request.target.is_none() {
-            self.remember_layout(window, cx);
+            // A coordinated Quit captures the entire desktop once, before
+            // the first approved window drops its panes. Closing a single
+            // window should not re-open it on the next launch.
+            if request
+                .desktop_quit
+                .as_ref()
+                .is_none_or(|once| !once.replace(true))
+            {
+                self.remember_layout(window, cx, request.desktop_quit.is_none());
+            }
             self.ops.stop();
             self.quitting = true;
             self.root_focus.focus(window, cx);

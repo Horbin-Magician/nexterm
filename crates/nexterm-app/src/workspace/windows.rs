@@ -1,6 +1,6 @@
 use super::{
     Pane, Workspace,
-    layout::{Group, Layout, SavedGroup, SavedPane},
+    layout::{Group, Layout, Layouts, SavedGroup, SavedPane},
 };
 use crate::{
     tab::{Tab, TabId, Target},
@@ -10,7 +10,40 @@ use gpui::{prelude::*, *};
 use nexterm_session::{
     Trust,
     profile::{Method, Profile},
+    settings::Store,
 };
+
+/// Publish only successful compare-and-replace writes. A stale disk
+/// revision from another process must still fail in Store::save.
+struct LayoutChange {
+    previous: Layouts,
+    saved: Store<Layouts>,
+}
+impl Global for LayoutChange {}
+
+impl Workspace {
+    pub(super) fn observe_layouts(w: &mut Window, cx: &mut Context<Self>) {
+        cx.observe_global_in::<LayoutChange>(w, |ui, w, cx| {
+            let change = cx.global::<LayoutChange>();
+            if ui.layouts.data == change.previous && !ui.quitting && ui.layout_error.is_none() {
+                ui.layouts = change.saved.clone();
+                ui.track_layout(w, cx);
+                cx.notify();
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn publish_layout(&mut self, saved: Store<Layouts>, cx: &mut Context<Self>) {
+        let old = std::mem::replace(&mut self.layouts, saved.clone());
+        if old.data != saved.data {
+            cx.set_global(LayoutChange {
+                previous: old.data,
+                saved,
+            });
+        }
+    }
+}
 
 #[derive(Clone)]
 pub(super) struct TabDrag {
@@ -165,6 +198,9 @@ impl Workspace {
                     .as_ref()
                     .map(|l| safe_bounds(l.bounds, cx))
                     .unwrap_or_else(|| Bounds::centered(None, size(px(1120.), px(700.)), cx));
+                let focus = layout.is_none();
+                #[cfg(feature = "ui-smoke")]
+                let focus = focus && !crate::smoke::background_run();
                 let options = WindowOptions {
                     titlebar: Some(TitlebarOptions {
                         title: Some("Nexterm".into()),
@@ -172,8 +208,7 @@ impl Workspace {
                     }),
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     window_min_size: Some(size(px(760.), px(550.))),
-                    #[cfg(feature = "ui-smoke")]
-                    focus: !crate::smoke::background_run(),
+                    focus,
                     ..Default::default()
                 };
                 cx.open_window(options, move |w, cx| {
@@ -193,7 +228,57 @@ impl Workspace {
         .detach();
     }
 
-    pub(super) fn capture_layout(&self, w: &Window, cx: &App) -> Option<Layout> {
+    // Collect the entire desktop on the UI thread without inspecting the
+    // PTYs or any of their text. Empty profile forms have no restorable panes.
+    pub(super) fn capture_layout(
+        &self,
+        w: &Window,
+        cx: &mut App,
+        closing_one: bool,
+    ) -> Result<Option<Layout>, ()> {
+        let current = w.window_handle();
+        let mut saved = Vec::new();
+        let mut remaining = false;
+        for handle in cx.windows() {
+            if handle == current {
+                continue;
+            }
+            let Some(other) = handle.downcast::<Self>() else {
+                continue;
+            };
+            let (open, layout) = other
+                .update(cx, |d, w, cx| {
+                    if d.pending_layout.is_some() {
+                        return Err(());
+                    }
+                    Ok((!d.quitting, d.window_layout(w, cx)))
+                })
+                .map_err(|_| ())??;
+            if open {
+                remaining = true;
+                if let Some(layout) = layout {
+                    saved.push((handle, layout));
+                }
+            }
+        }
+        // Closing one window keeps the others. Closing the last one or
+        // confirming a coordinated Quit keeps the complete desktop.
+        if (!closing_one || !remaining)
+            && let Some(layout) = self.window_layout(w, cx)
+        {
+            saved.push((current, layout));
+        }
+        let active = cx.active_window().unwrap_or(current);
+        saved.sort_by_key(|(handle, _)| (*handle != active, handle.window_id().as_u64()));
+        let mut layouts = saved.into_iter().map(|(_, layout)| layout);
+        let Some(mut first) = layouts.next() else {
+            return Ok(None);
+        };
+        first.windows.extend(layouts);
+        Ok(Some(first))
+    }
+
+    fn window_layout(&self, w: &Window, cx: &App) -> Option<Layout> {
         let active = self
             .groups
             .iter()
@@ -234,6 +319,7 @@ impl Workspace {
             groups,
             active,
             bounds,
+            windows: vec![],
         })
     }
 
@@ -255,6 +341,9 @@ impl Workspace {
             return;
         };
         let trust = Trust::KnownHosts(directory.join("known_hosts"));
+        for other in layout.windows {
+            self.spawn_window(Some(other), None, cx);
+        }
         nexterm_session::recovery::record(nexterm_session::recovery::Code::LayoutRestored);
         self.leave(w, cx);
         for saved in layout.groups {
@@ -326,10 +415,10 @@ impl Workspace {
         self.restore(w, cx);
     }
 
-    /// Only the primary window, after explicit opt-in, checkpoints its
-    /// offline layout. Editing a named workspace in another window wins.
+    /// A single owner checkpoints the desktop every six seconds after opt-in.
+    /// The next live window takes over when the first one closes.
     pub(crate) fn track_layout(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.primary || crate::launch::safe_mode() || !self.layouts.data.restore_on_start {
+        if crate::launch::safe_mode() || !self.layouts.data.restore_on_start {
             self.checkpoint = None;
             return;
         }
@@ -351,11 +440,15 @@ impl Workspace {
                         || d.profiles.busy
                         || d.layout_error.is_some()
                         || !d.layouts.data.restore_on_start
-                        || d.groups.is_empty()
+                        || cx.windows().into_iter().any(|other| {
+                            other.downcast::<Self>().is_some()
+                                && other.window_id().as_u64()
+                                    < w.window_handle().window_id().as_u64()
+                        })
                     {
                         return None;
                     }
-                    let layout = d.capture_layout(w, cx)?;
+                    let layout = d.capture_layout(w, cx, false).ok()??;
                     if d.layouts.data.last.as_ref() == Some(&layout) {
                         return None;
                     }
@@ -377,7 +470,7 @@ impl Workspace {
                             return;
                         }
                         match result {
-                            Ok(Ok(state)) => d.layouts = state,
+                            Ok(Ok(state)) => d.publish_layout(state, cx),
                             _ => {
                                 // Never retry through a stale snapshot or replace
                                 // settings written by a concurrent instance.
@@ -398,26 +491,41 @@ impl Workspace {
         }));
     }
 
-    pub(super) fn remember_layout(&self, w: &Window, cx: &App) {
+    pub(super) fn remember_layout(&self, w: &Window, cx: &mut App, closing_one: bool) {
         if crate::launch::safe_mode()
-            || !self.primary
             || self.layout_error.is_some()
             || !self.layouts.data.restore_on_start
         {
             return;
         }
-        let (Some(directory), Some(layout)) = (self.directory.clone(), self.capture_layout(w, cx))
-        else {
+        let (Some(directory), Ok(layout)) = (
+            self.directory.clone(),
+            self.capture_layout(w, cx, closing_one),
+        ) else {
             return;
         };
         let original = self.layouts.clone();
-        let mut data = original.data.clone();
-        data.last = Some(layout);
-        self.runtime.spawn_blocking(move || {
-            if original.save(&directory, data).is_err() {
+        let previous = original.data.clone();
+        if previous.last == layout {
+            return;
+        }
+        let mut data = previous.clone();
+        data.last = layout;
+        // Start the write before removing the window. If a second window
+        // stays open (including cancelling Quit), advance its disk revision.
+        let job = self.runtime.spawn_blocking(move || {
+            let result = original.save(&directory, data);
+            if result.is_err() {
                 eprintln!("{}", i18n::t("工作空间未保存，原文件保持不变"));
             }
+            result
         });
+        cx.spawn(async move |cx| {
+            if let Ok(Ok(saved)) = job.await {
+                cx.update(|cx| cx.set_global(LayoutChange { previous, saved }));
+            }
+        })
+        .detach();
     }
 }
 

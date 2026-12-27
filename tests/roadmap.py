@@ -4,6 +4,7 @@ from contextlib import AsyncExitStack
 import asyncio
 from pathlib import Path
 import os
+import re
 import subprocess
 import tempfile
 import tomllib
@@ -154,10 +155,6 @@ Host lab
             marker = root / (args.suite + ".passed")
             if code or not marker.is_file():
                 raise RuntimeError(f"{args.suite} failed, exit {code}")
-            if args.suite == "m5":
-                prefs = tomllib.loads((root / "preferences.toml").read_text())["settings"]["terminal"]
-                assert prefs["keywords"] == prefs["muted_keywords"] == ["later"]
-                assert "unexpected-input" not in (root / "events").read_text().splitlines()
             if args.suite == "m8-manage":
                 events = (root / "events").read_text().splitlines()
                 assert events.count("correct-cd") == 1 and events.count("hook") == 1 and events.count("unhook") == 1
@@ -188,7 +185,8 @@ Host lab
                 assert not (root / "events").exists()
             if args.suite == "m5":
                 prefs = (root / "preferences.toml").read_bytes()
-                assert tomllib.loads(prefs.decode())["settings"]["terminal"]["size"] == 17
+                style = tomllib.loads(prefs.decode())["settings"]["terminal"]
+                assert style["size"] == 17 and style["keywords"] == style["muted_keywords"] == ["later"]
                 assert (root / "secret").read_bytes() not in prefs
                 assert b"never-submit" not in prefs
                 assert "unexpected-input" not in (root / "events").read_text()
@@ -202,10 +200,18 @@ Host lab
                 assert layout["named"]["开发"]["groups"][0]["title"] == "四个窗格"
                 assert not (root / "remote" / "moving.bin").exists()
                 events = (root / "events").read_text().splitlines()
-                assert events.count("shell") == events.count("authenticated") == 4, events
+                assert events.count("shell") == events.count("authenticated") == 5, events
+                assert len(layout["named"]["双窗口"]["windows"]) == len(layout["last"]["windows"]) == 1
+                # Simulate unplugging the display containing both saved windows.
+                moved, count = re.subn(rb"bounds = \[[^\]]+\]", b"bounds = [-80000, -80000, 900, 600]", data)
+                assert count == 5, count
+                (root / "workspaces.toml").write_bytes(moved)
                 await asyncio.to_thread(subprocess.run, [binary, "--m6-restore", root, output], timeout=40, check=True)
                 assert (root / "restore.passed").is_file()
-                assert (root / "events").read_text().splitlines().count("connection") == 4
+                after = tomllib.loads((root / "workspaces.toml").read_text(encoding="utf-8"))["settings"]
+                assert "last" not in after and after["restore_on_start"]
+                assert set(after["named"]) == {"开发", "双窗口"}
+                assert (root / "events").read_text().splitlines().count("connection") == 5
             if args.suite == "m7":
                 assert not (root / "events").exists()
             if args.suite == "m7-mfa":

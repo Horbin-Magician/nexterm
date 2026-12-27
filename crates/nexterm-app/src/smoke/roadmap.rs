@@ -128,15 +128,120 @@ pub(super) async fn panes(
     use super::until_root;
     use targets::Target::Button;
     if restore {
-        until_root(ui, cx, "restore", |d| !d.profiles.busy && d.tabs.len() == 4).await?;
-        ensure!(ui.read_with(cx, |d, cx| d.tabs.iter().all(|tab| {
-            let t = tab.read(cx);
-            t.phase == Phase::Closed
-                && t.generation == 0
-                && t.target.profile.host.is_empty()
-                && !t.files.busy()
-        }))?);
+        fn inspect(
+            d: &crate::workspace::Workspace,
+            w: &gpui::Window,
+            cx: &gpui::App,
+        ) -> Result<usize> {
+            ensure!(
+                cx.displays()
+                    .iter()
+                    .any(|display| display.bounds().contains(&w.bounds().origin)),
+                "off-screen restored window"
+            );
+            for tab in &d.tabs {
+                let t = tab.read(cx);
+                ensure!(
+                    t.phase == Phase::Closed
+                        && t.generation == 0
+                        && t.target.profile.host.is_empty()
+                        && !t.files.busy(),
+                    "restored an active or incorrect pane"
+                );
+            }
+            Ok(d.tabs.len())
+        }
+        until_root(ui, cx, "restore", |d| {
+            !d.profiles.busy && !d.tabs.is_empty()
+        })
+        .await?;
+        let first = ui.update_in(cx, |d, w, cx| inspect(d, w, cx))??;
+        let start = std::time::Instant::now();
+        let destination = loop {
+            let other = cx.update(|w, cx| -> Result<_> {
+                let others: Vec<_> = cx
+                    .windows()
+                    .into_iter()
+                    .filter(|h| *h != w.window_handle())
+                    .filter_map(|h| h.downcast::<crate::workspace::Workspace>())
+                    .collect();
+                ensure!(others.len() <= 1, "restored too many windows");
+                let Some(h) = others.first() else {
+                    return Ok(None);
+                };
+                h.update(cx, |d, w, cx| {
+                    if d.profiles.busy || d.tabs.is_empty() {
+                        return Ok(None);
+                    }
+                    inspect(d, w, cx).map(|n| Some((n, *h)))
+                })?
+            })??;
+            if let Some((other, handle)) = other {
+                let mut counts = [first, other];
+                counts.sort_unstable();
+                ensure!(counts == [1, 3], "wrong restored pane counts: {counts:?}");
+                break handle;
+            }
+            ensure!(start.elapsed().as_secs() < 15, "missing restored window");
+            settle(cx).await;
+        };
         capture(cx, out, "missing.png").await?;
+        // Approve Quit only on the other window. The surviving window
+        // should get the new revision and own the next checkpoint.
+        ui.read_with(cx, |_, cx| {
+            crate::desktop::request(crate::desktop::Command::Quit, cx)
+        })?;
+        until_root(ui, cx, "two-window quit prompt", |d| {
+            d.confirmation.is_some()
+        })
+        .await?;
+        // Like native event dispatch, borrow just the affected window.
+        destination.update(cx, |d, w, cx| {
+            ensure!(
+                d.confirmation.is_some(),
+                "secondary window closed without confirming"
+            );
+            d.answer_close(true, w, cx);
+            Ok::<_, anyhow::Error>(())
+        })??;
+        until_root(ui, cx, "closing snapshot propagated", |d| {
+            d.layouts
+                .data
+                .last
+                .as_ref()
+                .is_some_and(|l| l.windows.len() == 1 && l.bounds[0] != -80000)
+        })
+        .await?;
+        press(cx, "escape").await?;
+        until_root(ui, cx, "survivor checkpoint", |d| {
+            d.confirmation.is_none()
+                && d.tabs.len() == first
+                && d.layouts
+                    .data
+                    .last
+                    .as_ref()
+                    .is_some_and(|l| l.windows.is_empty())
+        })
+        .await?;
+        for expected in (0..first).rev() {
+            press(
+                cx,
+                if cfg!(target_os = "macos") {
+                    "cmd-w"
+                } else {
+                    "ctrl-shift-w"
+                },
+            )
+            .await?;
+            until_root(ui, cx, "explicitly closed a pane", |d| {
+                d.tabs.len() == expected
+            })
+            .await?;
+        }
+        until_root(ui, cx, "all panes deliberately removed", |d| {
+            d.layouts.data.last.is_none()
+        })
+        .await?;
         fs::write(root.join("restore.passed"), "offline")?;
         return Ok(());
     }
@@ -245,9 +350,48 @@ pub(super) async fn panes(
                 .is_some_and(|r| r.status == crate::files::Status::Cancelled)
     })
     .await?;
+    run(ui, cx, root, out, true, false).await?;
+    let back = active(ui, cx)?;
+    until(&back, cx, "new shell in original window", |t| {
+        t.phase == Phase::Live && t.files.directory.is_some() && t.frame.is_some()
+    })
+    .await?;
+    press(cx, layout).await?;
+    press(cx, "tab").await?;
+    press(cx, "tab").await?;
+    text(cx, "双窗口").await?;
+    targets::click(cx, Button("save-workspace")).await?;
+    until_root(ui, cx, "named multi-window layout", |d| {
+        d.layouts
+            .data
+            .named
+            .get("双窗口")
+            .is_some_and(|l| l.windows.len() == 1)
+    })
+    .await?;
+    until_root(ui, cx, "automatic multi-window checkpoint", |d| {
+        d.layouts
+            .data
+            .last
+            .as_ref()
+            .is_some_and(|l| l.windows.len() == 1)
+    })
+    .await?;
+    ensure!(
+        cx.update(|_, cx| destination.update(cx, |other, _, _| {
+            other.layouts.data.named.contains_key("双窗口")
+                && other
+                    .layouts
+                    .data
+                    .last
+                    .as_ref()
+                    .is_some_and(|l| l.windows.len() == 1)
+        }))??,
+        "layout save was not propagated to second window"
+    );
     fs::write(
         root.join("m6.passed"),
-        "M6 nested independent panes, zoom, close, title, named layout, live move, targeted cancellation and offline restoration",
+        "M6 nested independent panes, zoom, close, title, named layout, live move, targeted cancellation and offline two-window restoration",
     )?;
     Ok(())
 }

@@ -164,6 +164,7 @@ fn dispatch(command: Command, cx: &mut App) {
     if show && (focus || cfg!(target_os = "macos")) {
         cx.activate(focus)
     }
+    let save_layout = std::rc::Rc::new(std::cell::Cell::new(false));
     for h in cx
         .windows()
         .into_iter()
@@ -176,7 +177,7 @@ fn dispatch(command: Command, cx: &mut App) {
                 w.activate_window()
             }
             if matches!(command, Command::Quit) {
-                d.desktop_quit(w, cx);
+                d.desktop_quit(save_layout.clone(), w, cx);
             }
         });
     }

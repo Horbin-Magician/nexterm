@@ -158,7 +158,7 @@ impl Workspace {
                 ui.tool_busy = false;
                 match result {
                     Ok(state) => {
-                        ui.layouts = state;
+                        ui.publish_layout(state, cx);
                         ui.track_layout(w, cx);
                         ui.close_tool(w, cx);
                     }
@@ -175,16 +175,19 @@ impl Workspace {
         let Some(Tool::Layout(e)) = &self.tool else {
             return;
         };
-        let name = e.name.read(cx).text().trim();
+        let name = e.name.read(cx).text().trim().to_owned();
         let mut data = self.layouts.data.clone();
-        if name.is_empty() || data.named.contains_key(name) {
+        if name.is_empty() || data.named.contains_key(&name) {
             self.tool_error = Some(i18n::t("请填写未使用的名称，已有工作空间将保留").into());
             cx.notify();
             return;
         }
-        if let Some(snapshot) = self.capture_layout(w, cx) {
-            data.named.insert(name.to_owned(), snapshot);
+        if let Ok(Some(snapshot)) = self.capture_layout(w, cx, false) {
+            data.named.insert(name, snapshot);
             self.persist_layouts(data, w, cx);
+        } else {
+            self.tool_error = Some(i18n::t("窗口正在恢复，请稍后重试").into());
+            cx.notify();
         }
     }
 
@@ -384,9 +387,9 @@ impl Workspace {
                     Button::action(
                         "restore-layout",
                         if data.restore_on_start {
-                            i18n::t("启动时恢复主窗口 ✓")
+                            i18n::t("启动时恢复所有窗口 ✓")
                         } else {
-                            i18n::t("启动时恢复主窗口")
+                            i18n::t("启动时恢复所有窗口")
                         },
                     )
                     .selected(data.restore_on_start)
@@ -395,7 +398,12 @@ impl Workspace {
                         let mut data = ui.layouts.data.clone();
                         data.restore_on_start = !data.restore_on_start;
                         data.last = if data.restore_on_start {
-                            ui.capture_layout(w, cx)
+                            let Ok(snapshot) = ui.capture_layout(w, cx, false) else {
+                                ui.tool_error = Some(i18n::t("窗口正在恢复，请稍后重试").into());
+                                cx.notify();
+                                return;
+                            };
+                            snapshot
                         } else {
                             None
                         };
@@ -417,11 +425,17 @@ impl Workspace {
                     .gap(px(8.))
                     .flex_shrink_0()
                     .child(div().flex_1().truncate().child(i18n::fmt!(
-                        "{}  ·  {} 个标签",
-                        "{}  ·  {} tabs",
-                        name,
-                        layout.groups.len()
-                    )))
+                            "{}  ·  {} 个窗口 · {} 个标签",
+                            "{}  ·  {} windows · {} tabs",
+                            name,
+                            1 + layout.windows.len(),
+                            layout.groups.len()
+                                + layout
+                                    .windows
+                                    .iter()
+                                    .map(|other| other.groups.len())
+                                    .sum::<usize>()
+                        )))
                     .child(
                         Button::action("open-layout", i18n::t("打开"))
                             .queue(i as u64)

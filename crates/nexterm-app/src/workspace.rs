@@ -83,6 +83,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Self {
         Self::init_lock(window, cx);
+        Self::observe_layouts(window, cx);
         Self::init_bindings(cx);
         Self::init_updates(&runtime, window, cx);
         let mut view = Self {
@@ -434,6 +435,11 @@ impl Workspace {
             .remove(index)
             .update(cx, |t, cx| t.set_foreground(false, window, cx));
         self.remove_from_tree(id);
+        if self.tabs.is_empty() && !self.quitting {
+            // Explicitly closing every pane must not resurrect the old
+            // desktop next time. An empty startup never reaches this path.
+            self.remember_layout(window, cx, false);
+        }
         if self.tabs.is_empty() && self.quitting {
             self.finish_when_idle(window, cx);
         } else if self.tabs.is_empty() || (selected && self.pane == Pane::Terminal) {

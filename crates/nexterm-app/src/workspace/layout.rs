@@ -199,6 +199,10 @@ pub(crate) struct Layout {
     pub groups: Vec<SavedGroup>,
     pub active: usize,
     pub bounds: [i32; 4],
+    // A single window remains byte-compatible with the original format.
+    // Only the first window may carry a (flat) list of other windows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub windows: Vec<Layout>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -248,20 +252,27 @@ impl Settings for Layouts {
                     && !k.contains(char::is_control)),
             i18n::t("请使用 1–128 字节的工作空间名，最多保存 64 个")
         );
-        for layout in self.named.values().chain(&self.last) {
-            ensure!(layout.active < layout.groups.len(), i18n::t("活动标签无效"));
+        for root in self.named.values().chain(&self.last) {
+            ensure!(
+                root.windows.len() < 16
+                    && root.windows.iter().all(|child| child.windows.is_empty()),
+                i18n::t("工作空间最多包含 16 个窗口，不能嵌套")
+            );
             let mut total = 0;
-            for g in &layout.groups {
-                let len = g.tree.validate(0)?;
-                total += len;
-                ensure!(
-                    len <= 8
-                        && g.focus < len
-                        && g.title.len() <= 128
-                        && !g.title.contains(char::is_control)
-                        && g.tint.is_none_or(|t| t <= 0xffffff),
-                    i18n::t("标签布局无效")
-                );
+            for layout in std::iter::once(root).chain(&root.windows) {
+                ensure!(layout.active < layout.groups.len(), i18n::t("活动标签无效"));
+                for g in &layout.groups {
+                    let len = g.tree.validate(0)?;
+                    total += len;
+                    ensure!(
+                        len <= 8
+                            && g.focus < len
+                            && g.title.len() <= 128
+                            && !g.title.contains(char::is_control)
+                            && g.tint.is_none_or(|t| t <= 0xffffff),
+                        i18n::t("标签布局无效")
+                    );
+                }
             }
             ensure!(total <= 256, i18n::t("工作空间过大"));
         }
@@ -305,6 +316,7 @@ mod tests {
             restore_on_start: true,
             last: Some(Layout {
                 active: 0,
+                windows: vec![],
                 bounds: [-8000, 20, 900, 600],
                 groups: vec![SavedGroup {
                     focus: 1,
@@ -323,8 +335,27 @@ mod tests {
         let saved = Store::default().save(dir.path(), book.clone()).unwrap();
         let loaded = Store::<Layouts>::load(dir.path()).unwrap();
         assert_eq!(loaded.data, book);
+        let mut desktop = book.clone();
+        let second = book.last.clone().unwrap();
+        desktop.last.as_mut().unwrap().windows.push(second.clone());
+        let old = std::fs::read_to_string(dir.path().join(Layouts::FILE)).unwrap();
+        assert!(!old.contains("windows"));
+        let current = loaded.save(dir.path(), desktop.clone()).unwrap();
+        assert_eq!(Store::<Layouts>::load(dir.path()).unwrap().data, desktop);
+        // A stale single-window writer cannot remove a second window.
+        assert!(saved.save(dir.path(), book.clone()).is_err());
+        desktop.last.as_mut().unwrap().windows[0]
+            .windows
+            .push(second.clone());
+        assert!(desktop.validate().is_err());
+        desktop.last.as_mut().unwrap().windows = vec![second; 16];
+        assert!(desktop.validate().is_err());
         book.last.as_mut().unwrap().groups[0].focus = 2;
-        assert!(saved.save(dir.path(), book).is_err());
+        assert!(current.save(dir.path(), book).is_err());
+        assert_eq!(
+            Store::<Layouts>::load(dir.path()).unwrap().data,
+            current.data
+        );
         let text = std::fs::read_to_string(dir.path().join(Layouts::FILE)).unwrap();
         assert!(text.contains(&id.to_string()) && !text.contains("host") && !text.contains("auth"));
     }
