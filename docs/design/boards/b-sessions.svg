@@ -1,0 +1,190 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="700" viewBox="0 0 1120 700" role="img" aria-labelledby="title desc">
+<title id="title">B · 垂直会话列表</title>
+<desc id="desc">同一组五个标签，开发机 #3 输入，#1 上传，#2 等待同名决策。</desc>
+<style>text {font-family:"Segoe UI","Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC",sans-serif;white-space:pre}.mono {font-family:Consolas,Menlo,"Liberation Mono","Microsoft YaHei UI","PingFang SC",monospace}</style>
+<defs>
+<path id="i-terminal" d="M4 5l7 7-7 7M13 19h7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path id="i-plus" d="M5 12h14M12 5v14" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path id="i-list" d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path id="i-close" d="M5 5l14 14M5 19L19 5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path id="i-alert" d="M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M12 7v6M12 17h0.1" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path id="i-server" d="M3 4h18v7H3zM3 14h18v6H3zM6 7.5h1M6 17h1" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path id="i-queue" d="M6 20V4m-4 4 4-4 4 4M18 4v16m-4-4 4 4 4-4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path id="i-panel" d="M3 4h18v16H3zM14 4v16" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path id="i-refresh" d="M20 11a8 8 0 1 0-1 6M20 4v7h-7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path id="i-disconnect" d="M12 3v9M7 5.5a8.5 8.5 0 1 0 10 0" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path id="i-upload" d="M12 16V3M6 9l6-6 6 6M4 15v5h16v-5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path id="i-back" d="M20 12H4M11 5l-7 7 7 7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path id="i-arrow" d="M4 12h16M13 5l7 7-7 7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path id="i-parent" d="M12 20V4M5 11l7-7 7 7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path id="i-home" d="M3 10l9-7 9 7v10q0 1-1 1h-5v-7H9v7H4q-1 0-1-1z" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path id="i-edit" d="M4 16L16 4a2 2 0 0 1 4 4L8 20l-5 1ZM14 6l4 4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path id="i-chevron" d="M9 5l7 7-7 7" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path id="i-folder" d="M3 6q0-2 2-2h4l3 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2zM4 10h16" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path id="i-file" d="M6 3h8l5 5v13H6zM14 3v6h5M9 13h7M9 17h5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<path id="i-download" d="M12 3v13M6 10l6 6 6-6M4 15v5h16v-5" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+</defs>
+<rect x="0" y="0" width="1120" height="700" rx="0" fill="#10141B"/>
+<rect x="0" y="0" width="200" height="700" rx="0" fill="#1C1D27"/>
+<path d="M199.5 0L199.5 700" stroke="#383746" stroke-width="1"/>
+<use xlink:href="#i-terminal" transform="translate(13.5 12.5) scale(0.7917)" stroke="#B5AEFF"/>
+<text x="42" y="27" fill="#E7EBF2" font-size="15" font-weight="600" text-anchor="start">Nexterm</text>
+<use xlink:href="#i-plus" transform="translate(168 14) scale(0.6667)" stroke="#B1BDCD"/>
+<path d="M12 44L188 44" stroke="#383746" stroke-width="1"/>
+<text x="16" y="72" fill="#93A3B8" font-size="12" font-weight="500" text-anchor="start">打开的标签   5</text>
+<use xlink:href="#i-list" transform="translate(168 60) scale(0.6667)" stroke="#93A3B8"/>
+<circle cx="23" cy="104" r="3" fill="#79D69A"/>
+<text x="37" y="108" fill="#E7EBF2" font-size="13" font-weight="500" text-anchor="start">#1   开发机</text>
+<use xlink:href="#i-close" transform="translate(169 97) scale(0.5833)" stroke="#93A3B8"/>
+<text x="37" y="129" fill="#93A3B8" font-size="12" font-weight="400" text-anchor="start">dev.example</text>
+<text x="180" y="129" fill="#87BAFF" font-size="12" font-weight="400" text-anchor="end">42%</text>
+<rect x="37" y="140" width="145" height="2" rx="0" fill="#383746"/>
+<rect x="37" y="140" width="61" height="2" rx="0" fill="#87BAFF"/>
+<use xlink:href="#i-alert" transform="translate(16 161) scale(0.5833)" stroke="#F0BF75"/>
+<text x="37" y="172" fill="#E7EBF2" font-size="13" font-weight="500" text-anchor="start">#2   归档节点</text>
+<use xlink:href="#i-close" transform="translate(169 161) scale(0.5833)" stroke="#93A3B8"/>
+<text x="37" y="193" fill="#F0BF75" font-size="12" font-weight="400" text-anchor="start">同名冲突</text>
+<rect x="8" y="214" width="184" height="58" rx="4" fill="#303044"/>
+<rect x="8" y="222" width="2" height="42" rx="0" fill="#B5AEFF"/>
+<circle cx="23" cy="232" r="3" fill="#79D69A"/>
+<text x="37" y="236" fill="#B5AEFF" font-size="13" font-weight="500" text-anchor="start">#3   开发机</text>
+<use xlink:href="#i-close" transform="translate(169 225) scale(0.5833)" stroke="#93A3B8"/>
+<text x="37" y="257" fill="#93A3B8" font-size="12" font-weight="400" text-anchor="start">dev.example</text>
+<circle cx="23" cy="296" r="3" fill="#79D69A"/>
+<text x="37" y="300" fill="#E7EBF2" font-size="13" font-weight="500" text-anchor="start">#4   构建节点</text>
+<use xlink:href="#i-close" transform="translate(169 289) scale(0.5833)" stroke="#93A3B8"/>
+<text x="37" y="321" fill="#93A3B8" font-size="12" font-weight="400" text-anchor="start">build.example</text>
+<circle cx="23" cy="360" r="3" fill="#79D69A"/>
+<text x="37" y="364" fill="#E7EBF2" font-size="13" font-weight="500" text-anchor="start">#5   日志中心</text>
+<use xlink:href="#i-close" transform="translate(169 353) scale(0.5833)" stroke="#93A3B8"/>
+<text x="37" y="385" fill="#93A3B8" font-size="12" font-weight="400" text-anchor="start">logs.example</text>
+<path d="M12 604L188 604" stroke="#383746" stroke-width="1"/>
+<use xlink:href="#i-server" transform="translate(17 622) scale(0.6667)" stroke="#B1BDCD"/>
+<text x="45" y="634" fill="#E7EBF2" font-size="13" font-weight="400" text-anchor="start">会话管理</text>
+<use xlink:href="#i-queue" transform="translate(17 662) scale(0.6667)" stroke="#B1BDCD"/>
+<text x="45" y="674" fill="#E7EBF2" font-size="13" font-weight="400" text-anchor="start">传输队列   2</text>
+<use xlink:href="#i-alert" transform="translate(168 662) scale(0.6667)" stroke="#F0BF75"/>
+<rect x="200" y="0" width="920" height="36" rx="0" fill="#1C1D27"/>
+<path d="M200 35.5L1120 35.5" stroke="#383746" stroke-width="1"/>
+<use xlink:href="#i-server" transform="translate(212 10) scale(0.6667)" stroke="#93A3B8"/>
+<text x="236" y="22" fill="#E7EBF2" font-size="13" font-weight="500" text-anchor="start">demo@dev.example</text>
+<circle cx="378" cy="18" r="3" fill="#79D69A"/>
+<text x="388" y="22" fill="#79D69A" font-size="12" font-weight="400" text-anchor="start">已连接</text>
+<rect x="892" y="4" width="70" height="28" rx="6" fill="#303044"/>
+<use xlink:href="#i-panel" transform="translate(904 11) scale(0.5833)" stroke="#87BAFF"/>
+<text x="937" y="22" fill="#87BAFF" font-size="13" font-weight="500" text-anchor="middle">文件</text>
+<use xlink:href="#i-refresh" transform="translate(979 11) scale(0.5833)" stroke="#E7EBF2"/>
+<text x="1012" y="22" fill="#E7EBF2" font-size="13" font-weight="500" text-anchor="middle">重连</text>
+<path d="M1040 10L1040 26" stroke="#383746" stroke-width="1"/>
+<use xlink:href="#i-disconnect" transform="translate(1055 11) scale(0.5833)" stroke="#E7EBF2"/>
+<text x="1088" y="22" fill="#E7EBF2" font-size="13" font-weight="500" text-anchor="middle">断开</text>
+<text x="212" y="62" fill="#74D4A7" font-size="15" font-weight="400" text-anchor="start" class="mono">demo@dev</text>
+<text x="278" y="62" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">:</text>
+<text x="286.25" y="62" fill="#7CAAF9" font-size="15" font-weight="400" text-anchor="start" class="mono">~/api</text>
+<text x="327.5" y="62" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">$  </text>
+<text x="352.25" y="62" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">pwd</text>
+<text x="212" y="84" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">/home/demo/api</text>
+<text x="212" y="128" fill="#74D4A7" font-size="15" font-weight="400" text-anchor="start" class="mono">demo@dev</text>
+<text x="278" y="128" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">:</text>
+<text x="286.25" y="128" fill="#7CAAF9" font-size="15" font-weight="400" text-anchor="start" class="mono">~/api</text>
+<text x="327.5" y="128" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">$  </text>
+<text x="352.25" y="128" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">ls -lh</text>
+<text x="212" y="150" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">total 32K</text>
+<text x="212" y="172" fill="#8290A7" font-size="15" font-weight="400" text-anchor="start" class="mono">drwxr-xr-x</text>
+<text x="294.5" y="172" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">  demo  demo  4.0K  Dec 27 09:42  </text>
+<text x="575" y="172" fill="#7CAAF9" font-size="15" font-weight="400" text-anchor="start" class="mono">config/</text>
+<text x="212" y="194" fill="#8290A7" font-size="15" font-weight="400" text-anchor="start" class="mono">drwxr-xr-x</text>
+<text x="294.5" y="194" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">  demo  demo  4.0K  Dec 27 09:42  </text>
+<text x="575" y="194" fill="#7CAAF9" font-size="15" font-weight="400" text-anchor="start" class="mono">logs/</text>
+<text x="212" y="216" fill="#8290A7" font-size="15" font-weight="400" text-anchor="start" class="mono">-rw-r--r--</text>
+<text x="294.5" y="216" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">  demo  demo  2.4K  Dec 27 09:42  </text>
+<text x="575" y="216" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">server.toml</text>
+<text x="212" y="238" fill="#8290A7" font-size="15" font-weight="400" text-anchor="start" class="mono">-rw-r--r--</text>
+<text x="294.5" y="238" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">  demo  demo   18K  Dec 27 09:42  </text>
+<text x="575" y="238" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">README.md</text>
+<text x="212" y="282" fill="#74D4A7" font-size="15" font-weight="400" text-anchor="start" class="mono">demo@dev</text>
+<text x="278" y="282" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">:</text>
+<text x="286.25" y="282" fill="#7CAAF9" font-size="15" font-weight="400" text-anchor="start" class="mono">~/api</text>
+<text x="327.5" y="282" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">$  </text>
+<text x="352.25" y="282" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">tail -n 6 logs/api.log</text>
+<text x="212" y="304" fill="#8290A7" font-size="15" font-weight="400" text-anchor="start" class="mono">09:42:00  </text>
+<text x="294.5" y="304" fill="#74D8DE" font-size="15" font-weight="400" text-anchor="start" class="mono">INFO</text>
+<text x="327.5" y="304" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">  listening on :8080</text>
+<text x="212" y="326" fill="#8290A7" font-size="15" font-weight="400" text-anchor="start" class="mono">09:42:01  </text>
+<text x="294.5" y="326" fill="#74D8DE" font-size="15" font-weight="400" text-anchor="start" class="mono">INFO</text>
+<text x="327.5" y="326" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">  数据库连接就绪</text>
+<text x="212" y="348" fill="#8290A7" font-size="15" font-weight="400" text-anchor="start" class="mono">09:42:02  </text>
+<text x="294.5" y="348" fill="#74D8DE" font-size="15" font-weight="400" text-anchor="start" class="mono">INFO</text>
+<text x="327.5" y="348" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">  GET /health     200   3ms</text>
+<text x="212" y="370" fill="#8290A7" font-size="15" font-weight="400" text-anchor="start" class="mono">09:42:03  </text>
+<text x="294.5" y="370" fill="#EAC483" font-size="15" font-weight="400" text-anchor="start" class="mono">WARN</text>
+<text x="327.5" y="370" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">  cache miss      user:24</text>
+<text x="212" y="392" fill="#8290A7" font-size="15" font-weight="400" text-anchor="start" class="mono">09:42:04  </text>
+<text x="294.5" y="392" fill="#74D8DE" font-size="15" font-weight="400" text-anchor="start" class="mono">INFO</text>
+<text x="327.5" y="392" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">  GET /v1/items   200  18ms</text>
+<text x="212" y="414" fill="#8290A7" font-size="15" font-weight="400" text-anchor="start" class="mono">09:42:05  </text>
+<text x="294.5" y="414" fill="#74D8DE" font-size="15" font-weight="400" text-anchor="start" class="mono">INFO</text>
+<text x="327.5" y="414" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">  同步完成        12 items</text>
+<text x="212" y="458" fill="#74D4A7" font-size="15" font-weight="400" text-anchor="start" class="mono">demo@dev</text>
+<text x="278" y="458" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">:</text>
+<text x="286.25" y="458" fill="#7CAAF9" font-size="15" font-weight="400" text-anchor="start" class="mono">~/api</text>
+<text x="327.5" y="458" fill="#D5DCE8" font-size="15" font-weight="400" text-anchor="start" class="mono">$  </text>
+<rect x="352.25" y="444" width="8" height="18" rx="0" fill="#72E2C3"/>
+<rect x="816" y="36" width="304" height="640" rx="0" fill="#1C1D27"/>
+<path d="M816.5 36L816.5 676" stroke="#383746" stroke-width="1"/>
+<text x="830" y="59" fill="#E7EBF2" font-size="15" font-weight="600" text-anchor="start">远程文件</text>
+<text x="906" y="58" fill="#93A3B8" font-size="12" font-weight="400" text-anchor="start">SFTP</text>
+<rect x="1040" y="40" width="68" height="28" rx="6" fill="#202937"/>
+<use xlink:href="#i-upload" transform="translate(1051 47) scale(0.5833)" stroke="#E7EBF2"/>
+<text x="1084" y="58" fill="#E7EBF2" font-size="13" font-weight="500" text-anchor="middle">上传</text>
+<use xlink:href="#i-back" transform="translate(834 80) scale(0.6667)" stroke="#B1BDCD"/>
+<use xlink:href="#i-arrow" transform="translate(866 80) scale(0.6667)" stroke="#72849C"/>
+<use xlink:href="#i-parent" transform="translate(898 80) scale(0.6667)" stroke="#B1BDCD"/>
+<use xlink:href="#i-home" transform="translate(930 80) scale(0.6667)" stroke="#B1BDCD"/>
+<use xlink:href="#i-refresh" transform="translate(962 80) scale(0.6667)" stroke="#B1BDCD"/>
+<use xlink:href="#i-edit" transform="translate(1085 80) scale(0.6667)" stroke="#B1BDCD"/>
+<rect x="828" y="106" width="280" height="32" rx="6" fill="#10141B"/>
+<text x="840" y="126" fill="#B1BDCD" font-size="13" font-weight="400" text-anchor="start">/</text>
+<use xlink:href="#i-chevron" transform="translate(854.5 115.5) scale(0.5417)" stroke="#93A3B8"/>
+<text x="875" y="126" fill="#B1BDCD" font-size="13" font-weight="400" text-anchor="start">srv</text>
+<use xlink:href="#i-chevron" transform="translate(901.5 115.5) scale(0.5417)" stroke="#93A3B8"/>
+<text x="921" y="126" fill="#B1BDCD" font-size="13" font-weight="400" text-anchor="start">api</text>
+<use xlink:href="#i-chevron" transform="translate(946.5 115.5) scale(0.5417)" stroke="#93A3B8"/>
+<text x="966" y="126" fill="#E7EBF2" font-size="13" font-weight="500" text-anchor="start">logs</text>
+<text x="832" y="158" fill="#93A3B8" font-size="12" font-weight="400" text-anchor="start">名称</text>
+<text x="1104" y="158" fill="#93A3B8" font-size="12" font-weight="400" text-anchor="end">7 项</text>
+<path d="M828 167.5L1108 167.5" stroke="#383746" stroke-width="1"/>
+<use xlink:href="#i-folder" transform="translate(832 176) scale(0.6667)" stroke="#87BAFF"/>
+<text x="858" y="188" fill="#E7EBF2" font-size="13" font-weight="400" text-anchor="start">archive</text>
+<use xlink:href="#i-chevron" transform="translate(1091 177) scale(0.5833)" stroke="#93A3B8"/>
+<use xlink:href="#i-file" transform="translate(832 208) scale(0.6667)" stroke="#B1BDCD"/>
+<text x="858" y="220" fill="#E7EBF2" font-size="13" font-weight="400" text-anchor="start">access.log</text>
+<text x="1074" y="220" fill="#93A3B8" font-size="12" font-weight="400" text-anchor="end">24.1 MiB</text>
+<use xlink:href="#i-download" transform="translate(1091 209) scale(0.5833)" stroke="#93A3B8"/>
+<use xlink:href="#i-file" transform="translate(832 240) scale(0.6667)" stroke="#B1BDCD"/>
+<text x="858" y="252" fill="#E7EBF2" font-size="13" font-weight="400" text-anchor="start">api.log</text>
+<text x="1074" y="252" fill="#93A3B8" font-size="12" font-weight="400" text-anchor="end">3.2 MiB</text>
+<use xlink:href="#i-download" transform="translate(1091 241) scale(0.5833)" stroke="#93A3B8"/>
+<use xlink:href="#i-file" transform="translate(832 272) scale(0.6667)" stroke="#B1BDCD"/>
+<text x="858" y="284" fill="#E7EBF2" font-size="13" font-weight="400" text-anchor="start">error.log</text>
+<text x="1074" y="284" fill="#93A3B8" font-size="12" font-weight="400" text-anchor="end">120 KiB</text>
+<use xlink:href="#i-download" transform="translate(1091 273) scale(0.5833)" stroke="#93A3B8"/>
+<use xlink:href="#i-file" transform="translate(832 304) scale(0.6667)" stroke="#B1BDCD"/>
+<text x="858" y="316" fill="#E7EBF2" font-size="13" font-weight="400" text-anchor="start">jobs.log</text>
+<text x="1074" y="316" fill="#93A3B8" font-size="12" font-weight="400" text-anchor="end">18 KiB</text>
+<use xlink:href="#i-download" transform="translate(1091 305) scale(0.5833)" stroke="#93A3B8"/>
+<use xlink:href="#i-file" transform="translate(832 336) scale(0.6667)" stroke="#B1BDCD"/>
+<text x="858" y="348" fill="#E7EBF2" font-size="13" font-weight="400" text-anchor="start">trace.log</text>
+<text x="1074" y="348" fill="#93A3B8" font-size="12" font-weight="400" text-anchor="end">4.2 MiB</text>
+<use xlink:href="#i-download" transform="translate(1091 337) scale(0.5833)" stroke="#93A3B8"/>
+<use xlink:href="#i-file" transform="translate(832 368) scale(0.6667)" stroke="#B1BDCD"/>
+<text x="858" y="380" fill="#E7EBF2" font-size="13" font-weight="400" text-anchor="start">同步记录.txt</text>
+<text x="1074" y="380" fill="#93A3B8" font-size="12" font-weight="400" text-anchor="end">28 KiB</text>
+<use xlink:href="#i-download" transform="translate(1091 369) scale(0.5833)" stroke="#93A3B8"/>
+<rect x="200" y="676" width="920" height="24" rx="0" fill="#1C1D27"/>
+<path d="M200 676.5L1120 676.5" stroke="#383746" stroke-width="1"/>
+<use xlink:href="#i-terminal" transform="translate(211 681) scale(0.5833)" stroke="#B5AEFF"/>
+<text x="232" y="692" fill="#B1BDCD" font-size="12" font-weight="400" text-anchor="start">普通屏</text>
+<text x="1008" y="692" fill="#93A3B8" font-size="12" font-weight="400" text-anchor="end">UTF-8</text>
+<text x="1106" y="692" fill="#B1BDCD" font-size="12" font-weight="400" text-anchor="end" class="mono">71 × 28</text>
+</svg>
