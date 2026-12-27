@@ -518,6 +518,29 @@ async fn run(
     if bench {
         return benchmark(ui, cx, root, output).await;
     }
+    // Compare before opening a possibly hidden file pane changes the width.
+    wait_for(ui, cx, "first live viewport", |ui| {
+        ui.surface.size.is_some()
+            && ui.surface.painted.as_ref().map(|(frame, _)| frame.size) == ui.surface.size
+    })
+    .await?;
+    let first_size = ui.read_with(cx, |ui, _| ui.surface.size.unwrap())?;
+    let first_pty = fs::read_to_string(root.join("initial-pty"))?;
+    ensure!(
+        first_pty == format!("{}x{}", first_size.cols(), first_size.rows()),
+        "server opened the PTY at {first_pty}, first viewport was {first_size:?}"
+    );
+    fs::write(
+        output.join("initial-pty.tsv"),
+        format!(
+            "columns	rows
+{}	{}
+",
+            first_size.cols(),
+            first_size.rows()
+        ),
+    )?;
+    println!("First SSH PTY and painted grid agree: {first_pty}");
     show_files(ui, cx).await?;
     ensure!(
         fs::read_to_string(root.join("known_hosts"))?

@@ -321,6 +321,15 @@ impl Tab {
             )
     }
 
+    pub(crate) fn file_panel_width(&self, window: &Window) -> Pixels {
+        let width = f32::from(window.viewport_size().width);
+        px(self
+            .files_width
+            .map(f32::from)
+            .unwrap_or_else(|| metrics::files_width(width))
+            .min(width * 0.7))
+    }
+
     pub(crate) fn files_view(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let offline = self.phase == Phase::Closed;
         let dir = self.files.directory.as_ref();
@@ -401,11 +410,7 @@ impl Tab {
             )
         };
         col()
-            .w(px(self
-                .files_width
-                .map(f32::from)
-                .unwrap_or_else(|| metrics::files_width(window.viewport_size().width.into()))
-                .min(f32::from(window.viewport_size().width) * 0.7)))
+            .w(self.file_panel_width(window))
             .map(smoke_target!(Region("sftp")))
             .flex_shrink_0()
             .bg(rgb(PANEL))

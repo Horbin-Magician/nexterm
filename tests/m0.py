@@ -357,6 +357,9 @@ PAGE 4096
             process.exit(1)
             return
         record("shell")
+        if (root / "measure-first-pty").exists():
+            cols, rows, _, _ = process.get_terminal_size()
+            (root / "initial-pty").write_text(f"{cols}x{rows}", encoding="ascii")
         out = process.stdout
         marker = ""
         out.write("\033[1;36mNexterm\033[0m  你好 123\n")
@@ -489,6 +492,8 @@ async def gui(args):
     out = smoke_output(target, "m0")
     with tempfile.TemporaryDirectory(prefix="nexterm-") as temp:
         root = Path(temp).resolve()
+        if args.gui:
+            (root / "measure-first-pty").touch()
         async with fixture(root, bench=args.bench):
             mode = "--demo" if args.demo else "--bench" if args.bench else "--smoke"
             process = await asyncio.create_subprocess_exec(str(binary), mode, str(root), str(out))

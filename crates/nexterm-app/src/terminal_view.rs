@@ -203,15 +203,9 @@ impl Tab {
             })
     }
 
-    fn paint_terminal(
-        &mut self,
-        bounds: Bounds<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn terminal_geometry(&self, bounds: Bounds<Pixels>, window: &Window) -> Geometry {
         let font_size = self.surface.font_size();
-        let face = self.surface.face();
-        let cell = line(window, "M", face.clone(), font_size, TEXT, None)
+        let cell = line(window, "M", self.surface.face(), font_size, TEXT, None)
             .width
             .max(px(1.));
         let cell = (cell + px(self.surface.style.spacing.unwrap_or(0) as f32)).max(px(1.));
@@ -221,12 +215,29 @@ impl Tab {
             (bounds.size.width / cell) as u16,
             (bounds.size.height / height) as u16,
         );
-        let grid = Geometry {
+        Geometry {
             bounds,
             cell,
             height,
             size: dimensions,
-        };
+        }
+    }
+
+    fn paint_terminal(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let grid = self.terminal_geometry(bounds, window);
+        let Geometry {
+            size: dimensions,
+            cell,
+            height,
+            ..
+        } = grid;
+        let font_size = self.surface.font_size();
+        let face = self.surface.face();
         self.surface.grid = Some(grid);
         if self.surface.size != Some(dimensions) {
             self.surface.end_drag();

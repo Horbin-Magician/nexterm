@@ -295,6 +295,17 @@ impl Tab {
         cx.notify();
     }
 
+    fn initial_files_hidden(&self, retry: bool, window: &Window) -> bool {
+        // A transfer awaiting a decision survives a same-target retry only.
+        if self.local.is_some() {
+            true
+        } else if retry {
+            self.files.hidden && !self.files.needs_decision()
+        } else {
+            self.split || self.surface.prefer_terminal_only(window)
+        }
+    }
+
     pub fn start_login(
         &mut self,
         secret: Zeroizing<String>,
@@ -524,14 +535,9 @@ impl Tab {
                 self.frame = attempt.first_frame;
                 // Decide once, before the first live frame. Keep listing the
                 // directory even when it is initially outside the viewport.
-                let hidden = if attempt.retry {
-                    self.files.hidden
-                } else {
-                    self.split || self.surface.prefer_terminal_only(window)
-                };
+                let hidden = self.initial_files_hidden(attempt.retry, window);
                 self.files.connected(attempt.retry);
-                self.files.hidden =
-                    self.local.is_some() || (hidden && !self.files.needs_decision());
+                self.files.hidden = hidden;
                 self.surface.encoding = if self.local.is_some() {
                     nexterm_session::Encoding::Utf8
                 } else {

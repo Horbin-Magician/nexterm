@@ -255,6 +255,38 @@ impl Tab {
             )
     }
 
+    fn connecting_pane(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let view = self.connecting_view(cx);
+        let Some(attempt) = self.attempt.as_ref() else {
+            return view;
+        };
+
+        // Measure the live viewport during authentication. SSH reads the latest
+        // size before requesting the PTY. Unpainted panes keep their fallback.
+        let side = if self.initial_files_hidden(attempt.retry, window) {
+            px(0.)
+        } else {
+            self.file_panel_width(window)
+        };
+        let tab = cx.entity();
+        view.relative().child(
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, window, cx| {
+                    let tab = tab.read(cx);
+                    if let Some(session) = &tab.session {
+                        session.resize(tab.terminal_geometry(bounds, window).size);
+                    }
+                },
+            )
+            .absolute()
+            .top(px(metrics::TERM_VERTICAL))
+            .bottom(px(metrics::FOOTER + metrics::TERM_VERTICAL))
+            .left(px(metrics::TERM_LEFT))
+            .right(side + px(metrics::TERM_RIGHT)),
+        )
+    }
+
     fn footer(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let frame = self.frame.as_ref();
         let dims = frame
@@ -478,7 +510,9 @@ impl Render for Tab {
             Page::Terminal => {}
         }
         let root = match self.phase {
-            Phase::Connecting => root.child(self.header(cx)).child(self.connecting_view(cx)),
+            Phase::Connecting => root
+                .child(self.header(cx))
+                .child(self.connecting_pane(window, cx)),
             Phase::Live | Phase::Finishing | Phase::Closed => root
                 .child(self.header(cx))
                 .when(self.find_open(), |s| s.child(self.find_bar(cx)))
