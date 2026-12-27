@@ -58,7 +58,7 @@ impl Workspace {
             editor.flags = [
                 Some(info.favorite),
                 Some(info.pinned),
-                Some(info.production),
+                Some(p.is_production(*id, cx)),
             ];
         }
         let focus = (!editor.ids.is_empty()).then(|| editor.group.read(cx).clone_focus());
@@ -196,7 +196,7 @@ impl Workspace {
                 )
             }))
             .children(targets.map(|p| {
-                let production = self.profiles.book.details(p.id).production;
+                let production = self.profiles.is_production(p.id, cx);
                 row()
                     .gap(px(8.))
                     .flex_shrink_0()
@@ -271,7 +271,7 @@ impl Workspace {
                     .gap(px(6.))
                     .flex_shrink_0()
                     .hover(|s| s.bg(rgb(HOVER)))
-                    .when(self.profiles.book.details(p.id).production, |s| {
+                    .when(self.profiles.is_production(p.id, cx), |s| {
                         s.child(production_label())
                     })
                     .child(

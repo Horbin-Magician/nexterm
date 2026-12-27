@@ -226,7 +226,7 @@ impl Workspace {
         let target = batch::Target {
             connection: t.session.as_ref()?.operations()?,
             profile: profile.id,
-            production: t.production || self.profiles.book.details(profile.id).production,
+            production: t.production || self.profiles.is_production(profile.id, cx),
         };
         Some(Host {
             id,

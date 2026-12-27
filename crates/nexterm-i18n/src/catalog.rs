@@ -1162,7 +1162,7 @@ pub(super) static EN: &[(&str, &str)] = &[
     ("目标名称重复，请调整冲突选择", "Duplicate destination name. Adjust conflict choices."),
     ("目标已存在", "Destination exists"),
     ("目标已存在，请另选文件名", "Destination exists. Choose another filename."),
-    ("目标已离线、重连或切换终端模式，已停止发送。请重新选择目标。", "A target disconnected, reconnected or changed terminal mode. Sending stopped. Reselect targets."),
+    ("目标连接、终端模式或生产标记已变化，已停止发送。请重新选择目标。", "Connection, terminal mode or production status changed. Sending stopped. Reselect targets."),
     ("目标已移动，请刷新列表", "Target moved. Refresh the list."),
     ("目标未启用括号粘贴，请使用单行命令", "Bracketed paste is off. Use a single line."),
     ("目标目录", "Destination folder"),

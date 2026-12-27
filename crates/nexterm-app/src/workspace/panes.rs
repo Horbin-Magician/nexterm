@@ -28,7 +28,7 @@ impl Workspace {
     ) -> Entity<Tab> {
         let id = TabId(NEXT_PANE.fetch_add(1, Ordering::Relaxed));
         let runtime = self.runtime.clone();
-        let production = self.profiles.book.details(target.profile.id).production;
+        let production = self.profiles.is_production(target.profile.id, cx);
         let style = self.preferences.data.resolve(&target.profile);
         let tab = cx.new(|cx| Tab::new(id, runtime, target, w, cx));
         tab.update(cx, |tab, cx| {

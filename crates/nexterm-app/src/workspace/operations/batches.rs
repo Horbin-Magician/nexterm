@@ -18,6 +18,24 @@ fn limit(n: usize, s: u32, stop: bool) -> Div {
     ))
 }
 impl Workspace {
+    fn batch_current(&self, hosts: &[Host], cx: &App) -> bool {
+        hosts
+            .iter()
+            .all(|h| self.ops_host(h.id, cx).is_some_and(|now| h.same(&now)))
+    }
+
+    pub(in crate::workspace) fn invalidate_batch_review(&mut self, cx: &mut Context<Self>) {
+        let Some(Step::ReviewBatch(hosts, _, _)) = self.ops_editor().map(|e| &e.step) else {
+            return;
+        };
+        if !self.batch_current(hosts, cx) {
+            if let Some(e) = self.ops_mut() {
+                e.step = Step::Home;
+            }
+            self.ops_error(i18n::t("连接或环境标记已变更，未提交，请重新预览"), cx);
+        }
+    }
+
     fn review_batch(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(e) = self.ops_editor() else {
             return;
@@ -67,10 +85,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        if !hosts
-            .iter()
-            .all(|h| self.ops_host(h.id, cx).is_some_and(|now| h.same(&now)))
-        {
+        if !self.batch_current(&hosts, cx) {
             return self.ops_error(i18n::t("连接或环境标记已变更，未提交，请重新预览"), cx);
         }
         let command = review.command.clone();

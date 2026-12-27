@@ -119,6 +119,8 @@ impl Workspace {
                 match result {
                     Ok(book) => {
                         ui.profiles.book = book;
+                        ui.publish_production(None, cx);
+                        ui.mark_production(cx);
                         ui.profiles.notice = Some(i18n::t("连接设置已保存").into());
                         ui.profiles.error = None;
                         ui.profiles.reset_results();

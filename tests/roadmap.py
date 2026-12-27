@@ -122,7 +122,7 @@ async def check(args):
         root = Path(directory).resolve()
         async with AsyncExitStack() as stack:
             await stack.enter_async_context(fixture(root))
-            if args.suite == "m10":
+            if args.suite in ("m10", "m6-production"):
                 (root / "second").mkdir()
                 await stack.enter_async_context(fixture(root / "second"))
             if args.suite == "m11-recover":
@@ -171,17 +171,21 @@ async def check(args):
             if args.suite == "m11-backup":
                 legacy = (PROJECT / "tests/fixtures/profiles/v1.toml").read_bytes()
                 (root / "profiles.toml").write_bytes(legacy)
-            if args.suite == "m6-organize":
-                port = int((root / "port").read_text())
-                key = (root / "server_key.pub").read_text()
-                (root / "known_hosts").write_text(f"[127.0.0.1]:{port} {key}", encoding="utf-8")
+            if args.suite in ("m6-organize", "m6-production"):
                 entries = ["schema_version = 1"]
-                for number, user in [(7, "demo"), (9, "rejected")]:
+                hosts = []
+                two_servers = args.suite == "m6-production"
+                for number, user in [(7, "demo"), (9, "demo" if two_servers else "rejected")]:
+                    server = root / "second" if two_servers and number == 9 else root
+                    port = int((server / "port").read_text())
+                    key = (server / "server_key.pub").read_text().strip()
+                    hosts.append(f"[127.0.0.1]:{port} {key}")
                     entries.extend([
                         "[[profiles]]", f'id = "{uuid.UUID(int=number)}"', 'name = "同名主机"',
                         'group = "初始"', 'host = "127.0.0.1"', f"port = {port}", f'user = "{user}"',
-                        'auth = "key"', 'key_path = ' + json.dumps(str(root / "client_key"), ensure_ascii=False)
+                        'auth = "key"', 'key_path = ' + json.dumps(str(server / "client_key"), ensure_ascii=False)
                     ])
+                (root / "known_hosts").write_text("\n".join(dict.fromkeys(hosts)) + "\n", encoding="utf-8")
                 (root / "profiles.toml").write_text("\n".join(entries), encoding="utf-8")
             if args.suite == "m6":
                 (root / "moving.bin").write_bytes(b"M" * (16 * 1024 * 1024))
@@ -274,6 +278,14 @@ Host lab
                 assert (root / "secret").read_bytes() not in prefs
                 assert b"never-submit" not in prefs
                 assert "unexpected-input" not in (root / "events").read_text()
+            if args.suite == "m6-production":
+                profiles = tomllib.loads((root / "profiles.toml").read_bytes().decode())
+                assert all(p["name"] == "同名主机" for p in profiles["profiles"])
+                assert profiles["details"][str(uuid.UUID(int=9))]["production"]
+                for server in (root, root / "second"):
+                    events = (server / "events").read_text().splitlines()
+                    assert events.count("connection") == events.count("shell") == 1, events
+                    assert not any("exec" in v or "all-received-" in v or v == "unexpected-input" for v in events)
             if args.suite == "m6-organize":
                 data = (root / "profiles.toml").read_bytes()
                 profile_book = tomllib.loads(data.decode())
@@ -406,6 +418,7 @@ if __name__ == "__main__":
         "m7-outage",
         "m8-pool",
         "m9-events",
+        "m6-production",
     ])
     parser.add_argument("--release", action="store_true")
     options = parser.parse_args()

@@ -8,6 +8,7 @@ pub(crate) mod lock;
 pub(crate) mod notifications;
 mod operations;
 mod panes;
+mod production;
 pub(crate) mod queue;
 mod tools;
 mod windows;
@@ -129,6 +130,7 @@ impl Workspace {
         if crate::launch::safe_mode() {
             view.preference_error = Some(i18n::t("安全启动期间暂停使用已保存的终端偏好").into());
         }
+        Self::observe_production(window, cx);
         view.sync_profiles(None, window, cx);
         view.refresh_guard(window, cx);
         // A tool may replace its focused button with a confirmation page.

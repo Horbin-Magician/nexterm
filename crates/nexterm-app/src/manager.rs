@@ -184,6 +184,11 @@ pub(crate) struct Manager {
     serial: u64,
 }
 impl Manager {
+    pub(crate) fn mark_production(&mut self, cx: &mut Context<Self>) {
+        self.production = true;
+        cx.notify();
+    }
+
     pub(crate) fn open(tab: &Entity<Tab>, folder: Option<PathBuf>, cx: &mut App) -> Entity<Self> {
         if let Some(panel) = tab.read(cx).manager.clone() {
             panel.update(cx, |p, cx| {

@@ -3,6 +3,7 @@ mod compact;
 pub(super) mod events;
 pub(super) mod organization;
 pub(super) mod pool;
+pub(super) mod production;
 use super::{Cx, Desk, Phase, active, capture, press, run, settle, targets, text, until};
 use anyhow::{Result, ensure};
 use std::{fs, path::Path};

@@ -404,7 +404,7 @@ impl Editor {
                 kind: i18n::t("会话"),
                 title: format!(
                     "{}{}",
-                    if detail.production {
+                    if d.profiles.is_production(p.id, cx) {
                         i18n::t("生产   ")
                     } else {
                         ""

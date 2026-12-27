@@ -535,7 +535,9 @@ impl Workspace {
             .child(
                 row()
                     .gap(px(5.))
-                    .when(info.production, |s| s.child(production_label()))
+                    .when(self.profiles.is_production(id, cx), |s| {
+                        s.child(production_label())
+                    })
                     .when(self.profiles.book.network.pending(id), |s| {
                         s.child(div().text_color(rgb(AMBER)).child(i18n::t("待核对")))
                     })

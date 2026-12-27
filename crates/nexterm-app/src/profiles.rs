@@ -576,6 +576,7 @@ impl Workspace {
         let original = p.book.clone();
         let id = p.editor.id;
         let reload = change.is_none();
+        let production_revision = reload.then(|| Self::production_revision(cx));
         let bulk = matches!(
             change,
             Some(
@@ -640,6 +641,7 @@ impl Workspace {
                         }
                     }
                 }
+                let loaded = result.is_ok();
                 let p = &mut ui.profiles;
                 p.busy = false;
                 if let Some(state) = filter {
@@ -704,16 +706,9 @@ impl Workspace {
                     }
                     Err(err) => p.error = Some(Issue::general(format!("{err:#}"))),
                 }
-                for tab in &ui.tabs {
-                    let t = tab.read(cx);
-                    // Once marked, a live production target cannot lose its warning
-                    // merely because its saved profile is moved or reassigned.
-                    if !t.production && ui.profiles.book.details(t.target.profile.id).production {
-                        tab.update(cx, |t, cx| {
-                            t.production = true;
-                            cx.notify();
-                        });
-                    }
+                if loaded {
+                    ui.publish_production(production_revision, cx);
+                    ui.mark_production(cx);
                 }
                 if load_filter && ui.primary && crate::launch::safe_mode() {
                     ui.launch = None;

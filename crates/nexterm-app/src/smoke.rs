@@ -46,6 +46,7 @@ pub(super) fn test_directory() -> Option<std::path::PathBuf> {
             | "--m6"
             | "--m7"
             | "--m7-mfa"
+            | "--m6-production"
             | "--m9-events"
             | "--m8-pool"
             | "--m7-outage"
@@ -171,6 +172,8 @@ pub fn start(window: &Window, cx: &mut Context<Workspace>) {
             roadmap::pool::check(&ui, cx, &root, &output).await
         } else if mode == "--m9-events" {
             roadmap::events::check(&ui, cx, &root, &output).await
+        } else if mode == "--m6-production" {
+            roadmap::production::run(&ui, cx, &root, &output).await
         } else if mode == "--m7-mfa" {
             roadmap::mfa(&ui, cx, &root, &output).await
         } else if mode == "--m7" {

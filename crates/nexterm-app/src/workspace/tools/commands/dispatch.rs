@@ -120,7 +120,7 @@ impl Workspace {
                     .any(|t| self.tab(t.id, cx).is_none_or(|v| !t.valid(v.read(cx))))
         }) {
             self.cancel_broadcast(
-                i18n::t("目标已离线、重连或切换终端模式，已停止发送。请重新选择目标。"),
+                i18n::t("目标连接、终端模式或生产标记已变化，已停止发送。请重新选择目标。"),
                 cx,
             );
         }
