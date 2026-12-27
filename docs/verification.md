@@ -48,6 +48,8 @@
 | 通道隔离 | 禁用 SFTP 后 PTY 仍能回显，坏掉的文件通道不终止整个会话。另测 [OpenSSH 文件服务](m3.md) | 其他服务端实现待验 |
 | 并发与重连 | [M4](m4.md) 的[20 轮报告](evidence/0.1.0/windows-x64/440eb8d/m4/tabs-check.txt)、[Q07 断开一路](evidence/0.1.0/windows-x64/4913209/protocol.txt)和 M7 心跳恢复核对了输入、文件队列归属及资源回收 | 物理局域网下的 Q04 仍待验 |
 
+[Windows 11 与 UI 工作区的对照](evidence/0.1.0/windows-x64/672ac75/ui/README.md)覆盖 72 个场景。两次独立运行的控件位置与焦点状态一致，45 个终端场景的行列数保持 D6 基线，紧凑窗口可聚焦私钥口令框。空闲和双上传的三轮回显 P95 中位值均在基线容差内。
+
 ## M5–M11 功能覆盖
 
 各行首列链接到逐项实测。窗口场景名可传给 `python tests/desktop.py --only`，不含协议、操作系统凭据库和来宾测试。Windows 11 的[首轮完整记录](evidence/0.1.0/windows-x64/440eb8d/README.md)和[1024 × 653 窄窗口复测](evidence/0.1.0/windows-x64/bdceb5b/compact/results.tsv)可分别查看。[65738a7 完整复测](evidence/0.1.0/windows-x64/65738a7/README.md)的 31 组场景均通过，包括 1 与 10 GiB 普通文件。[c1bad88 完整复测](evidence/0.1.0/windows-x64/c1bad88/README.md)加入跨窗口生产标记变更，32 组全部通过，10 GiB 相对 1 GiB 常驻集峰值增加 0.172 MiB。
