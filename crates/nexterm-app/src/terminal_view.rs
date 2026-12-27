@@ -65,6 +65,13 @@ impl Surface {
         self.pending_paste.is_some()
     }
 
+    #[cfg(feature = "ui-smoke")]
+    pub(crate) fn paste_preview_visible(&self) -> bool {
+        self.pending_paste
+            .as_ref()
+            .is_some_and(|p| p.preview_visible())
+    }
+
     fn font_size(&self) -> f32 {
         FONT_SIZE + self.zoom as f32
     }

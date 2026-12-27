@@ -391,7 +391,19 @@ async fn local(ui: &Ui, cx: &mut Cx, out: &Path) -> Result<String> {
         ui.read_with(cx, |app, _| app.surface.waiting_for_paste())?,
         "Enter approved a multiline paste"
     );
+    ensure!(!ui.read_with(cx, |app, _| app.surface.paste_preview_visible())?);
     capture(cx, out, "confirm.png").await?;
+    press(cx, "tab").await?;
+    super::activate(cx).await?;
+    ensure!(ui.read_with(cx, |app, _| app.surface.paste_preview_visible())?);
+    capture(cx, out, "paste-preview.png").await?;
+    press(cx, "tab").await?;
+    super::activate(cx).await?;
+    press(cx, "enter").await?;
+    ensure!(
+        ui.read_with(cx, |app, _| app.surface.waiting_for_paste())?,
+        "focused button bypassed paste approval"
+    );
     press(cx, "escape").await?;
     line(cx, "m2-brief-editor").await?;
     wait_frame(ui, cx, "temporary editor", |f| {
@@ -417,7 +429,10 @@ async fn local(ui: &Ui, cx: &mut Cx, out: &Path) -> Result<String> {
     .await?;
     clipboard(ui, cx, "echo first\r\necho second")?;
     press(cx, "shift-insert").await?;
+    super::targets::click(cx, super::targets::Target::Button("preview-paste")).await?;
+    ensure!(ui.read_with(cx, |app, _| app.surface.paste_preview_visible())?);
     press(cx, APPROVE).await?;
+    ensure!(!ui.read_with(cx, |app, _| app.surface.paste_preview_visible())?);
     press(cx, "enter").await?;
     contains(ui, cx, "reply=first").await?;
     contains(ui, cx, "reply=second").await?;

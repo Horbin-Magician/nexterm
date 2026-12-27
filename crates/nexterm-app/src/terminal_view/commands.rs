@@ -3,6 +3,7 @@ use std::time::Duration;
 use gpui::{prelude::*, *};
 use nexterm_session::{Input, Key, Mode, ViewAction, clean_paste};
 use tokio::sync::oneshot;
+use unicode_segmentation::UnicodeSegmentation;
 use zeroize::Zeroizing;
 
 use crate::{
@@ -16,6 +17,55 @@ pub(super) struct QueuedPaste {
     text: Zeroizing<String>,
     generation: u64,
     mode: Mode,
+    breaks: usize,
+    preview_end: Option<usize>,
+    focus: PasteFocus,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum PasteFocus {
+    Cancel,
+    Preview,
+    Confirm,
+}
+
+// Store only a byte offset into the already sanitized zeroizing buffer.
+// The command sent to the PTY never goes through the display transformation.
+fn preview_end(text: &str) -> usize {
+    let mut breaks = 0;
+    for (n, (index, grapheme)) in text.grapheme_indices(true).enumerate() {
+        if grapheme == "\n" {
+            breaks += 1;
+        }
+        // Also bound the pathological case of a single huge combining cluster.
+        if n == 512 || breaks == 6 || index + grapheme.len() > 8192 {
+            return index;
+        }
+    }
+    text.len()
+}
+
+impl QueuedPaste {
+    #[cfg(feature = "ui-smoke")]
+    pub(super) fn preview_visible(&self) -> bool {
+        self.preview_end.is_some()
+    }
+
+    fn toggle_preview(&mut self) {
+        self.preview_end = if self.preview_end.is_some() {
+            None
+        } else {
+            Some(preview_end(&self.text))
+        };
+    }
+    fn cycle(&mut self, reverse: bool) {
+        use PasteFocus::*;
+        self.focus = match (self.focus, reverse) {
+            (Cancel, false) | (Confirm, true) => Preview,
+            (Preview, false) | (Cancel, true) => Confirm,
+            _ => Cancel,
+        };
+    }
 }
 
 impl Tab {
@@ -99,6 +149,9 @@ impl Tab {
         let mode = self.frame.as_ref().map(|f| f.mode).unwrap_or_default();
         if clean.contains('\n') {
             self.surface.pending_paste = Some(QueuedPaste {
+                breaks: clean.matches('\n').count(),
+                preview_end: None,
+                focus: PasteFocus::Cancel,
                 text: Zeroizing::new(clean),
                 generation: self.generation,
                 mode,
@@ -152,61 +205,115 @@ impl Tab {
         let Some(paste) = &self.surface.pending_paste else {
             return div();
         };
-        let breaks = paste.text.matches('\n').count();
         let warning = if paste.text.ends_with('\n') {
-            "内容末尾有换行，可能立即执行命令。"
+            "末尾有换行，可能立即执行命令。"
         } else {
             "换行可能执行多条命令，请先核对内容。"
         };
-        col()
-            .absolute()
-            .inset_0()
-            .items_center()
-            .justify_center()
-            .bg(rgba(PASTE_SCRIM))
-            .occlude()
-            .cursor_default()
+        let endpoint = endpoint::full(&self.target.profile);
+        let details = decision::body("paste-details")
             .child(
-                col()
-                    .w(px(374.))
-                    .max_w(relative(0.95))
-                    .p(px(20.))
-                    .gap(px(13.))
-                    .border_1()
-                    .border_color(rgb(RULE))
-                    .rounded(px(12.))
-                    .bg(rgb(PANEL))
-                    .child(
-                        row().gap(px(9.)).child(icon("copy", ACCENT, 18.)).child(
-                            div()
-                                .text_size(px(16.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(format!("粘贴含 {breaks} 个换行的文本？")),
-                        ),
-                    )
-                    .child(div().text_color(rgb(SUBTLE)).child(warning))
-                    .child(
-                        div()
-                            .text_size(px(metrics::META))
-                            .text_color(rgb(SUBTLE))
-                            .child(shortcut::PASTE_CONFIRM),
-                    )
-                    .child(
-                        row()
-                            .justify_end()
-                            .gap(px(8.))
-                            .child(
-                                button("cancel-paste", "close", "取消", false).on_click(
-                                    cx.listener(|ui, _, _, cx| ui.confirm_paste(false, cx)),
-                                ),
-                            )
-                            .child(
-                                button("allow-paste", "check", "确认粘贴", true).on_click(
-                                    cx.listener(|ui, _, _, cx| ui.confirm_paste(true, cx)),
-                                ),
-                            ),
-                    ),
+                div()
+                    .font_family(MONO)
+                    .child(format!("#{}   {endpoint}", self.id.0)),
             )
+            .child(
+                div()
+                    .text_color(rgb(AMBER))
+                    .child(format!("含 {} 个换行。{warning}", paste.breaks)),
+            )
+            .when_some(paste.preview_end, |s, end| {
+                s.child(
+                    div()
+                        .text_size(px(metrics::META))
+                        .text_color(rgb(SUBTLE))
+                        .child(if end == paste.text.len() {
+                            "本地预览"
+                        } else {
+                            "本地预览 · 仅显示开头"
+                        }),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .bg(rgb(BG))
+                        .p(px(8.))
+                        .rounded(px(4.))
+                        .font_family(MONO)
+                        .child(paste.text[..end].to_owned()),
+                )
+            });
+        let actions = decision::actions()
+            .child(
+                Button::new("cancel-paste", "取消")
+                    .focused(paste.focus == PasteFocus::Cancel)
+                    .on_click(cx.listener(|ui, _, _, cx| ui.confirm_paste(false, cx))),
+            )
+            .child(
+                Button::new(
+                    "preview-paste",
+                    if paste.preview_end.is_some() {
+                        "收起预览"
+                    } else {
+                        "查看预览"
+                    },
+                )
+                .focused(paste.focus == PasteFocus::Preview)
+                .on_click(cx.listener(|ui, _, _, cx| {
+                    if let Some(paste) = &mut ui.surface.pending_paste {
+                        paste.focus = PasteFocus::Preview;
+                        paste.toggle_preview();
+                        cx.notify();
+                    }
+                })),
+            )
+            .child(
+                Button::new("allow-paste", "确认粘贴")
+                    .primary(true)
+                    .focused(paste.focus == PasteFocus::Confirm)
+                    .on_click(cx.listener(|ui, _, _, cx| ui.confirm_paste(true, cx))),
+            );
+        decision::overlay(PASTE_SCRIM).child(
+            decision::panel("paste-title", 400., "copy", AMBER, "确认粘贴多行文本？")
+                .child(details)
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(px(metrics::META))
+                        .text_color(rgb(SUBTLE))
+                        .child(shortcut::PASTE_CONFIRM),
+                )
+                .child(actions),
+        )
+    }
+
+    fn paste_key(&mut self, e: &KeyDownEvent, command: bool, cx: &mut Context<Self>) {
+        let Some(paste) = &mut self.surface.pending_paste else {
+            return;
+        };
+        let m = e.keystroke.modifiers;
+        if e.is_held || e.prefer_character_input || m.alt || self.surface.ime.active() {
+            return;
+        }
+        match e.keystroke.key.as_str() {
+            "escape" => self.confirm_paste(false, cx),
+            "enter" if command && !m.shift && m.platform != m.control => {
+                self.confirm_paste(true, cx)
+            }
+            "tab" if !m.control && !m.platform => {
+                paste.cycle(m.shift);
+                cx.notify();
+            }
+            "space" if m == Modifiers::default() => match paste.focus {
+                PasteFocus::Preview => {
+                    paste.toggle_preview();
+                    cx.notify();
+                }
+                PasteFocus::Cancel => self.confirm_paste(false, cx),
+                PasteFocus::Confirm => {}
+            },
+            _ => {}
+        }
     }
 
     pub(super) fn zoom_by(&mut self, delta: i32, cx: &mut Context<Self>) {
@@ -219,6 +326,13 @@ impl Tab {
     }
 
     pub(crate) fn terminal_activity(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !window.is_window_active()
+            && let Some(paste) = &mut self.surface.pending_paste
+        {
+            paste.preview_end = None;
+            paste.focus = PasteFocus::Cancel;
+            cx.notify();
+        }
         if !window.is_window_active()
             && let Some(key) = &mut self.pending_host
         {
@@ -266,10 +380,7 @@ impl Tab {
         if self.surface.menu.is_some() {
             self.menu_key(name, shortcut, cx);
         } else if self.surface.pending_paste.is_some() && self.page == Page::Terminal {
-            if name == "escape" || (command && name == "enter") {
-                self.confirm_paste(name == "enter", cx);
-            }
-            // A stray Enter must not authorize a multiline paste.
+            self.paste_key(event, command, cx);
         } else if self.file_editor_key(event, window, cx)
             || self.tab_key(event, window, cx)
             || self.surface.ime.active()
@@ -336,5 +447,22 @@ impl Tab {
         }
         window.prevent_default();
         cx.stop_propagation();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn paste_preview_respects_lines_clusters_and_the_full_payload() {
+        let body = "甲\n乙\n丙\n丁\n戊\n己\n庚";
+        let end = super::preview_end(body);
+        assert_eq!(&body[..end], "甲\n乙\n丙\n丁\n戊\n己");
+        let cluster = "👩🏽‍💻";
+        let text = cluster.repeat(513);
+        assert_eq!(super::preview_end(&text), cluster.len() * 512);
+        assert_eq!(text.len(), cluster.len() * 513);
+        let combining = "a".to_owned() + &"\u{301}".repeat(6000);
+        assert_eq!(super::preview_end(&combining), 0);
+        assert_eq!(super::preview_end("𠮷é"), "𠮷é".len());
     }
 }
