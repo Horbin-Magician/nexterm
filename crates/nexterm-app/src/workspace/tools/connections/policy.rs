@@ -241,7 +241,7 @@ impl Draft {
             ]
             .into_iter()
             .map(|(id, name, scope, disabled)| {
-                Button::new(id, name)
+                Button::action(id, name)
                     .compact()
                     .selected(scope == self.scope)
                     .disabled_when(disabled, i18n::t("请先选中已保存的会话或分组"))
@@ -322,7 +322,7 @@ impl Draft {
                 .gap(px(6.))
                 .flex_shrink_0()
                 .children(kinds.into_iter().map(|(id, label, kind)| {
-                    Button::new(id, label)
+                    Button::action(id, label)
                         .compact()
                         .selected(self.kind == kind)
                         .on_click(cx.listener(move |ui, _, w, cx| {

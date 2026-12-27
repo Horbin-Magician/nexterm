@@ -176,7 +176,7 @@ impl Workspace {
                         .into_iter()
                         .enumerate()
                         .map(|(i, (id, label, on))| {
-                            Button::new(id, label)
+                            Button::action(id, label)
                                 .compact()
                                 .selected(on)
                                 .glyph(if on { "check" } else { "plus" })

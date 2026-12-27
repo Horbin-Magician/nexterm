@@ -172,44 +172,43 @@ impl Workspace {
                 .min_h_0()
                 .gap_2()
                 .child(
-                    decision::body(if highlighted {
-                        "batch-production"
-                    } else {
-                        "batch-review"
-                    })
-                    .flex_1()
-                    .when(highlighted, |s| {
-                        s.child(risk(i18n::t(
-                            "本次执行涉及生产环境。再次确认以下生产主机。",
-                        )))
-                        .child(
-                            block().children(
+                    self.tool_scroll
+                        .body(if highlighted {
+                            "batch-production"
+                        } else {
+                            "batch-review"
+                        })
+                        .flex_1()
+                        .when(highlighted, |s| {
+                            s.child(risk(i18n::t(
+                                "本次执行涉及生产环境。再次确认以下生产主机。",
+                            )))
+                            .child(block().children(
                                 hosts.iter().filter(|h| h.target.production).map(host_row),
-                            ),
-                        )
-                    })
-                    .child(limit(
-                        review.parallel,
-                        review.seconds,
-                        review.stop_on_failure,
-                    ))
-                    .child(text_panel(review.command.to_string()))
-                    .child(muted(i18n::fmt!(
-                        "本批次全部 {} 个目标",
-                        "All {} targets in this batch",
-                        hosts.len()
-                    )))
-                    .child(all_hosts(hosts))
-                    .child(risk(i18n::t(
-                        "超时或请求停止不代表远程进程已退出。请核对结果，避免重复操作。",
-                    ))),
+                            ))
+                        })
+                        .child(limit(
+                            review.parallel,
+                            review.seconds,
+                            review.stop_on_failure,
+                        ))
+                        .child(text_panel(review.command.to_string()))
+                        .child(muted(i18n::fmt!(
+                            "本批次全部 {} 个目标",
+                            "All {} targets in this batch",
+                            hosts.len()
+                        )))
+                        .child(all_hosts(hosts))
+                        .child(risk(i18n::t(
+                            "超时或请求停止不代表远程进程已退出。请核对结果，避免重复操作。",
+                        ))),
                 )
                 .child(
                     row().child(
                         (if highlighted {
-                            Button::new("batch-production-run", title).danger()
+                            Button::action("batch-production-run", title).danger()
                         } else {
-                            Button::new("batch-run", title).primary(true)
+                            Button::action("batch-run", title).primary(true)
                         })
                         .on_click(cx.listener(|d, _, w, cx| d.run_batch(w, cx))),
                     ),
@@ -243,7 +242,7 @@ impl Workspace {
                     .disabled_when(stale||e.selection.is_empty(),i18n::t("请先选择在线主机"))
                     .on_click(cx.listener(|d,_,w,cx|d.review_batch(w,cx)))))
             .when(stale,|s|s.child(risk(i18n::t("部分目标已失效，请清空后重新选择。"))))
-            .child(decision::body("batch-target-list").flex_1()
+            .child(self.tool_scroll.body("batch-target-list").flex_1()
                 .when(online.is_empty(),|s|s.child(muted(i18n::t("本窗口没有在线 SSH 会话"))))
                 .children(online.iter().map(|h|{
                     let id=h.id;
@@ -282,7 +281,8 @@ impl Workspace {
                     )))
                 })
                 .child(
-                    decision::body("batch-details")
+                    self.tool_scroll
+                        .body("batch-details")
                         .flex_1()
                         .child(text_panel(t.output.to_string())),
                 )
@@ -331,7 +331,7 @@ impl Workspace {
             .child(muted(i18n::fmt!("批次  {}", "Batch  {}", s.job)))
             .child(limit(job.parallel, job.seconds, job.stop_on_failure))
             .when_some(s.warning.clone(), |v, n| v.child(risk(n)))
-            .child(decision::body("batch-progress").flex_1().children(
+            .child(self.tool_scroll.body("batch-progress").flex_1().children(
                 s.tasks.iter().enumerate().map(|(i, t)| {
                     let stopping = job.control.stopping(i);
                     let (label, color) = match t.state {

@@ -133,6 +133,11 @@ impl Workspace {
         let Some(tab) = self.command_owner(cx) else {
             return;
         };
+        let recording = tab
+            .read(cx)
+            .output_log
+            .as_ref()
+            .is_some_and(|log| log.active());
         let folder = tab
             .read(cx)
             .output_log
@@ -158,7 +163,9 @@ impl Workspace {
             i18n::t("已有的本地目录"),
             &folder.display().to_string(),
         );
-        focus(&dir, w, cx);
+        if !recording {
+            focus(&dir, w, cx);
+        }
         e.log = Some(LogForm {
             dir,
             mib: field(cx, 2, "MiB", "8"),
@@ -166,8 +173,11 @@ impl Workspace {
             time: true,
         });
         e.page = Page::Log;
+        if recording {
+            self.tool_focus.focus(w, cx);
+        }
     }
-    pub(super) fn start_log(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn start_log(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let result = (|| {
             let settings = self
                 .editor()
@@ -222,16 +232,23 @@ impl Workspace {
             .detach();
             Ok::<_, anyhow::Error>(())
         })();
+        if result.is_ok() {
+            // The start button and the directory field both leave the tree.
+            self.tool_focus.focus(w, cx);
+        }
         self.tool_error = result.err().map(|e| e.to_string());
         cx.notify();
     }
-    pub(super) fn log_action(&mut self, op: &'static str, cx: &mut Context<Self>) {
+    pub(super) fn log_action(&mut self, op: &'static str, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(tab) = self.command_owner(cx) {
             tab.update(cx, |t, cx| {
                 if let Some(log) = &t.output_log {
                     match op {
                         "pause" => log.pause(!log.paused()),
-                        "stop" => log.stop(),
+                        "stop" => {
+                            log.stop();
+                            self.tool_focus.focus(w, cx);
+                        }
                         "show" => {
                             if let Some(path) = log.status.borrow().path.as_ref() {
                                 cx.reveal_path(path);

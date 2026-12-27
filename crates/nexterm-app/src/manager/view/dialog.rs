@@ -62,12 +62,12 @@ impl Manager {
                 row()
                     .gap_2()
                     .child(
-                        Button::new("draft-back", i18n::t("返回"))
+                        Button::action("draft-back", i18n::t("返回"))
                             .on_click(cx.listener(|m, _, w, cx| m.back(w, cx))),
                     )
                     .child(div().flex_1())
                     .child(
-                        Button::new("draft-copy", i18n::t("复制全文")).on_click(cx.listener(
+                        Button::action("draft-copy", i18n::t("复制全文")).on_click(cx.listener(
                             |m, _, _, cx| {
                                 if let Some(d) = m.draft.as_ref() {
                                     cx.write_to_clipboard(ClipboardItem::new_string(
@@ -80,12 +80,12 @@ impl Manager {
                         )),
                     )
                     .child(
-                        Button::new("draft-as", i18n::t("另存为"))
+                        Button::action("draft-as", i18n::t("另存为"))
                             .disabled_when(busy, i18n::t("等待保存结果"))
                             .on_click(cx.listener(|m, _, w, cx| m.ask(Command::SaveAs, w, cx))),
                     )
                     .child(
-                        Button::new("draft-save", i18n::t("保存"))
+                        Button::action("draft-save", i18n::t("保存"))
                             .primary(true)
                             .disabled_when(busy || !changed, i18n::t("没有待保存的修改"))
                             .on_click(cx.listener(|m, _, w, cx| m.ask(Command::Save, w, cx))),
@@ -152,7 +152,7 @@ impl Manager {
                 row()
                     .gap_2()
                     .child(
-                        Button::new("report-close", i18n::t("返回目录"))
+                        Button::action("report-close", i18n::t("返回目录"))
                             .on_click(cx.listener(|m, _, w, cx| m.back(w, cx))),
                     )
                     .child(caption(i18n::t("点击一行可复制完整路径和结果"))),
@@ -228,7 +228,7 @@ impl Manager {
             .when_some(current, |s, p| s.child(full_line(i18n::t("当前目录"), &p)))
             .child(
                 row().child(
-                    Button::new(
+                    Button::action(
                         "favorite-toggle",
                         if active {
                             i18n::t("取消收藏")
@@ -310,7 +310,7 @@ impl Manager {
                 row()
                     .gap_2()
                     .child(
-                        Button::new("manager-back", i18n::t("返回"))
+                        Button::action("manager-back", i18n::t("返回"))
                             .on_click(cx.listener(|m, _, w, cx| m.back(w, cx))),
                     )
                     .when(!matches!(cmd, Command::Bookmarks), |s| {
@@ -322,9 +322,10 @@ impl Manager {
                             }))
                             .child(
                                 (if danger {
-                                    Button::new("manager-confirm", i18n::t("确认并继续")).danger()
+                                    Button::action("manager-confirm", i18n::t("确认并继续"))
+                                        .danger()
                                 } else {
-                                    Button::new("manager-confirm", i18n::t("确认")).primary(true)
+                                    Button::action("manager-confirm", i18n::t("确认")).primary(true)
                                 })
                                 .on_click(cx.listener(|p, _, w, cx| p.confirm(w, cx))),
                             )

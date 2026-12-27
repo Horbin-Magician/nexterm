@@ -90,10 +90,10 @@ impl Draft {
                 .child(
                     decision::actions()
                         .child(
-                            Button::new("vault-back", i18n::t("取消"))
+                            Button::action("vault-back", i18n::t("取消"))
                                 .on_click(cx.listener(|ui, _, w, cx| ui.vault_action(None, w, cx))),
                         )
-                        .child(Button::new("vault-confirm", name).danger().on_click(
+                        .child(Button::action("vault-confirm", name).danger().on_click(
                             cx.listener(move |ui, _, w, cx| ui.apply_vault(Some(action), w, cx)),
                         )),
                 );
@@ -115,7 +115,7 @@ impl Draft {
                 )
                 .child(
                     decision::actions().child(
-                        Button::new("vault-save", i18n::t("新建并关联当前会话"))
+                        Button::action("vault-save", i18n::t("新建并关联当前会话"))
                             .primary(true)
                             .on_click(cx.listener(|ui, _, w, cx| ui.apply_vault(None, w, cx))),
                     ),
@@ -134,7 +134,7 @@ impl Draft {
                 let bound = Some(key) == current;
                 let bind = p.is_some_and(|p| p.auth == entry.method);
                 let act = |id, label, action| {
-                    Button::new(id, label).queue(i as u64).on_click(
+                    Button::action(id, label).queue(i as u64).on_click(
                         cx.listener(move |ui, _, w, cx| ui.vault_action(Some(action), w, cx)),
                     )
                 };

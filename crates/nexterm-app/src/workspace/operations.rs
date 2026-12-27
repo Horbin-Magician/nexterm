@@ -160,7 +160,7 @@ fn risk(value: impl Into<SharedString>) -> Div {
         .child(value.into())
 }
 fn btn(id: &'static str, text: &'static str) -> Button {
-    Button::new(id, text).compact()
+    Button::action(id, text).compact()
 }
 fn block() -> Div {
     col()

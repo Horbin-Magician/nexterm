@@ -119,6 +119,7 @@ async def check(args):
                 (root / "mfa").touch()
             if args.suite == "m7-config":
                 (root / "known_hosts").write_text("demo.example " + (root / "server_key.pub").read_text())
+                known_hosts = (root / "known_hosts").read_bytes()
                 (root / "config").write_text("""
 Host jump
     HostName jump.example
@@ -221,7 +222,7 @@ Host lab
                 assert len(tomllib.loads(data.decode())["profiles"]) == 3
                 assert (root / "secret").read_bytes() not in data
                 assert not (root / "events").exists()
-                assert (root / "known_hosts").read_text().startswith("demo.example ")
+                assert (root / "known_hosts").read_bytes() == known_hosts
             if args.suite == "m7-lock":
                 events = (root / "events").read_text().splitlines()
                 assert events.count("authenticated") == events.count("shell") == 1, events

@@ -158,14 +158,14 @@ impl Workspace {
             .when(h.unconfirmed>0,|s|s
                 .child(div().text_color(rgb(AMBER)).font_weight(FontWeight::SEMIBOLD).child(i18n::t("有文件提交结果尚未确认")))
                 .child(i18n::t("请在两端核对目标文件、临时文件与备份的大小、内容和摘要。请勿直接重试、删除或覆盖。清除提醒不会修改文件。")))
-            .when(h.interrupted(),|s|s.child(row().child(Button::new("recovery-review",acknowledge).compact().on_click(cx.listener(|d,_,w,cx|d.accept_review(w,cx))))))
+            .when(h.interrupted(),|s|s.child(row().child(Button::action("recovery-review",acknowledge).compact().on_click(cx.listener(|d,_,w,cx|d.accept_review(w,cx))))))
             .when(!h.interrupted() && !h.unavailable, |s|s.child(div().text_color(rgb(SUCCESS)).child(i18n::t("没有遗留的异常退出提醒"))))
             .when(safe,|s|s.child(i18n::t("本次安全启动采用默认外观、默认快捷键并暂停通知。清除提醒后重新启动可恢复已保存的偏好。")))
             .child(div().text_color(rgb(SUBTLE)).child(i18n::t("恢复布局仅打开离线窗格。不会登录、执行命令、启动本地 Shell、继续传输或恢复广播。")))
             .when(!restore,|s|s.child(i18n::t("没有可恢复的上次布局。可在“窗口与分屏”中启用布局记忆。")))
             .child(row().gap_2().flex_wrap()
-                .child(Button::new("recovery-layout",i18n::t("恢复离线布局")).disabled_when(!restore,i18n::t("没有可用布局")).on_click(cx.listener(|d,_,w,cx|d.offline_layout(w,cx))))
-                .child(Button::new("recovery-preview",i18n::t("预览诊断报告")).on_click(cx.listener(|d,_,w,cx|d.diagnostic(true,w,cx)))))
+                .child(Button::action("recovery-layout",i18n::t("恢复离线布局")).disabled_when(!restore,i18n::t("没有可用布局")).on_click(cx.listener(|d,_,w,cx|d.offline_layout(w,cx))))
+                .child(Button::action("recovery-preview",i18n::t("预览诊断报告")).on_click(cx.listener(|d,_,w,cx|d.diagnostic(true,w,cx)))))
             .child(div().text_color(rgb(SUBTLE)).child(i18n::t("只记录本次运行的最近 128 条事件。报告可保存到本地，不会自动上传。")))
     }
 
@@ -190,13 +190,14 @@ impl Workspace {
         if !e.reports {
             return panel
                 .child(
-                    decision::body("recovery-body")
+                    self.tool_scroll
+                        .body("recovery-body")
                         .flex_1()
                         .child(self.recovery_status(e.history, cx)),
                 )
                 .child(
                     row().justify_end().child(
-                        Button::new("recovery-close", close)
+                        Button::action("recovery-close", close)
                             .primary(true)
                             .on_click(cx.listener(|d, _, w, cx| d.close_tool(w, cx))),
                     ),
@@ -207,7 +208,8 @@ impl Workspace {
                 "以下为完整导出内容，仅含版本、平台、上次运行状态、事件时间和类型。",
             ))
             .child(
-                decision::body("diagnostic-preview")
+                self.tool_scroll
+                    .body("diagnostic-preview")
                     .bg(rgb(PANEL))
                     .flex_1()
                     .child(div().flex_shrink_0().child(e.preview.text().to_owned())),
@@ -217,7 +219,7 @@ impl Workspace {
                     .gap_2()
                     .child(div().flex_1().min_w_0().child(e.path.clone()))
                     .child(
-                        Button::new("report-file", i18n::t("选择位置"))
+                        Button::action("report-file", i18n::t("选择位置"))
                             .on_click(cx.listener(|d, _, w, cx| d.diagnostic_path(w, cx))),
                     ),
             )
@@ -230,11 +232,11 @@ impl Workspace {
                     })
                     .child(div().flex_1())
                     .child(
-                        Button::new("report-back", i18n::t("返回"))
+                        Button::action("report-back", i18n::t("返回"))
                             .on_click(cx.listener(|d, _, w, cx| d.diagnostic(false, w, cx))),
                     )
                     .child(
-                        Button::new("report-save", i18n::t("导出报告"))
+                        Button::action("report-save", i18n::t("导出报告"))
                             .primary(true)
                             .on_click(cx.listener(|d, _, w, cx| d.save_diagnostic(w, cx))),
                     ),

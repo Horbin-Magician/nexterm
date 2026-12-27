@@ -173,7 +173,9 @@ impl Workspace {
             ("pin-profile", i18n::t("置顶")),
             ("production-profile", i18n::t("生产环境")),
         ];
-        let mut body = decision::body("organize-body")
+        let mut body = self
+            .tool_scroll
+            .body("organize-body")
             .gap(px(10.))
             .px(px(2.))
             .py(px(4.))
@@ -219,7 +221,7 @@ impl Workspace {
                 .child(row().gap(px(9.)).flex_shrink_0().children(
                     flags.into_iter().enumerate().map(|(i, (key, label))| {
                         let value = e.flags[i];
-                        Button::new(key, label)
+                        Button::action(key, label)
                             .compact()
                             .selected(value == Some(true))
                             .on_click(cx.listener(move |ui, _, _, cx| {
@@ -250,7 +252,7 @@ impl Workspace {
                     .border_color(rgb(RULE))
                     .child(div().flex_1().child(i18n::t("最近连接")))
                     .child(
-                        Button::new("clear-recent", i18n::t("清空记录"))
+                        Button::action("clear-recent", i18n::t("清空记录"))
                             .compact()
                             .on_click(cx.listener(|ui, _, _, cx| ui.update_recents(None, cx))),
                     ),
@@ -289,12 +291,12 @@ impl Workspace {
             .child(
                 decision::actions()
                     .child(
-                        Button::new("organize-close", i18n::t("返回"))
+                        Button::action("organize-close", i18n::t("返回"))
                             .on_click(cx.listener(|ui, _, w, cx| ui.close_tool(w, cx))),
                     )
                     .when(!e.ids.is_empty(), |s| {
                         s.child(
-                            Button::new(
+                            Button::action(
                                 "batch-connect",
                                 if e.confirm_login {
                                     i18n::t("确认连接")
@@ -308,7 +310,7 @@ impl Workspace {
                     })
                     .when(editing, |s| {
                         s.child(
-                            Button::new("organize-save", i18n::t("保存设置"))
+                            Button::action("organize-save", i18n::t("保存设置"))
                                 .primary(true)
                                 .on_click(cx.listener(|ui, _, w, cx| ui.apply_organization(w, cx))),
                         )

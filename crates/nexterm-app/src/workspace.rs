@@ -59,6 +59,7 @@ pub struct Workspace {
     pub(crate) launch: Option<crate::launch::Request>,
     root_focus: FocusHandle,
     tool_focus: FocusHandle,
+    tool_scroll: scroll::ToolScroll,
     pub(crate) locked: bool,
     unlock: Entity<crate::field::Field>,
     unlock_message: Option<String>,
@@ -112,6 +113,7 @@ impl Workspace {
             checkpoint: None,
             launch: None,
             root_focus: cx.focus_handle(),
+            tool_scroll: Default::default(),
             tool_focus: cx.focus_handle().tab_index(1000).tab_stop(false),
             resume_search: false,
             quitting: false,
@@ -128,6 +130,15 @@ impl Workspace {
         }
         view.sync_profiles(None, window, cx);
         view.refresh_guard(window, cx);
+        // A tool may replace its focused button with a confirmation page.
+        // Keep Esc and Tab routed to the modal, without implicitly focusing
+        // the next (potentially destructive) action or the PTY behind it.
+        cx.on_focus_lost(window, |ui, w, cx| {
+            if ui.tool.is_some() && !ui.locked && !ui.quitting {
+                ui.tool_focus.focus(w, cx);
+            }
+        })
+        .detach();
         cx.observe_window_activation(window, |ui, w, cx| {
             if !w.is_window_active() {
                 if let Some(request) = &mut ui.confirmation {

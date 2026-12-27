@@ -26,6 +26,7 @@ pub struct Button {
     variant: Variant,
     size: Size,
     focused: bool,
+    tabbable: bool,
     disabled: Option<&'static str>,
 }
 
@@ -39,9 +40,28 @@ impl Button {
             variant: Variant::Secondary,
             size: Size::Default,
             focused: false,
+            tabbable: false,
             disabled: None,
         }
     }
+
+    // Tool panels use GPUI's Tab group and built-in matching key-down/up
+    // click handling. Existing terminal and confirmation controls own
+    // separate routing and must never become implicit tab stops.
+    pub fn action(id: &'static str, label: &'static str) -> Self {
+        Self::new(id, label).tabbable()
+    }
+
+    pub fn tabbable(mut self) -> Self {
+        self.tabbable = true;
+        self
+    }
+
+    pub fn has_focus(w: &Window, cx: &App) -> bool {
+        w.focused(cx).is_some_and(|f| f.tab_index == Self::TOOL_TAB)
+    }
+
+    const TOOL_TAB: isize = 10_000;
 
     pub fn icon(id: &'static str, glyph: &'static str) -> Self {
         Self {
@@ -160,24 +180,33 @@ impl Button {
         } else {
             ICON
         };
-        base.rounded(px(radius))
-            .flex_shrink_0()
-            .whitespace_nowrap()
-            .text_color(rgb(fg))
-            .when_some(bg, |s, color| s.bg(rgb(color)))
-            .when_else(
-                self.disabled.is_none(),
-                |s| {
-                    s.cursor_pointer()
-                        .hover(move |s| s.bg(rgb(hover)))
-                        .active(move |s| s.bg(rgb(pressed)))
-                },
-                |s| s.cursor_default().tooltip(hint(self.disabled.unwrap())),
-            )
-            .when_some(self.glyph, |s, glyph| s.child(icon(glyph, fg, icon_size)))
-            .when_some(self.label, |s, label| s.child(label))
-            .when(self.focused && self.disabled.is_none(), |s| {
-                s.child(decision::ring(radius, self.variant == Variant::Primary))
-            })
+        base.when(self.tabbable && self.disabled.is_none(), |el| {
+            scroll::anchor(el)
+                .tab_index(Self::TOOL_TAB)
+                .focus_visible(|s| {
+                    s.shadow(vec![
+                        BoxShadow::new(px(0.), px(0.), rgb(FOCUS).into()).spread_radius(px(2.)),
+                    ])
+                })
+        })
+        .rounded(px(radius))
+        .flex_shrink_0()
+        .whitespace_nowrap()
+        .text_color(rgb(fg))
+        .when_some(bg, |s, color| s.bg(rgb(color)))
+        .when_else(
+            self.disabled.is_none(),
+            |s| {
+                s.cursor_pointer()
+                    .hover(move |s| s.bg(rgb(hover)))
+                    .active(move |s| s.bg(rgb(pressed)))
+            },
+            |s| s.cursor_default().tooltip(hint(self.disabled.unwrap())),
+        )
+        .when_some(self.glyph, |s, glyph| s.child(icon(glyph, fg, icon_size)))
+        .when_some(self.label, |s, label| s.child(label))
+        .when(self.focused && self.disabled.is_none(), |s| {
+            s.child(decision::ring(radius, self.variant == Variant::Primary))
+        })
     }
 }

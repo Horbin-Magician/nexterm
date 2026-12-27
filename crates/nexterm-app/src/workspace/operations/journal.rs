@@ -105,7 +105,8 @@ impl Workspace {
         let n = rows.len();
         let start = e.page.min(n.saturating_sub(1) / 40) * 40;
         body.child(
-            decision::body("audit-list")
+            self.tool_scroll
+                .body("audit-list")
                 .flex_1()
                 .when(n == 0, |s| s.child(muted(i18n::t("没有符合条件的记录"))))
                 .children(rows.into_iter().skip(start).take(40).map(|r| {

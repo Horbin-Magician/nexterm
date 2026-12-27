@@ -117,7 +117,9 @@ impl Workspace {
 
     pub(super) fn local_view(&self, e: &Editor, w: &Window, cx: &Context<Self>) -> Div {
         let custom = !e.program.read(cx).text().trim().is_empty();
-        let body = decision::body("local-options")
+        let body = self
+            .tool_scroll
+            .body("local-options")
             .gap(px(12.))
             .px(px(2.))
             .py(px(4.))
@@ -177,7 +179,7 @@ impl Workspace {
                     .gap(px(8.))
                     .flex_shrink_0()
                     .child(
-                        Button::new("clean-start", i18n::t("跳过 Shell 启动脚本"))
+                        Button::action("clean-start", i18n::t("跳过 Shell 启动脚本"))
                             .compact()
                             .selected(e.clean)
                             .on_click(cx.listener(|ui, _, _, cx| {
@@ -199,11 +201,11 @@ impl Workspace {
             .child(
                 decision::actions()
                     .child(
-                        Button::new("cancel-local", i18n::t("取消"))
+                        Button::action("cancel-local", i18n::t("取消"))
                             .on_click(cx.listener(|ui, _, w, cx| ui.close_tool(w, cx))),
                     )
                     .child(
-                        Button::new("open-local", i18n::t("启动"))
+                        Button::action("open-local", i18n::t("启动"))
                             .primary(true)
                             .on_click(cx.listener(|ui, _, w, cx| ui.launch_shell(w, cx))),
                     ),

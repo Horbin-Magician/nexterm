@@ -52,7 +52,7 @@ impl Draft {
             )))
             .child(div().flex_1())
             .child(
-                Button::new("source-again", i18n::t("重新选择"))
+                Button::action("source-again", i18n::t("重新选择"))
                     .compact()
                     .on_click(cx.listener(|ui, _, w, cx| {
                         if let Some(Editor::Import(d)) = ui.edit_connection() {
@@ -64,7 +64,7 @@ impl Draft {
                     })),
             )
             .child(
-                Button::new("source-clear", i18n::t("全不选"))
+                Button::action("source-clear", i18n::t("全不选"))
                     .compact()
                     .on_click(cx.listener(|ui, _, _, cx| {
                         if let Some(Editor::Import(d)) = ui.edit_connection()
@@ -93,7 +93,7 @@ impl Draft {
             .children(result.entries.iter().enumerate().map(|(i, entry)| {
                 let p = &entry.profile;
                 let toggle = |id, label, yes, field| {
-                    Button::new(id, label)
+                    Button::action(id, label)
                         .queue(i as u64)
                         .selected(yes)
                         .on_click(cx.listener(move |ui, _, _, cx| {

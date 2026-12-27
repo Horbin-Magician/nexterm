@@ -30,7 +30,7 @@ impl Draft {
                 old.algorithm,
                 old.fingerprint
             )));
-            let back = Button::new("key-back", i18n::t("返回列表"))
+            let back = Button::action("key-back", i18n::t("返回列表"))
                 .on_click(cx.listener(|ui, _, w, cx| ui.connection_page(Page::Hosts, w, cx)));
             if let Some(new) = &self.confirm {
                 return body
@@ -46,7 +46,7 @@ impl Draft {
                     })
                     .child(
                         decision::actions().child(back).child(
-                            Button::new(
+                            Button::action(
                                 "key-apply",
                                 if new.is_some() {
                                     i18n::t("已核对，替换记录")
@@ -71,12 +71,12 @@ impl Draft {
                     decision::actions()
                         .child(back)
                         .child(
-                            Button::new("key-remove", i18n::t("移除…"))
+                            Button::action("key-remove", i18n::t("移除…"))
                                 .danger()
                                 .on_click(cx.listener(|ui, _, _, cx| ui.preview_host(true, cx))),
                         )
                         .child(
-                            Button::new("key-replace", i18n::t("预览替换"))
+                            Button::action("key-replace", i18n::t("预览替换"))
                                 .on_click(cx.listener(|ui, _, _, cx| ui.preview_host(false, cx))),
                         ),
                 );

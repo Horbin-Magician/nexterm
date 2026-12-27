@@ -49,7 +49,7 @@ impl Workspace {
             |v| v.child(hint_line(i18n::t("先解密并预览。导入后需重新核对目标、选择本机凭据并确认主机指纹。不会发起连接或执行命令。"))))
             .child(row().items_end().gap_2()
                 .child(form::labeled(i18n::t("备份文件"),&e.path,false,w,cx).flex_1())
-                .child(Button::new("backup-browse",i18n::t("选择文件")).on_click(cx.listener(|d,_,w,cx|d.backup_path(w,cx)))))
+                .child(Button::action("backup-browse",i18n::t("选择文件")).on_click(cx.listener(|d,_,w,cx|d.backup_path(w,cx)))))
             .child(row().gap_2()
                 .child(form::labeled(i18n::t("独立备份口令"),&e.pass,false,w,cx).flex_1())
                 .when(export,|v|v.child(form::labeled(i18n::t("确认口令"),&e.repeat,false,w,cx).flex_1())))
@@ -71,7 +71,7 @@ impl Workspace {
                     } else {
                         index.wrapping_sub(1)
                     };
-                    Button::new(id, label)
+                    Button::action(id, label)
                         .compact()
                         .disabled_when(dest >= len, i18n::t("没有更多项目"))
                         .on_click(cx.listener(move |d, _, _, cx| {
@@ -131,7 +131,7 @@ impl Workspace {
                 row()
                     .gap_2()
                     .children(r.choices().iter().copied().map(|choice| {
-                        Button::new(action(choice), choice.label())
+                        Button::action(action(choice), choice.label())
                             .selected(choice == r.choice)
                             .on_click(cx.listener(move |d, _, _, cx| {
                                 if !d.tool_busy
@@ -172,7 +172,7 @@ impl Workspace {
                     .child(hint_line(i18n::t("仅显示当前配置目录内的自动副本，最新的排在前面。这些文件可能含本机路径与凭据引用，请勿分享。")))
                     .child(self.backup_pager(e.index,names.len(),cx))
                     .child(name.clone())
-                    .child(row().child(Button::new("backup-inspect",i18n::t("查看副本")).on_click(cx.listener(move|d,_,w,cx|{
+                    .child(row().child(Button::action("backup-inspect",i18n::t("查看副本")).on_click(cx.listener(move|d,_,w,cx|{
                         let name=name.clone();
                         d.backup_job(move|dir,_|Ok(Outcome::Page(Page::Revert(Box::new(Rollback::load(&dir,&name)?)))),w,cx);
                     }))))
@@ -198,13 +198,13 @@ impl Workspace {
             .flex_shrink_0()
             .gap_1()
             .child(
-                Button::new("backup-export", i18n::t("加密导出"))
+                Button::action("backup-export", i18n::t("加密导出"))
                     .compact()
                     .selected(matches!(e.page, Page::Export))
                     .on_click(cx.listener(|d, _, w, cx| d.backup_mode(Page::Export, w, cx))),
             )
             .child(
-                Button::new("backup-open", i18n::t("导入备份"))
+                Button::action("backup-open", i18n::t("导入备份"))
                     .compact()
                     .selected(matches!(
                         e.page,
@@ -213,18 +213,18 @@ impl Workspace {
                     .on_click(cx.listener(|d, _, w, cx| d.backup_mode(Page::Open, w, cx))),
             )
             .child(
-                Button::new("backup-local", i18n::t("本机回退"))
+                Button::action("backup-local", i18n::t("本机回退"))
                     .compact()
                     .selected(matches!(e.page, Page::Local(_) | Page::Revert(_)))
                     .on_click(cx.listener(|d, _, w, cx| d.backup_mode(Page::Local(vec![]), w, cx))),
             );
         let actions = row().flex_shrink_0().gap_2().justify_end().child(
-            Button::new("backup-close", i18n::t("关闭"))
+            Button::action("backup-close", i18n::t("关闭"))
                 .on_click(cx.listener(|d, _, w, cx| d.close_tool(w, cx))),
         );
         let actions = match e.page {
             Page::Open | Page::Export => actions.child(
-                Button::new(
+                Button::action(
                     "backup-go",
                     if matches!(e.page, Page::Export) {
                         i18n::t("加密并保存")
@@ -236,22 +236,22 @@ impl Workspace {
                 .on_click(cx.listener(|d, _, w, cx| d.portable(w, cx))),
             ),
             Page::Preview => actions.child(
-                Button::new("backup-check", i18n::t("核对变更"))
+                Button::action("backup-check", i18n::t("核对变更"))
                     .primary(true)
                     .on_click(cx.listener(|d, _, w, cx| d.review_backup(w, cx))),
             ),
             Page::Confirm(_) => actions
                 .child(
-                    Button::new("backup-back", i18n::t("返回预览"))
+                    Button::action("backup-back", i18n::t("返回预览"))
                         .on_click(cx.listener(|d, _, w, cx| d.backup_mode(Page::Preview, w, cx))),
                 )
                 .child(
-                    Button::new("backup-confirm", i18n::t("确认导入"))
+                    Button::action("backup-confirm", i18n::t("确认导入"))
                         .danger()
                         .on_click(cx.listener(|d, _, w, cx| d.apply_backup(w, cx))),
                 ),
             Page::Revert(_) => actions.child(
-                Button::new("backup-rollback", i18n::t("确认回退全部会话"))
+                Button::action("backup-rollback", i18n::t("确认回退全部会话"))
                     .danger()
                     .on_click(cx.listener(|d, _, w, cx| d.apply_backup(w, cx))),
             ),
@@ -261,7 +261,8 @@ impl Workspace {
             .h(px(524.))
             .child(tabs)
             .child(
-                decision::body("backup-body")
+                self.tool_scroll
+                    .body("backup-body")
                     .flex_1()
                     .child(self.backup_content(e, w, cx)),
             )

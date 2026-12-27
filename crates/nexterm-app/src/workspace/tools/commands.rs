@@ -579,7 +579,7 @@ impl Workspace {
             }
             return true;
         }
-        if e.page == Page::Search && !e.search.read(cx).composing() {
+        if e.page == Page::Search && !e.search.read(cx).composing() && !Button::has_focus(w, cx) {
             match key {
                 "up" | "down" if !e.rows.is_empty() => {
                     e.cursor = if key == "up" {

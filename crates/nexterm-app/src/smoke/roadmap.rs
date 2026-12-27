@@ -762,8 +762,12 @@ pub(super) async fn commands(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) ->
     click(cx, Button("save-bindings")).await?;
     pick(cx, "命令历史").await?;
     click(cx, Button("toggle-history")).await?;
-    press(cx, "escape").await?;
-    press(cx, "escape").await?;
+    press(cx, "escape")
+        .await
+        .map_err(|e| e.context("leave history"))?;
+    press(cx, "escape")
+        .await
+        .map_err(|e| e.context("leave history picker"))?;
     pick(cx, "输出日志").await?;
     press(cx, all).await?;
     text(cx, root.to_str().unwrap()).await?;
@@ -775,8 +779,12 @@ pub(super) async fn commands(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) ->
     })
     .await?;
     capture(cx, out, "log.png").await?;
-    press(cx, "escape").await?;
-    press(cx, "escape").await?;
+    press(cx, "escape")
+        .await
+        .map_err(|e| e.context("leave recording"))?;
+    press(cx, "escape")
+        .await
+        .map_err(|e| e.context("leave recording picker"))?;
     pick(cx, "新建命令").await?;
     text(cx, "echo m9-once").await?;
     click(cx, Button("preview-run")).await?;
@@ -790,8 +798,12 @@ pub(super) async fn commands(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) ->
     .await?;
     pick(cx, "输出日志").await?;
     click(cx, Button("pause-log")).await?;
-    press(cx, "escape").await?;
-    press(cx, "escape").await?;
+    press(cx, "escape")
+        .await
+        .map_err(|e| e.context("leave paused log"))?;
+    press(cx, "escape")
+        .await
+        .map_err(|e| e.context("leave paused log picker"))?;
     pick(cx, "新建命令").await?;
     text(cx, "echo m9-insert").await?;
     click(cx, Button("preview-insert")).await?;
@@ -807,8 +819,12 @@ pub(super) async fn commands(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) ->
     .await?;
     pick(cx, "输出日志").await?;
     click(cx, Button("stop-log")).await?;
-    press(cx, "escape").await?;
-    press(cx, "escape").await?;
+    press(cx, "escape")
+        .await
+        .map_err(|e| e.context("leave stopped log"))?;
+    press(cx, "escape")
+        .await
+        .map_err(|e| e.context("leave stopped log picker"))?;
     pick(cx, "新建命令").await?;
     text(cx, "echo {{text}}").await?;
     press(cx, "shift-tab").await?;
@@ -858,7 +874,9 @@ pub(super) async fn commands(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) ->
     click(cx, Button("submit-command")).await?;
     ensure!(ui.read_with(cx, |d, _| d.palette_status().2)?);
     capture(cx, out, "production.png").await?;
-    press(cx, "escape").await?;
+    press(cx, "escape")
+        .await
+        .map_err(|e| e.context("leave command preview"))?;
     ensure!(!fs::read_to_string(root.join("events"))?.contains("m9-all"));
     click(cx, Button("submit-command")).await?;
     click(cx, Button("production-send")).await?;
@@ -1540,6 +1558,24 @@ pub(super) async fn language(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) ->
     let mac = cfg!(target_os = "macos");
     let palette = if mac { "cmd-shift-p" } else { "ctrl-shift-p" };
     capture(cx, out, "narrow-shell.png").await?;
+    press(cx, if mac { "cmd-," } else { "ctrl-," }).await?;
+    for _ in 0..6 {
+        press(cx, "tab").await?;
+    }
+    settle(cx).await;
+    capture(cx, out, "narrow-keywords.png").await?;
+    targets::center(
+        cx,
+        targets::Target::Field {
+            index: 9,
+            focused: true,
+        },
+    )?;
+    press(cx, "pageup").await?;
+    settle(cx).await;
+    capture(cx, out, "narrow-settings.png").await?;
+    press(cx, "pagedown").await?;
+    press(cx, "escape").await?;
     text(cx, "echo 取消").await?;
     press(cx, "enter").await?;
     until(tab, cx, "literal content", |t| {
@@ -1555,8 +1591,29 @@ pub(super) async fn language(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) ->
         settle(cx).await;
         if !english {
             capture(cx, out, "choose.png").await?;
-            press(cx, "right").await?;
-            press(cx, if mac { "cmd-enter" } else { "ctrl-enter" }).await?;
+            // Tab twice to Chinese, activate with Space and leave the
+            // modal backwards, wrapping inside its own focus group.
+            for key in ["tab", "tab"] {
+                press(cx, key).await?;
+                ensure!(
+                    cx.update(|w, cx| crate::ui::Button::has_focus(w, cx))?,
+                    "tool button lost focus"
+                );
+            }
+            settle(cx).await;
+            capture(cx, out, "keyboard.png").await?;
+            super::composition_key(cx, "space")?;
+            super::release(cx, "space")?;
+            for key in ["shift-tab", "shift-tab"] {
+                press(cx, key).await?;
+                ensure!(
+                    cx.update(|w, cx| crate::ui::Button::has_focus(w, cx))?,
+                    "focus escaped modal"
+                );
+            }
+            settle(cx).await;
+            super::composition_key(cx, "enter")?;
+            super::release(cx, "enter")?;
         } else {
             targets::click(cx, Button("language-en")).await?;
             targets::click(cx, Button("language-apply")).await?;

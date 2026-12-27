@@ -193,12 +193,14 @@ impl Workspace {
         let multiple = g.is_some_and(|g| g.tree.ids().len() > 1);
         let data = &self.layouts.data;
         let action = |id, label, kind, enabled| {
-            Button::new(id, label)
+            Button::action(id, label)
                 .compact()
                 .disabled_when(!enabled, i18n::t("请先打开对应的窗格"))
                 .on_click(cx.listener(move |ui, _, w, cx| ui.layout_action(kind, w, cx)))
         };
-        let mut body = decision::body("layout-items")
+        let mut body = self
+            .tool_scroll
+            .body("layout-items")
             .gap(px(12.))
             .px(px(2.))
             .py(px(2.));
@@ -356,7 +358,7 @@ impl Workspace {
                         )
                         .child(div().flex_1())
                         .child(
-                            Button::new("apply-tab", i18n::t("应用标签设置"))
+                            Button::action("apply-tab", i18n::t("应用标签设置"))
                                 .compact()
                                 .on_click(cx.listener(|ui, _, w, cx| ui.edit_group(w, cx))),
                         ),
@@ -368,7 +370,7 @@ impl Workspace {
                         .flex_shrink_0()
                         .child(div().flex_1().child(e.name.clone()))
                         .child(
-                            Button::new("save-workspace", i18n::t("保存布局"))
+                            Button::action("save-workspace", i18n::t("保存布局"))
                                 .primary(true)
                                 .on_click(cx.listener(|ui, _, w, cx| ui.save_workspace(w, cx))),
                         ),
@@ -379,7 +381,7 @@ impl Workspace {
                 .gap(px(10.))
                 .flex_shrink_0()
                 .child(
-                    Button::new(
+                    Button::action(
                         "restore-layout",
                         if data.restore_on_start {
                             i18n::t("启动时恢复主窗口 ✓")
@@ -421,7 +423,7 @@ impl Workspace {
                         layout.groups.len()
                     )))
                     .child(
-                        Button::new("open-layout", i18n::t("打开"))
+                        Button::action("open-layout", i18n::t("打开"))
                             .queue(i as u64)
                             .on_click(cx.listener(move |ui, _, w, cx| {
                                 if ui.tool_busy {
@@ -432,7 +434,7 @@ impl Workspace {
                             })),
                     )
                     .child(
-                        Button::new("remove-layout", i18n::t("移除"))
+                        Button::action("remove-layout", i18n::t("移除"))
                             .queue(i as u64)
                             .danger()
                             .on_click(cx.listener(move |ui, _, w, cx| {
@@ -461,7 +463,7 @@ impl Workspace {
         )
         .child(
             decision::actions().child(
-                Button::new("layout-done", i18n::t("关闭"))
+                Button::action("layout-done", i18n::t("关闭"))
                     .on_click(cx.listener(|ui, _, w, cx| ui.close_tool(w, cx))),
             ),
         )

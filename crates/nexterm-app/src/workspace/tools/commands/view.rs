@@ -10,7 +10,7 @@ fn risk(text: &'static str) -> Div {
     div().text_size(px(13.)).text_color(rgb(AMBER)).child(text)
 }
 fn compact(id: &'static str, label: &'static str) -> Button {
-    Button::new(id, label).compact()
+    Button::action(id, label).compact()
 }
 fn target(t: &Target) -> Div {
     row()
@@ -130,7 +130,7 @@ impl Workspace {
                 "仅发送这里确认的命令。切换目标后需要重新预览。离线、重连或锁定会停止广播。",
             )))
             .child(
-                decision::body("possible-targets").flex_1().children(
+                self.tool_scroll.body("possible-targets").flex_1().children(
                     self.tabs
                         .iter()
                         .filter_map(|tab| Target::current(tab.read(cx)))
@@ -168,7 +168,7 @@ impl Workspace {
             )
             .child(
                 row().justify_end().child(
-                    Button::new("set-recipients", i18n::t("编写广播命令"))
+                    Button::action("set-recipients", i18n::t("编写广播命令"))
                         .primary(true)
                         .disabled_when(e.targets.is_empty(), i18n::t("请先选择目标"))
                         .on_click(cx.listener(|d, _, w, cx| d.broadcast_write(w, cx))),
@@ -178,7 +178,7 @@ impl Workspace {
     fn command_review(&self, e: &Editor, cx: &Context<Self>) -> Div {
         if e.page == Page::Values {
             return content()
-                .child(decision::body("parameter-values").flex_1().children(
+                .child(self.tool_scroll.body("parameter-values").flex_1().children(
                     e.arguments.iter().map(|(p, f)| {
                         col()
                             .gap_1()
@@ -198,7 +198,7 @@ impl Workspace {
                 ))
                 .child(
                     row().justify_end().child(
-                        Button::new("resolve-parameters", i18n::t("预览最终命令"))
+                        Button::action("resolve-parameters", i18n::t("预览最终命令"))
                             .primary(true)
                             .on_click(cx.listener(|d, _, w, cx| d.expand_values(w, cx))),
                     ),
@@ -229,7 +229,8 @@ impl Workspace {
             })
             .when(prod || !e.broadcast, |s| {
                 s.child(
-                    decision::body("review-recipients")
+                    self.tool_scroll
+                        .body("review-recipients")
                         .max_h(px(125.))
                         .children(
                             e.targets
@@ -256,9 +257,9 @@ impl Workspace {
                     .child(div().flex_1())
                     .child(
                         (if prod {
-                            Button::new("production-send", caption).danger()
+                            Button::action("production-send", caption).danger()
                         } else {
-                            Button::new("submit-command", caption).primary(true)
+                            Button::action("submit-command", caption).primary(true)
                         })
                         .on_click(cx.listener(|d, _, w, cx| d.deliver(w, cx))),
                     ),
@@ -282,7 +283,7 @@ impl Workspace {
             .when_some(history,|s,history|{
                 let e=self.editor().unwrap();
                 let filter=e.search.read(cx).text().trim().to_lowercase();
-                s.child(e.search.clone()).child(decision::body("command-history").flex_1().children(history.iter().enumerate().filter(|(_,body)|body.to_lowercase().contains(&filter)).map(|(i,body)|{
+                s.child(e.search.clone()).child(self.tool_scroll.body("command-history").flex_1().children(history.iter().enumerate().filter(|(_,body)|body.to_lowercase().contains(&filter)).map(|(i,body)|{
                     div().id(("reuse",i)).cursor_pointer().bg(rgb(BG)).rounded_md().p_2().hover(|s|s.bg(rgb(HOVER)))
                         .child(div().truncate().child(body.lines().next().unwrap_or("").to_owned()))
                         .on_click(cx.listener(move|d,_,w,cx|{
@@ -404,7 +405,7 @@ impl Workspace {
                     .when(status.is_some_and(|s| s.path.is_some()), |s| {
                         s.child(
                             compact("reveal-log", i18n::t("定位文件"))
-                                .on_click(cx.listener(|d, _, _, cx| d.log_action("show", cx))),
+                                .on_click(cx.listener(|d, _, w, cx| d.log_action("show", w, cx))),
                         )
                     })
                     .child(div().flex_1())
@@ -420,19 +421,19 @@ impl Workspace {
                                         i18n::t("暂停")
                                     },
                                 )
-                                .on_click(cx.listener(|d, _, _, cx| d.log_action("pause", cx))),
+                                .on_click(cx.listener(|d, _, w, cx| d.log_action("pause", w, cx))),
                             )
                             .child(
-                                compact("stop-log", i18n::t("停止记录"))
-                                    .danger()
-                                    .on_click(cx.listener(|d, _, _, cx| d.log_action("stop", cx))),
+                                compact("stop-log", i18n::t("停止记录")).danger().on_click(
+                                    cx.listener(|d, _, w, cx| d.log_action("stop", w, cx)),
+                                ),
                             )
                         },
                         |s| {
                             s.child(
                                 compact("start-log", i18n::t("开始记录"))
                                     .primary(true)
-                                    .on_click(cx.listener(|d, _, _, cx| d.start_log(cx))),
+                                    .on_click(cx.listener(|d, _, w, cx| d.start_log(w, cx))),
                             )
                         },
                     ),
@@ -467,7 +468,7 @@ impl Workspace {
             Page::Startup | Page::Enable => self.startup_view(e, cx),
             Page::Remove => content().child(muted(string(&e.name, cx))).child(
                 row().child(
-                    Button::new("confirm-snippet-remove", i18n::t("确认删除"))
+                    Button::action("confirm-snippet-remove", i18n::t("确认删除"))
                         .danger()
                         .on_click(cx.listener(|d, _, w, cx| d.save_snippet(true, w, cx))),
                 ),
@@ -496,7 +497,8 @@ impl Workspace {
                 )
                 .when(e.page != Page::Targets && !e.targets.is_empty(), |s| {
                     s.child(
-                        decision::body("recipients")
+                        self.tool_scroll
+                            .body("recipients")
                             .max_h(px(86.))
                             .children(e.targets.iter().map(target)),
                     )

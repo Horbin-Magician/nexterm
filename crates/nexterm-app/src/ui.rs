@@ -23,6 +23,7 @@ pub mod endpoint;
 pub mod form;
 mod hint;
 pub mod metrics;
+pub mod scroll;
 pub mod shortcut;
 pub mod status;
 mod theme;

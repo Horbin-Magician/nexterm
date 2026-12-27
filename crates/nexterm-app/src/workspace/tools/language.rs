@@ -100,7 +100,7 @@ impl Workspace {
                         ]
                         .into_iter()
                         .map(|(language, id, label)| {
-                            Button::new(id, label)
+                            Button::action(id, label)
                                 .selected(e.selected == language)
                                 .on_click(cx.listener(move |d, _, _, cx| {
                                     if !d.tool_busy
@@ -120,12 +120,12 @@ impl Workspace {
         .child(
             decision::actions()
                 .child(
-                    Button::new("language-cancel", i18n::t("取消"))
+                    Button::action("language-cancel", i18n::t("取消"))
                         .ghost()
                         .on_click(cx.listener(|d, _, w, cx| d.close_tool(w, cx))),
                 )
                 .child(
-                    Button::new("language-apply", i18n::t("应用并保存"))
+                    Button::action("language-apply", i18n::t("应用并保存"))
                         .primary(true)
                         .disabled_when(!e.writable || self.tool_busy, i18n::t("暂时无法保存"))
                         .on_click(cx.listener(|d, _, w, cx| d.save_language(w, cx))),

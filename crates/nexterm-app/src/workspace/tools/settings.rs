@@ -157,7 +157,7 @@ fn options<T: PartialEq + Copy + 'static>(
         .flex_shrink_0()
         .child(div().w(px(80.)).text_color(rgb(SUBTLE)).child(label))
         .children(buttons.enumerate().map(|(index, (text, value))| {
-            Button::new(id, text)
+            Button::action(id, text)
                 .compact()
                 .selected(value == selected)
                 .build()
@@ -247,7 +247,7 @@ impl Workspace {
                 ]
                 .into_iter()
                 .map(|(id, name, which, disabled)| {
-                    Button::new(id, name)
+                    Button::action(id, name)
                         .compact()
                         .selected(which == scope)
                         .disabled_when(disabled, i18n::t("请先选中已保存的会话或分组"))
@@ -327,8 +327,10 @@ impl Workspace {
             Err(err) => form::error(err.to_string()),
         };
         let d = &e.draft;
-        let yesno = [(i18n::t("开启"), true), (i18n::t("关闭"), false)];
-        let body = decision::body("settings-body")
+        let yesno = [(i18n::t("开"), true), (i18n::t("关"), false)];
+        let body = self
+            .tool_scroll
+            .body("settings-body")
             .px(px(2.))
             .py(px(3.))
             .gap(px(10.))
@@ -435,11 +437,11 @@ impl Workspace {
         .child(
             decision::actions()
                 .child(
-                    Button::new("connection-options", i18n::t("连接与安全"))
+                    Button::action("connection-options", i18n::t("连接与安全"))
                         .on_click(cx.listener(|ui, _, w, cx| ui.open_network(w, cx))),
                 )
                 .child(
-                    Button::new("style-reset", i18n::t("还原此层"))
+                    Button::action("style-reset", i18n::t("还原此层"))
                         .ghost()
                         .on_click(
                             cx.listener(move |ui, _, w, cx| ui.switch_scope(scope, true, w, cx)),
@@ -447,11 +449,11 @@ impl Workspace {
                 )
                 .child(div().flex_1())
                 .child(
-                    Button::new("style-cancel", i18n::t("取消"))
+                    Button::action("style-cancel", i18n::t("取消"))
                         .on_click(cx.listener(|ui, _, w, cx| ui.close_tool(w, cx))),
                 )
                 .child(
-                    Button::new("style-save", i18n::t("应用并保存"))
+                    Button::action("style-save", i18n::t("应用并保存"))
                         .primary(true)
                         .disabled_when(
                             self.tool_busy || self.preference_error.is_some(),

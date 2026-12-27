@@ -98,9 +98,10 @@ impl Workspace {
         if self.tool.is_none() {
             self.leave(w, cx);
         }
+        self.tool_scroll = Default::default();
         self.tool = Some(tool);
         self.tool_error = None;
-        focus.as_ref().unwrap_or(&self.root_focus).focus(w, cx);
+        focus.as_ref().unwrap_or(&self.tool_focus).focus(w, cx);
         w.refresh();
         cx.notify();
     }
@@ -157,7 +158,11 @@ impl Workspace {
             }
             if !self.tool_focus.contains_focused(w, cx) {
                 self.tool_focus.focus(w, cx);
+            } else {
+                scroll::reveal(w, cx);
             }
+        } else if !modifiers.modified() && self.tool_scroll.page(key, w) {
+            // Scroll the current tool, never the PTY beneath it.
         } else if matches!(self.tool, Some(Tool::Language(_)))
             && matches!(key, "left" | "right" | "up" | "down")
         {

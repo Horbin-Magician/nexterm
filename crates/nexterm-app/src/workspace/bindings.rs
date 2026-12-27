@@ -252,8 +252,9 @@ impl Workspace {
             "填写字母或 F1–F12，留空取消快捷键。查找框仍支持 F3 和 Shift+F3。",
         )))
         .child(
-            decision::body("binding-keys").children(ALL.iter().zip(e.fields.iter()).map(
-                |(b, f)| {
+            self.tool_scroll
+                .body("binding-keys")
+                .children(ALL.iter().zip(e.fields.iter()).map(|(b, f)| {
                     row()
                         .id(b.0)
                         .gap_2()
@@ -263,6 +264,7 @@ impl Workspace {
                         .child(div().w(px(98.)).child(f.clone()))
                         .child(
                             Button::icon("reset-binding", "refresh")
+                                .tabbable()
                                 .on_click(cx.listener({
                                     let f = f.clone();
                                     move |_, _, _, cx| {
@@ -271,13 +273,12 @@ impl Workspace {
                                 }))
                                 .tooltip(hint(i18n::t("恢复默认值"))),
                         )
-                },
-            )),
+                })),
         )
         .child(
             decision::actions()
                 .child(
-                    Button::new("reset-all-bindings", i18n::t("还原全部"))
+                    Button::action("reset-all-bindings", i18n::t("还原全部"))
                         .ghost()
                         .on_click(cx.listener(|d, _, _, cx| {
                             if let Some(Tool::Bindings(e)) = &d.tool {
@@ -291,11 +292,11 @@ impl Workspace {
                 )
                 .child(div().flex_1())
                 .child(
-                    Button::new("cancel-bindings", i18n::t("取消"))
+                    Button::action("cancel-bindings", i18n::t("取消"))
                         .on_click(cx.listener(|d, _, w, cx| d.close_tool(w, cx))),
                 )
                 .child(
-                    Button::new("save-bindings", i18n::t("应用"))
+                    Button::action("save-bindings", i18n::t("应用"))
                         .primary(true)
                         .on_click(cx.listener(|d, _, w, cx| d.save_bindings(w, cx))),
                 ),

@@ -198,7 +198,7 @@ impl Manager {
                 row()
                     .gap_1()
                     .child(
-                        Button::new(
+                        Button::action(
                             "activate",
                             if i == 0 {
                                 i18n::t("本地")
@@ -216,7 +216,7 @@ impl Manager {
                     )
                     .child(div().flex_1())
                     .child(
-                        Button::new("sort", label)
+                        Button::action("sort", label)
                             .compact()
                             .glyph(if s.descending { "down" } else { "parent" })
                             .ghost()
@@ -239,7 +239,7 @@ impl Manager {
                             .tooltip(hint(i18n::t("切换排序字段，按住 Shift 点击切换升降序"))),
                     )
                     .child(
-                        Button::new("hidden", i18n::t("隐藏项"))
+                        Button::action("hidden", i18n::t("隐藏项"))
                             .compact()
                             .selected(s.hidden)
                             .on_click(cx.listener(move |p, _, _, cx| {
@@ -250,7 +250,7 @@ impl Manager {
                             })),
                     )
                     .child(
-                        Button::new("bookmarks", i18n::t("收藏"))
+                        Button::action("bookmarks", i18n::t("收藏"))
                             .compact()
                             .ghost()
                             .on_click(cx.listener(move |p, _, w, cx| {
@@ -264,6 +264,7 @@ impl Manager {
                     .gap_1()
                     .child(
                         Button::icon("up", "parent")
+                            .tabbable()
                             .on_click(cx.listener(move |p, _, _, cx| {
                                 if let Some(parent) = p.sides[i].location().and_then(|d| d.parent())
                                 {
@@ -275,6 +276,7 @@ impl Manager {
                     .child(div().flex_1().min_w_0().child(s.address.clone()))
                     .child(
                         Button::icon("enter", "arrow")
+                            .tabbable()
                             .on_click(
                                 cx.listener(move |p, _, _, cx| p.goto(i, p.entered(i, cx), cx)),
                             )
@@ -287,11 +289,13 @@ impl Manager {
                     .child(div().flex_1().min_w_0().child(s.filter.clone()))
                     .child(
                         Button::icon("recursive", "search")
+                            .tabbable()
                             .on_click(cx.listener(move |p, _, _, cx| p.search(i, cx)))
                             .tooltip(hint(i18n::t("递归搜索文件名"))),
                     )
                     .child(
                         Button::icon("reload", "refresh")
+                            .tabbable()
                             .on_click(cx.listener(move |p, _, _, cx| {
                                 if let Some(path) = p.sides[i].location() {
                                     p.goto(i, path, cx);
@@ -345,7 +349,7 @@ impl Manager {
                     .flex_wrap()
                     .gap_1()
                     .child(
-                        Button::new(
+                        Button::action(
                             "manage-transfer",
                             if remote {
                                 i18n::t("下载")
@@ -360,7 +364,7 @@ impl Manager {
                         .on_click(cx.listener(|p, _, _, cx| p.scan(cx))),
                     )
                     .child(
-                        Button::new("manage-new", i18n::t("新建文件"))
+                        Button::action("manage-new", i18n::t("新建文件"))
                             .compact()
                             .disabled_when(disabled, busy)
                             .on_click(
@@ -368,7 +372,7 @@ impl Manager {
                             ),
                     )
                     .child(
-                        Button::new("manage-folder", i18n::t("新建目录"))
+                        Button::action("manage-folder", i18n::t("新建目录"))
                             .compact()
                             .disabled_when(disabled, busy)
                             .on_click(
@@ -376,7 +380,7 @@ impl Manager {
                             ),
                     )
                     .child(
-                        Button::new("manage-rename", i18n::t("改名"))
+                        Button::action("manage-rename", i18n::t("改名"))
                             .compact()
                             .disabled_when(disabled || count != 1, single)
                             .on_click(cx.listener(|p, _, w, cx| {
@@ -387,7 +391,7 @@ impl Manager {
                     )
                     .when(remote, |s| {
                         s.child(
-                            Button::new("manage-edit", i18n::t("编辑文本"))
+                            Button::action("manage-edit", i18n::t("编辑文本"))
                                 .compact()
                                 .disabled_when(
                                     disabled
@@ -401,7 +405,7 @@ impl Manager {
                                 })),
                         )
                         .child(
-                            Button::new("manage-mode", i18n::t("权限"))
+                            Button::action("manage-mode", i18n::t("权限"))
                                 .compact()
                                 .disabled_when(disabled || count != 1, single)
                                 .on_click(cx.listener(|p, _, w, cx| {
@@ -413,7 +417,7 @@ impl Manager {
                     })
                     .when(remote, |s| {
                         s.child(
-                            Button::new("open-terminal-dir", i18n::t("在终端打开"))
+                            Button::action("open-terminal-dir", i18n::t("在终端打开"))
                                 .compact()
                                 .disabled_when(disabled, busy)
                                 .on_click(
@@ -422,7 +426,7 @@ impl Manager {
                         )
                     })
                     .child(
-                        Button::new("manage-delete", i18n::t("删除"))
+                        Button::action("manage-delete", i18n::t("删除"))
                             .compact()
                             .danger()
                             .disabled_when(disabled || count == 0, i18n::t("请先选择文件或空目录"))
@@ -461,7 +465,7 @@ impl Manager {
             .child(caption(status))
             .child(caption(p.current.clone()).flex_1().truncate())
             .child(
-                Button::new(
+                Button::action(
                     "cancel-management",
                     if b.cancel.is_cancelled() {
                         i18n::t("取消中")
@@ -537,7 +541,7 @@ impl Render for Manager {
                                 .upgrade()
                                 .is_some_and(|t| t.read(cx).integration.is_some());
                             s.child(
-                                Button::new(
+                                Button::action(
                                     "shell-link",
                                     if linked {
                                         i18n::t("停止联动")
@@ -553,7 +557,7 @@ impl Render for Manager {
                             )
                             .when(self.report.is_some(), |s| {
                                 s.child(
-                                    Button::new("manage-log", i18n::t("结果"))
+                                    Button::action("manage-log", i18n::t("结果"))
                                         .ghost()
                                         .compact()
                                         .on_click(cx.listener(|m, _, _, cx| {
@@ -563,7 +567,7 @@ impl Render for Manager {
                                 )
                             })
                             .child(
-                                Button::new("manage-slots", i18n::t("并发"))
+                                Button::action("manage-slots", i18n::t("并发"))
                                     .ghost()
                                     .compact()
                                     .on_click(
@@ -574,6 +578,7 @@ impl Render for Manager {
                     )
                     .child(
                         Button::icon("dismiss-manager", "close")
+                            .tabbable()
                             .on_click(cx.listener(|m, _, w, cx| m.back(w, cx)))
                             .tooltip(hint(i18n::t("返回  Esc"))),
                     ),

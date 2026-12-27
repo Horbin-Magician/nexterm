@@ -272,7 +272,7 @@ impl Workspace {
     pub(super) fn health_view(&self, e: &Editor, cx: &Context<Self>) -> Div {
         let mut body = col().gap_2().min_h_0().flex_1();
         if let Step::Kill(h, p) = &e.step {
-            return body.child(decision::body("check-signal").flex_1()
+            return body.child(self.tool_scroll.body("check-signal").flex_1()
                 .child(host_row(h))
                 .child(block().child(format!("PID {}   {}",p.process().pid(),p.process().name())))
                 .child(risk(i18n::t("向上述进程发送 SIGTERM？该进程可能丢失未保存的数据。")))
@@ -311,7 +311,7 @@ impl Workspace {
                 }),
         );
         let Some(m) = monitor.filter(|m| !procs || m.processes) else {
-            return body.child(decision::body("health-start-help").child(block()
+            return body.child(self.tool_scroll.body("health-start-help").child(block()
                 .child(i18n::t("Linux · 使用当前 SSH 连接"))
                 .child(muted(i18n::t("定期读取 /proc 和磁盘用量。不会安装代理，断开后停止，不自动恢复。")))
                 .child(if procs{risk(i18n::t("进程采集将额外读取 PID、名称、CPU 和内存。仅在内存中保留当前样本。"))}else{muted(i18n::t("基础资源采集不读取进程列表。"))})));
@@ -344,7 +344,12 @@ impl Workspace {
             if procs {
                 return body.child(self.process_table(e, m, s, cx));
             }
-            body.child(decision::body("resource-values").flex_1().child(values(&s)))
+            body.child(
+                self.tool_scroll
+                    .body("resource-values")
+                    .flex_1()
+                    .child(values(&s)),
+            )
         } else if state.error.is_none() {
             body.child(muted(i18n::t("等候首个样本…")))
         } else {
@@ -399,40 +404,44 @@ impl Workspace {
             .when(s.partial, |v| {
                 v.child(risk(i18n::t("部分进程不可读或已超过 4096 项。")))
             })
-            .child(decision::body("process-rows").flex_1().gap_0().children(
-                list.into_iter().skip(start).take(40).map(|p| {
-                    let pid = p.pid();
-                    let shown = s.clone();
-                    row()
-                        .id(("proc", pid as usize))
-                        .gap_1()
-                        .h(px(36.))
-                        .flex_shrink_0()
-                        .border_b_1()
-                        .border_color(rgb(RULE))
-                        .child(muted(pid.to_string()).w(px(68.)))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .child(p.name().to_owned()),
-                        )
-                        .child(muted(pct(p.cpu())).w(px(72.)))
-                        .child(muted(p.memory().map_or_else(|| "—".into(), space)).w(px(96.)))
-                        .child(
-                            btn("select-process", i18n::t("终止…"))
-                                .danger()
-                                .disabled_when(
-                                    disabled || pid <= 1,
-                                    i18n::t("进程受保护或采样已过期"),
-                                )
-                                .on_click(
-                                    cx.listener(move |d, _, _, cx| d.pick_process(&shown, pid, cx)),
-                                ),
-                        )
-                }),
-            ))
+            .child(
+                self.tool_scroll
+                    .body("process-rows")
+                    .flex_1()
+                    .gap_0()
+                    .children(list.into_iter().skip(start).take(40).map(|p| {
+                        let pid = p.pid();
+                        let shown = s.clone();
+                        row()
+                            .id(("proc", pid as usize))
+                            .gap_1()
+                            .h(px(36.))
+                            .flex_shrink_0()
+                            .border_b_1()
+                            .border_color(rgb(RULE))
+                            .child(muted(pid.to_string()).w(px(68.)))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(p.name().to_owned()),
+                            )
+                            .child(muted(pct(p.cpu())).w(px(72.)))
+                            .child(muted(p.memory().map_or_else(|| "—".into(), space)).w(px(96.)))
+                            .child(
+                                btn("select-process", i18n::t("终止…"))
+                                    .danger()
+                                    .disabled_when(
+                                        disabled || pid <= 1,
+                                        i18n::t("进程受保护或采样已过期"),
+                                    )
+                                    .on_click(cx.listener(move |d, _, _, cx| {
+                                        d.pick_process(&shown, pid, cx)
+                                    })),
+                            )
+                    })),
+            )
             .child(self.pages(e, n, cx))
     }
 }

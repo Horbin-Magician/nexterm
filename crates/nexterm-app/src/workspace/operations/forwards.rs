@@ -253,7 +253,7 @@ impl Workspace {
                 let r=&round.request;
                 body.child(muted(i18n::t("独立隧道需要单独认证。离开面板将取消本次认证。")))
                     .child(div().child(endpoint::address(&r.user,&r.host,r.port)))
-                    .child(decision::body("tunnel-challenge").flex_1()
+                    .child(self.tool_scroll.body("tunnel-challenge").flex_1()
                         .child(muted(r.name.clone())).child(muted(r.instructions.clone()))
                         .children(round.fields.iter().zip(&r.prompts).map(|(f,p)|col().gap_1().child(muted(p.text.clone())).child(f.clone()))))
                     .child(row().child(btn("forward-login",i18n::t("提交认证")).primary(true).on_click(cx.listener(|d,_,w,cx|d.answer_tunnel(w,cx)))))
@@ -261,7 +261,7 @@ impl Workspace {
             Step::DraftTunnel=>{
                 let f=&e.tunnel;
                 body.child(self.host_picker(e,cx))
-                    .child(decision::body("new-tunnel").flex_1()
+                    .child(self.tool_scroll.body("new-tunnel").flex_1()
                         .child(row().gap_2().flex_wrap().children([("kind-local",i18n::t("本地 -L")),("kind-remote",i18n::t("远程 -R")),("kind-dynamic",i18n::t("动态 -D"))].into_iter().enumerate().map(|(mode,(id,label))|{
                             btn(id,label).selected(f.mode==mode as u8).on_click(cx.listener(move|d,_,_,cx|{
                                 if let Some(e)=d.ops_mut(){e.tunnel.mode=mode as u8;cx.notify();}
@@ -283,7 +283,7 @@ impl Workspace {
             Step::ReviewTunnel(request,expanded)=>{
                 let action=if *expanded{btn("expand-forward",i18n::t("确认扩大监听范围")).danger()}
                     else{btn("start-forward",if request.spec.exposed(){i18n::t("核对监听范围")}else{i18n::t("建立隧道")}).primary(true)};
-                body.child(decision::body("confirm-tunnel").flex_1()
+                body.child(self.tool_scroll.body("confirm-tunnel").flex_1()
                     .child(host_row(&request.host)).child(muted(request.plan.describe()))
                     .child(block().child(request.spec.name.clone()).child(route(&request.spec))
                         .child(muted(if request.spec.restore{i18n::t("允许有限次自动恢复")}else{i18n::t("断开不恢复")})))
@@ -305,7 +305,7 @@ impl Workspace {
                             }
                         }))))
                     .child(self.host_picker(e,cx))
-                    .child(decision::body("forwards").flex_1()
+                    .child(self.tool_scroll.body("forwards").flex_1()
                         .when(self.ops.forwards.is_empty(),|s|s.child(block()
                             .child(i18n::t("尚未建立隧道"))
                             .child(muted(i18n::t("选择在线主机，新建本地转发、远程转发或 SOCKS5 动态转发。默认仅在回环地址监听。")))))

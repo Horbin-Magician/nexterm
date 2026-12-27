@@ -182,7 +182,7 @@ impl Workspace {
             ]
             .into_iter()
             .map(|(page, id, name)| {
-                Button::new(id, name)
+                Button::action(id, name)
                     .compact()
                     .selected(page == which)
                     .on_click(cx.listener(move |ui, _, w, cx| {
@@ -201,22 +201,22 @@ impl Workspace {
         )
         .child(
             tabs.child(
-                Button::new("network-lock", i18n::t("锁定"))
+                Button::action("network-lock", i18n::t("锁定"))
                     .glyph("lock")
                     .compact()
                     .on_click(cx.listener(|ui, _, w, cx| ui.request_lock(w, cx))),
             ),
         )
-        .child(body)
+        .child(self.tool_scroll.track("connections", body))
         .child(
             decision::actions()
                 .child(
-                    Button::new("network-close", i18n::t("返回"))
+                    Button::action("network-close", i18n::t("返回"))
                         .on_click(cx.listener(|d, _, w, cx| d.close_tool(w, cx))),
                 )
                 .when_some(primary, |s, label| {
                     s.child(
-                        Button::new("network-apply", label)
+                        Button::action("network-apply", label)
                             .primary(true)
                             .on_click(cx.listener(|d, _, w, cx| d.save_connection_panel(w, cx))),
                     )

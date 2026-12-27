@@ -284,7 +284,7 @@ impl Manager {
             }
             return true;
         }
-        if !self.ready() {
+        if !self.ready() || (Button::has_focus(w, cx) && !cmd) {
             return false;
         }
         if let Some(dialog) = &self.dialog {

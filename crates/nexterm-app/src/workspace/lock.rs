@@ -207,8 +207,8 @@ impl Workspace {
                 .child(form::labeled(i18n::t("确认口令"),&form.confirm,false,w,cx))
                 .child(form::labeled(i18n::t("空闲自动锁定（分钟，0 仅手动）"),&form.minutes,false,w,cx)))
             .child(decision::actions()
-                .child(Button::new("guard-cancel",i18n::t("取消")).on_click(cx.listener(|ui,_,w,cx|ui.close_tool(w,cx))))
-                .child(Button::new("guard-start",i18n::t("设置并锁定")).primary(true).on_click(cx.listener(|ui,_,w,cx|ui.start_guard(w,cx)))))
+                .child(Button::action("guard-cancel",i18n::t("取消")).on_click(cx.listener(|ui,_,w,cx|ui.close_tool(w,cx))))
+                .child(Button::action("guard-start",i18n::t("设置并锁定")).primary(true).on_click(cx.listener(|ui,_,w,cx|ui.start_guard(w,cx)))))
     }
     fn try_unlock(&mut self, disable: bool, w: &mut Window, cx: &mut Context<Self>) {
         let state = cx.global::<Guard>();
