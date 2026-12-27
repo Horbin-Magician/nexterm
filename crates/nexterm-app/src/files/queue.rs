@@ -43,7 +43,10 @@ impl Queue {
         let free = MAX_WAITING - self.waiting.len();
         ensure!(
             operations.len() <= free,
-            "队列还可加入 {free} 个文件，本次选择未入队"
+            i18n::fmt!(
+                "队列还可加入 {free} 个文件，本次选择未入队",
+                "Only {free} more files fit in the queue. Nothing was added."
+            )
         );
         self.waiting
             .extend(operations.into_iter().map(Pending::new));
@@ -61,7 +64,7 @@ impl Queue {
             return false;
         };
         let pending = self.waiting.remove(i).unwrap();
-        self.archive(pending.finish(Status::Cancelled, "已从队列中取消".into()));
+        self.archive(pending.finish(Status::Cancelled, i18n::t("已从队列中取消").into()));
         true
     }
 }
@@ -143,7 +146,7 @@ impl Explorer {
     pub fn cancel_waiting(&mut self) {
         while let Some(p) = self.queue.waiting.pop_front() {
             self.queue
-                .archive(p.finish(Status::Cancelled, "连接已结束，未执行".into()));
+                .archive(p.finish(Status::Cancelled, i18n::t("连接已结束，未执行").into()));
         }
     }
 
@@ -205,9 +208,9 @@ impl Explorer {
             percent: None,
             cleanup: None,
             detail: if self.needs_decision() {
-                "等待处理前一项".into()
+                i18n::t("等待处理前一项").into()
             } else {
-                "等待同一标签的前序任务".into()
+                i18n::t("等待同一标签的前序任务").into()
             },
         });
         let results = self.report.iter().chain(&self.queue.history).map(|r| Row {
@@ -263,14 +266,14 @@ impl Tab {
     }
 
     pub(super) fn enqueue(&mut self, operations: Vec<Operation>) -> Result<()> {
-        ensure!(self.can_queue_retry(), "当前标签的队列不可用");
+        ensure!(self.can_queue_retry(), i18n::t("当前标签的队列不可用"));
         self.files.queue.add_batch(operations)?;
         self.pump_queue();
         Ok(())
     }
 
     fn send_file(&self, id: JobId, operation: &Operation, collision: Collision) -> Result<Job> {
-        let session = self.session.as_ref().context("SSH 未连接")?;
+        let session = self.session.as_ref().context(i18n::t("SSH 未连接"))?;
         let ticket = if self.files.checked {
             session.request_checked(operation.clone(), collision)?
         } else {
@@ -287,7 +290,7 @@ impl Tab {
     ) -> Result<()> {
         ensure!(
             self.browse_available() && !self.files.transferring(),
-            "文件服务暂不可用"
+            i18n::t("文件服务暂不可用")
         );
         let job = self.send_file(JobId::next(), &operation, collision)?;
         self.files.report = None;

@@ -36,7 +36,12 @@ impl Tab {
         let closed = self.phase == Phase::Closed;
         let profile = &self.target.profile;
         let status: SharedString = if closed && self.frame.is_some() {
-            format!("{} · 只读末屏", self.status()).into()
+            i18n::fmt!(
+                "{} · 只读末屏",
+                "{} · Last screen (read-only)",
+                self.status()
+            )
+            .into()
         } else {
             self.status().into()
         };
@@ -71,10 +76,11 @@ impl Tab {
                 self.local.is_some(),
                 |s| {
                     s.child(icon("terminal", SUBTLE, 14.)).child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .child(format!("本机  ·  {}", profile.name)),
+                        div().min_w_0().truncate().child(i18n::fmt!(
+                            "本机  ·  {}",
+                            "Local  ·  {}",
+                            profile.name
+                        )),
                     )
                 },
                 |s| {
@@ -89,8 +95,9 @@ impl Tab {
                             .rounded(px(4.))
                             .hover(|s| s.bg(rgb(HOVER)))
                             .cursor_pointer()
-                            .tooltip(hint(format!(
+                            .tooltip(hint(i18n::fmt!(
                                 "#{} · {} · 查看连接详情",
+                                "#{} · {} · Connection details",
                                 self.id.0,
                                 endpoint::full(profile)
                             )))
@@ -121,13 +128,13 @@ impl Tab {
                     Button::icon("terminal-find", "search")
                         .selected(self.find_open())
                         .on_click(cx.listener(|t, _, w, cx| t.open_find(w, cx)))
-                        .tooltip(hint(shortcut::FIND)),
+                        .tooltip(hint(i18n::t(shortcut::FIND))),
                 )
             })
             .when(self.has_files_toggle(), |s| {
                 let hidden = self.files.hidden;
                 s.child(
-                    Button::new("toggle-files", "文件")
+                    Button::new("toggle-files", i18n::t("文件"))
                         .glyph("panel")
                         .compact()
                         .ghost()
@@ -135,9 +142,9 @@ impl Tab {
                         .focused(self.files.tool_focused(Tool::Toggle))
                         .on_click(self.tool_click(Tool::Toggle, cx))
                         .tooltip(hint(if hidden {
-                            "显示文件面板"
+                            i18n::t("显示文件面板")
                         } else {
-                            "收起文件面板"
+                            i18n::t("收起文件面板")
                         }))
                         .when_some(self.files.badge(), |s, label| {
                             s.child(
@@ -155,7 +162,7 @@ impl Tab {
             })
             .when(live || closed, |s| {
                 s.child(
-                    Button::new("reconnect", "重连")
+                    Button::new("reconnect", i18n::t("重连"))
                         .glyph("refresh")
                         .compact()
                         .ghost()
@@ -172,9 +179,9 @@ impl Tab {
                     Button::new(
                         "disconnect",
                         if self.phase == Phase::Connecting {
-                            "取消"
+                            i18n::t("取消")
                         } else {
-                            "断开"
+                            i18n::t("断开")
                         },
                     )
                     .glyph("disconnect")
@@ -221,7 +228,7 @@ impl Tab {
                             .gap(px(8.))
                             .text_size(px(metrics::TITLE))
                             .child(icon("disconnect", SUBTLE, 18.))
-                            .child("未建立终端会话"),
+                            .child(i18n::t("未建立终端会话")),
                     )
                     .child(
                         div()
@@ -230,7 +237,7 @@ impl Tab {
                             .child(endpoint::full(&self.target.profile)),
                     )
                     .child(
-                        Button::new("connection-info", "查看连接详情")
+                        Button::new("connection-info", i18n::t("查看连接详情"))
                             .glyph("info")
                             .on_click(self.tool_click(Tool::Endpoint, cx))
                             .self_start(),
@@ -241,8 +248,8 @@ impl Tab {
                             .text_color(rgb(MUTED))
                             .child(format!(
                                 "{}    {}",
-                                shortcut::RECONNECT,
-                                shortcut::CLOSE_TAB
+                                i18n::t(shortcut::RECONNECT),
+                                i18n::t(shortcut::CLOSE_TAB)
                             )),
                     ),
             )
@@ -267,9 +274,9 @@ impl Tab {
         } else if let Some(error) = self.files.error.as_deref() {
             (error, RED)
         } else if self.phase == Phase::Finishing && self.files.transferring() {
-            ("终端已退出，正在完成文件传输", AMBER)
+            (i18n::t("终端已退出，正在完成文件传输"), AMBER)
         } else if mouse {
-            ("远端鼠标已开启    Shift + 拖动选字", SUBTLE)
+            (i18n::t("远端鼠标已开启    Shift + 拖动选字"), SUBTLE)
         } else {
             (self.surface.notice.as_deref().unwrap_or_default(), SUBTLE)
         };
@@ -293,17 +300,17 @@ impl Tab {
                     .tooltip(hint(if compact {
                         shortcut::TERMINAL_COMPACT
                     } else {
-                        shortcut::TERMINAL
+                        i18n::t(shortcut::TERMINAL)
                     }))
                     .child(icon("terminal", ACCENT, 14.))
                     .child(if self.phase == Phase::Closed && frame.is_none() {
-                        "未连接"
+                        i18n::t("未连接")
                     } else if self.phase == Phase::Closed {
-                        "只读末屏"
+                        i18n::t("只读末屏")
                     } else if alt {
-                        "备用屏"
+                        i18n::t("备用屏")
                     } else {
-                        "普通屏"
+                        i18n::t("普通屏")
                     }),
             )
             .when(
@@ -316,13 +323,13 @@ impl Tab {
                     let metric = self.monitor.as_ref().map(|m| {
                         let data = m.updates.borrow();
                         if data.error.is_some() {
-                            return "采集异常".to_owned();
+                            return i18n::t("采集异常").to_owned();
                         }
                         let Some(sample) = &data.sample else {
-                            return "采集中…".to_owned();
+                            return i18n::t("采集中…").to_owned();
                         };
                         if sample.stale(m.interval) {
-                            return "指标过期".to_owned();
+                            return i18n::t("指标过期").to_owned();
                         }
                         sample
                             .cpu
@@ -335,9 +342,10 @@ impl Tab {
                             .cursor_pointer()
                             .text_color(rgb(if metric.is_some() { ACCENT } else { SUBTLE }))
                             .child(icon("activity", ACCENT, 14.))
-                            .child(metric.unwrap_or_else(|| "运维".to_owned()))
-                            .tooltip(hint(format!(
+                            .child(metric.unwrap_or_else(|| i18n::t("运维").to_owned()))
+                            .tooltip(hint(i18n::fmt!(
                                 "运维中心  {}",
+                                "Operations  {}",
                                 crate::workspace::bindings::label("operations", cx)
                             )))
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(TabEvent::Operations))),
@@ -352,9 +360,14 @@ impl Tab {
                         .flex_shrink_0()
                         .cursor_pointer()
                         .text_color(rgb(ACCENT))
-                        .child(format!("回看 {} / {} 行", frame.offset, frame.history))
+                        .child(i18n::fmt!(
+                            "回看 {} / {} 行",
+                            "History {} / {} lines",
+                            frame.offset,
+                            frame.history
+                        ))
                         .child(icon("down", ACCENT, 14.))
-                        .child("回到底部")
+                        .child(i18n::t("回到底部"))
                         .on_click(cx.listener(|ui, _, w, cx| {
                             ui.view_action(ViewAction::Bottom, cx);
                             ui.focus.focus(w, cx);
@@ -405,14 +418,19 @@ impl Tab {
                 self.signal.as_ref().filter(|_| !compact && keys.is_none()),
                 |s, state| {
                     let (msg, color) = if state.running {
-                        ("命令执行中".to_owned(), INFO)
+                        (i18n::t("命令执行中").to_owned(), INFO)
                     } else if let Some(done) = &state.last {
                         (
-                            format!("退出 {} · {:.2} s", done.exit, done.elapsed.as_secs_f64()),
+                            i18n::fmt!(
+                                "退出 {} · {:.2} s",
+                                "Exit {} · {:.2} s",
+                                done.exit,
+                                done.elapsed.as_secs_f64()
+                            ),
                             if done.exit == 0 { ACCENT } else { AMBER },
                         )
                     } else {
-                        ("命令状态未知".to_owned(), MUTED)
+                        (i18n::t("命令状态未知").to_owned(), MUTED)
                     };
                     s.child(div().text_color(rgb(color)).child(msg))
                 },
@@ -420,13 +438,13 @@ impl Tab {
             .when_some(self.output_log.as_ref(), |s, log| {
                 let status = log.status.borrow();
                 let (label, color) = if status.error.is_some() {
-                    ("日志中断", RED)
+                    (i18n::t("日志中断"), RED)
                 } else if !log.active() {
                     return s;
                 } else if log.paused() {
-                    ("日志暂停", SUBTLE)
+                    (i18n::t("日志暂停"), SUBTLE)
                 } else {
-                    ("记录中", AMBER)
+                    (i18n::t("记录中"), AMBER)
                 };
                 s.child(div().text_color(rgb(color)).child(label))
             })

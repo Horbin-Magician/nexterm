@@ -19,7 +19,7 @@ fn usage(v: Option<Usage>) -> String {
         || "—".into(),
         |u| {
             if u.total == 0 {
-                "未启用".into()
+                i18n::t("未启用").into()
             } else {
                 format!("{} / {}", space(u.used), space(u.total))
             }
@@ -54,48 +54,58 @@ fn values(s: &Sample) -> Div {
         .flex_shrink_0()
         .child(row().flex_wrap().gap_2().children([
             cell("CPU", pct(s.cpu)),
-            cell("内存", usage(s.memory)),
+            cell(i18n::t("内存"), usage(s.memory)),
             cell("Swap", usage(s.swap)),
         ]))
         .child(row().flex_wrap().gap_2().children([
-            cell("磁盘  /", usage(s.root)),
-            cell("接收", net(true)),
-            cell("发送", net(false)),
+            cell(i18n::t("磁盘  /"), usage(s.root)),
+            cell(i18n::t("接收"), net(true)),
+            cell(i18n::t("发送"), net(false)),
         ]))
         .child(
             row().flex_wrap().gap_2().children([
                 cell(
-                    "负载  1 / 5 / 15 分钟",
+                    i18n::t("负载  1 / 5 / 15 分钟"),
                     s.load
                         .map_or_else(|| "—".into(), |[a, b, c]| format!("{a:.2}  {b:.2}  {c:.2}")),
                 ),
                 cell(
-                    "运行时间",
+                    i18n::t("运行时间"),
                     s.uptime.map_or_else(
                         || "—".into(),
                         |t| {
                             let v = t.as_secs();
-                            format!("{} 天 {:02}:{:02}", v / 86400, v / 3600 % 24, v / 60 % 60)
+                            i18n::fmt!(
+                                "{} 天 {:02}:{:02}",
+                                "{} days {:02}:{:02}",
+                                v / 86400,
+                                v / 3600 % 24,
+                                v / 60 % 60
+                            )
                         },
                     ),
                 ),
                 cell(
-                    "SSH 通道往返",
+                    i18n::t("SSH 通道往返"),
                     format!("{:.1} ms", s.latency.as_secs_f64() * 1000.),
                 ),
             ]),
         )
         .when_some(s.temporary, |v, volume| {
-            v.child(muted(format!("独立卷  /tmp   {}", usage(Some(volume)))))
+            v.child(muted(i18n::fmt!(
+                "独立卷  /tmp   {}",
+                "Separate volume  /tmp   {}",
+                usage(Some(volume))
+            )))
         })
         .child(muted(format!(
             "{}   ·   Linux {}",
             s.os.as_deref().unwrap_or("—"),
             s.kernel.as_deref().unwrap_or("—")
         )))
-        .child(muted(
+        .child(muted(i18n::t(
             "— 表示数据不可用或正在等待下一次采样。网络速率排除回环接口。",
-        ))
+        )))
 }
 
 impl Workspace {
@@ -104,7 +114,7 @@ impl Workspace {
             return;
         };
         let Some(h) = self.ops_current(e, cx) else {
-            return self.ops_error("请先选择在线 SSH 会话", cx);
+            return self.ops_error(i18n::t("请先选择在线 SSH 会话"), cx);
         };
         let processes = e.view == View::Processes;
         let value = string(&e.seconds, cx).parse::<u32>().unwrap_or_default();
@@ -164,7 +174,7 @@ impl Workspace {
             return;
         }
         let Some(dir) = self.directory.clone() else {
-            return self.ops_error("找不到配置目录", cx);
+            return self.ops_error(i18n::t("找不到配置目录"), cx);
         };
         let Some(e) = self.ops_mut() else {
             return;
@@ -177,7 +187,7 @@ impl Workspace {
             .ops_host(host.id, cx)
             .is_some_and(|now| host.same(&now) && selection.same(&now.target.connection))
         {
-            return self.ops_error("连接已变化，未发送信号", cx);
+            return self.ops_error(i18n::t("连接已变化，未发送信号"), cx);
         }
         let stop = CancellationToken::new();
         self.ops.signal = Some(stop.clone());
@@ -186,7 +196,10 @@ impl Workspace {
             .runtime
             .spawn(async move { selection.confirm(&dir, host.profile.id, &stop).await });
         cx.spawn_in(w, async move |ui, cx| {
-            let result = handle.await.context("请求中断，结果未知").and_then(|v| v);
+            let result = handle
+                .await
+                .context(i18n::t("请求中断，结果未知"))
+                .and_then(|v| v);
             let _ = ui.update_in(cx, |d, w, cx| {
                 d.ops.signal = None;
                 if let Some(e) = d.ops_mut().filter(|e| e.token == token) {
@@ -199,7 +212,7 @@ impl Workspace {
                                 "{}{}",
                                 r.note,
                                 if r.audit_failed {
-                                    "。审计写入失败"
+                                    i18n::t("。审计写入失败")
                                 } else {
                                     ""
                                 }
@@ -246,12 +259,12 @@ impl Workspace {
             .child(
                 div().flex_1().min_w_0().child(
                     h.as_ref()
-                        .map_or_else(|| muted("请先连接 SSH 主机"), host_row),
+                        .map_or_else(|| muted(i18n::t("请先连接 SSH 主机")), host_row),
                 ),
             )
             .when(self.online(cx).len() > usize::from(h.is_some()), |s| {
                 s.child(
-                    btn("ops-next-host", "切换主机")
+                    btn("ops-next-host", i18n::t("切换主机"))
                         .on_click(cx.listener(|d, _, _, cx| d.rotate_host(cx))),
                 )
             })
@@ -262,9 +275,9 @@ impl Workspace {
             return body.child(decision::body("check-signal").flex_1()
                 .child(host_row(h))
                 .child(block().child(format!("PID {}   {}",p.process().pid(),p.process().name())))
-                .child(risk("向上述进程发送 SIGTERM？该进程可能丢失未保存的数据。"))
-                .child(muted("将在同一连接复核系统启动标识、PID、进程名称与启动时间。需要支持 pidfd 的 Linux 和 Python 3.9+。")))
-                .child(row().child(btn("confirm-signal","确认发送 SIGTERM").danger().on_click(cx.listener(|d,_,w,cx|d.send_signal(w,cx)))));
+                .child(risk(i18n::t("向上述进程发送 SIGTERM？该进程可能丢失未保存的数据。")))
+                .child(muted(i18n::t("将在同一连接复核系统启动标识、PID、进程名称与启动时间。需要支持 pidfd 的 Linux 和 Python 3.9+。"))))
+                .child(row().child(btn("confirm-signal",i18n::t("确认发送 SIGTERM")).danger().on_click(cx.listener(|d,_,w,cx|d.send_signal(w,cx)))));
         }
         body = body.child(self.host_picker(e, cx));
         let Some(h) = self.ops_current(e, cx) else {
@@ -273,17 +286,17 @@ impl Workspace {
         let monitor = self.tab(h.id, cx).and_then(|t| t.read(cx).monitor.as_ref());
         let procs = e.view == View::Processes;
         let title = match (procs, monitor) {
-            (true, Some(m)) if m.processes => "更新间隔",
-            (true, _) => "采集进程",
-            (false, Some(m)) if !m.processes => "更新间隔",
-            (false, Some(_)) => "仅采集资源",
-            _ => "开始采集",
+            (true, Some(m)) if m.processes => i18n::t("更新间隔"),
+            (true, _) => i18n::t("采集进程"),
+            (false, Some(m)) if !m.processes => i18n::t("更新间隔"),
+            (false, Some(_)) => i18n::t("仅采集资源"),
+            _ => i18n::t("开始采集"),
         };
         body = body.child(
             row()
                 .gap_2()
                 .flex_wrap()
-                .child(muted("间隔（秒）"))
+                .child(muted(i18n::t("间隔（秒）")))
                 .child(div().w(px(72.)).child(e.seconds.clone()))
                 .child(
                     btn("health-start", title)
@@ -292,16 +305,16 @@ impl Workspace {
                 )
                 .when(monitor.is_some(), |s| {
                     s.child(
-                        btn("health-stop", "停止采集")
+                        btn("health-stop", i18n::t("停止采集"))
                             .on_click(cx.listener(|d, _, _, cx| d.sample_now(true, cx))),
                     )
                 }),
         );
         let Some(m) = monitor.filter(|m| !procs || m.processes) else {
             return body.child(decision::body("health-start-help").child(block()
-                .child("Linux · 使用当前 SSH 连接")
-                .child(muted("定期读取 /proc 和磁盘用量。不会安装代理，断开后停止，不自动恢复。"))
-                .child(if procs{risk("进程采集将额外读取 PID、名称、CPU 和内存。仅在内存中保留当前样本。")}else{muted("基础资源采集不读取进程列表。")})));
+                .child(i18n::t("Linux · 使用当前 SSH 连接"))
+                .child(muted(i18n::t("定期读取 /proc 和磁盘用量。不会安装代理，断开后停止，不自动恢复。")))
+                .child(if procs{risk(i18n::t("进程采集将额外读取 PID、名称、CPU 和内存。仅在内存中保留当前样本。"))}else{muted(i18n::t("基础资源采集不读取进程列表。"))})));
         };
         let state = m.updates.borrow().clone();
         if let Some(err) = state.error {
@@ -310,12 +323,21 @@ impl Workspace {
         if let Some(s) = state.sample {
             let expired = state.error.is_some() || s.stale(m.interval);
             body = body.child(
-                muted(format!(
+                muted(i18n::fmt!(
                     "{}  ·  {} 秒一次  ·  {}{}",
+                    "{}  ·  every {} s  ·  {}{}",
                     s.timestamp,
                     m.interval.as_secs(),
-                    if expired { "样本过期" } else { "采集中" },
-                    if m.processes { "  ·  含进程" } else { "" }
+                    if expired {
+                        i18n::t("样本过期")
+                    } else {
+                        i18n::t("采集中")
+                    },
+                    if m.processes {
+                        i18n::t("  ·  含进程")
+                    } else {
+                        ""
+                    }
                 ))
                 .text_color(rgb(if expired { AMBER } else { ACCENT })),
             );
@@ -324,7 +346,7 @@ impl Workspace {
             }
             body.child(decision::body("resource-values").flex_1().child(values(&s)))
         } else if state.error.is_none() {
-            body.child(muted("等候首个样本…"))
+            body.child(muted(i18n::t("等候首个样本…")))
         } else {
             body
         }
@@ -339,9 +361,9 @@ impl Workspace {
             .min_h_0()
             .flex_1()
             .gap_1()
-            .child(muted(
+            .child(muted(i18n::t(
                 "按名称、PID 或 cpu>5、mem>100（MiB）筛选。CPU 为整机占比。",
-            ))
+            )))
             .child(
                 row()
                     .flex_wrap()
@@ -350,9 +372,9 @@ impl Workspace {
                     .children(
                         [
                             (Sort::Pid, "sort-pid", "PID"),
-                            (Sort::Name, "sort-name", "名称"),
+                            (Sort::Name, "sort-name", i18n::t("名称")),
                             (Sort::Cpu, "sort-cpu", "CPU"),
-                            (Sort::Memory, "sort-mem", "内存"),
+                            (Sort::Memory, "sort-mem", i18n::t("内存")),
                         ]
                         .into_iter()
                         .map(|(key, id, label)| {
@@ -375,7 +397,7 @@ impl Workspace {
                     .child(muted(if e.reverse { "↓" } else { "↑" })),
             )
             .when(s.partial, |v| {
-                v.child(risk("部分进程不可读或已超过 4096 项。"))
+                v.child(risk(i18n::t("部分进程不可读或已超过 4096 项。")))
             })
             .child(decision::body("process-rows").flex_1().gap_0().children(
                 list.into_iter().skip(start).take(40).map(|p| {
@@ -399,9 +421,12 @@ impl Workspace {
                         .child(muted(pct(p.cpu())).w(px(72.)))
                         .child(muted(p.memory().map_or_else(|| "—".into(), space)).w(px(96.)))
                         .child(
-                            btn("select-process", "终止…")
+                            btn("select-process", i18n::t("终止…"))
                                 .danger()
-                                .disabled_when(disabled || pid <= 1, "进程受保护或采样已过期")
+                                .disabled_when(
+                                    disabled || pid <= 1,
+                                    i18n::t("进程受保护或采样已过期"),
+                                )
                                 .on_click(
                                     cx.listener(move |d, _, _, cx| d.pick_process(&shown, pid, cx)),
                                 ),

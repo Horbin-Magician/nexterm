@@ -21,47 +21,68 @@ pub(super) async fn connect(host: &str, port: u16, via: Option<&Proxy>) -> Resul
     let Some(proxy) = via else {
         let socket = TcpStream::connect((host, port))
             .await
-            .context("无法连接到主机")?;
+            .context(i18n::t("无法连接到主机"))?;
         socket.set_nodelay(true)?;
         return Ok(socket);
     };
     let mut socket = TcpStream::connect((proxy.host.as_str(), proxy.port))
         .await
-        .with_context(|| format!("无法连接代理 {}", proxy.address()))?;
+        .with_context(|| {
+            i18n::fmt!(
+                "无法连接代理 {}",
+                "Cannot connect to proxy {}",
+                proxy.address()
+            )
+        })?;
     socket.set_nodelay(true)?;
     match proxy.kind {
         ProxyKind::Http => http(&mut socket, host, port).await,
         ProxyKind::Socks5 => socks(&mut socket, host, port).await,
     }
-    .with_context(|| format!("{} 协商失败，未尝试直连", proxy.address()))?;
+    .with_context(|| {
+        i18n::fmt!(
+            "{} 协商失败，未尝试直连",
+            "{} negotiation failed. No direct connection attempted.",
+            proxy.address()
+        )
+    })?;
     Ok(socket)
 }
 async fn http<S: AsyncRead + AsyncWrite + Unpin>(s: &mut S, host: &str, port: u16) -> Result<()> {
     let endpoint = address(host, port);
-    ensure!(endpoint.is_ascii(), "HTTP 代理需要 ASCII 主机名");
+    ensure!(endpoint.is_ascii(), i18n::t("HTTP 代理需要 ASCII 主机名"));
     s.write_all(format!("CONNECT {endpoint} HTTP/1.1\r\nHost: {endpoint}\r\n\r\n").as_bytes())
         .await?;
     let mut headers = Vec::new();
     while !headers.ends_with(b"\r\n\r\n") {
-        ensure!(headers.len() < 16384, "HTTP 代理响应过大");
+        ensure!(headers.len() < 16384, i18n::t("HTTP 代理响应过大"));
         headers.push(s.read_u8().await?);
     }
     let status = std::str::from_utf8(headers.split(|c| *c == b'\r').next().unwrap_or_default())?;
     let mut parts = status.split_ascii_whitespace();
     ensure!(
         matches!(parts.next(), Some("HTTP/1.0" | "HTTP/1.1")),
-        "HTTP 响应版本无效"
+        i18n::t("HTTP 响应版本无效")
     );
     let code = parts
         .next()
         .and_then(|v| v.parse::<u16>().ok())
-        .context("HTTP 响应无效")?;
-    ensure!((200..300).contains(&code), "HTTP CONNECT 被拒绝（{code}）");
+        .context(i18n::t("HTTP 响应无效"))?;
+    ensure!(
+        (200..300).contains(&code),
+        i18n::fmt!(
+            "HTTP CONNECT 被拒绝（{code}）",
+            "HTTP CONNECT rejected ({code})"
+        )
+    );
     Ok(())
 }
 async fn socks<S: AsyncRead + AsyncWrite + Unpin>(s: &mut S, host: &str, port: u16) -> Result<()> {
     s.write_all(&[5, 1, 0]).await?;
-    ensure!(s.read_u16().await? == 0x0500, "代理不支持免认证 SOCKS5");
+    ensure!(
+        s.read_u16().await? == 0x0500,
+        i18n::t("代理不支持免认证 SOCKS5")
+    );
     let mut request = vec![5, 1, 0];
     match host.parse::<IpAddr>() {
         Ok(IpAddr::V4(ip)) => {
@@ -75,7 +96,7 @@ async fn socks<S: AsyncRead + AsyncWrite + Unpin>(s: &mut S, host: &str, port: u
         Err(_) => {
             ensure!(
                 host.is_ascii() && host.len() <= 255,
-                "SOCKS5 需要 ASCII 主机名"
+                i18n::t("SOCKS5 需要 ASCII 主机名")
             );
             request.extend([3, host.len() as u8]);
             request.extend(host.as_bytes());
@@ -83,15 +104,21 @@ async fn socks<S: AsyncRead + AsyncWrite + Unpin>(s: &mut S, host: &str, port: u
     }
     request.extend(port.to_be_bytes());
     s.write_all(&request).await?;
-    ensure!(s.read_u8().await? == 5, "无效的 SOCKS5 响应版本");
+    ensure!(s.read_u8().await? == 5, i18n::t("无效的 SOCKS5 响应版本"));
     let result = s.read_u8().await?;
-    ensure!(result == 0, "SOCKS5 连接被拒绝（{result}）");
-    ensure!(s.read_u8().await? == 0, "无效的 SOCKS5 响应");
+    ensure!(
+        result == 0,
+        i18n::fmt!(
+            "SOCKS5 连接被拒绝（{result}）",
+            "SOCKS5 connection rejected ({result})"
+        )
+    );
+    ensure!(s.read_u8().await? == 0, i18n::t("无效的 SOCKS5 响应"));
     let len = match s.read_u8().await? {
         1 => 4,
         4 => 16,
         3 => s.read_u8().await? as usize,
-        _ => bail!("SOCKS5 地址类型无效"),
+        _ => bail!(i18n::t("SOCKS5 地址类型无效")),
     };
     let mut skip = [0u8; 257];
     s.read_exact(&mut skip[..len + 2]).await?;

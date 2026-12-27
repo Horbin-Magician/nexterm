@@ -63,7 +63,7 @@ impl client::Handler for Verifier {
             let _ = signal.send(());
         }
         let PublicKeyOrCertificate::PublicKey { key, .. } = presented else {
-            bail!("当前版本不支持主机证书");
+            bail!(i18n::t("当前版本不支持主机证书"));
         };
         let fingerprint = key.fingerprint(HashAlg::Sha256).to_string();
         let endpoint = crate::transfer::resume::Peer {
@@ -74,11 +74,14 @@ impl client::Handler for Verifier {
         };
         ensure!(
             self.peer.get_or_init(|| endpoint.clone()) == &endpoint,
-            "主机身份在连接期间改变"
+            i18n::t("主机身份在连接期间改变")
         );
         match &self.trust {
             Trust::Pinned(expected) => {
-                ensure!(&fingerprint == expected, "SSH 主机指纹不匹配，已停止连接");
+                ensure!(
+                    &fingerprint == expected,
+                    i18n::t("SSH 主机指纹不匹配，已停止连接")
+                );
             }
             Trust::KnownHosts(path) | Trust::Imported(path, _) => {
                 let scope = match self.trust {
@@ -104,12 +107,12 @@ impl client::Handler for Verifier {
                         reply,
                     })
                     .await
-                    .map_err(|_| anyhow::anyhow!("确认窗口已关闭"))?;
+                    .map_err(|_| anyhow::anyhow!(i18n::t("确认窗口已关闭")))?;
                 let approved = tokio::select! {
                     _ = self.stop.cancelled() => false,
                     answer = rx => answer.unwrap_or(false),
                 };
-                ensure!(approved, "未信任此主机，已取消连接");
+                ensure!(approved, i18n::t("未信任此主机，已取消连接"));
                 verify_file(path.clone(), id, key.clone(), true, scope).await?;
             }
         }
@@ -148,26 +151,29 @@ fn read(path: &Path) -> Result<String> {
         Ok(file) => {
             file.take(4 * 1024 * 1024 + 1)
                 .read_to_string(&mut records)
-                .context("无法读取主机记录")?;
+                .context(i18n::t("无法读取主机记录"))?;
         }
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(String::new()),
-        Err(e) => return Err(e).context("无法打开主机记录文件"),
+        Err(e) => return Err(e).context(i18n::t("无法打开主机记录文件")),
     }
-    ensure!(records.len() <= 4 * 1024 * 1024, "主机记录文件超过 4 MiB");
+    ensure!(
+        records.len() <= 4 * 1024 * 1024,
+        i18n::t("主机记录文件超过 4 MiB")
+    );
     Ok(records)
 }
 fn parse(line: &str) -> Result<Option<Record>> {
     if line.trim().is_empty() || line.starts_with('#') {
         return Ok(None);
     }
-    let (id, raw) = line.split_once(' ').context("主机记录格式异常")?;
+    let (id, raw) = line.split_once(' ').context(i18n::t("主机记录格式异常"))?;
     ensure!(
         id.chars()
             .all(|c| c.is_alphanumeric() || ".:-_[]".contains(c))
             && !id.is_empty(),
-        "主机记录地址异常"
+        i18n::t("主机记录地址异常")
     );
-    let key = PublicKey::from_openssh(raw).context("主机公钥记录损坏")?;
+    let key = PublicKey::from_openssh(raw).context(i18n::t("主机公钥记录损坏"))?;
     Ok(Some(record(id, &key)))
 }
 pub fn records(path: &Path) -> Result<Vec<Record>> {
@@ -178,26 +184,33 @@ pub fn records(path: &Path) -> Result<Vec<Record>> {
 }
 
 fn edit<T>(path: &Path, update: impl FnOnce(&mut String) -> Result<T>) -> Result<T> {
-    let parent = path.parent().context("主机记录路径无效")?;
-    fs::create_dir_all(parent).context("无法创建主机记录目录")?;
+    let parent = path.parent().context(i18n::t("主机记录路径无效"))?;
+    fs::create_dir_all(parent).context(i18n::t("无法创建主机记录目录"))?;
     let lock = OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
         .open(path.with_extension("lock"))?;
-    lock.try_lock().context("主机记录正被使用，请稍后重试")?;
-    ensure!(!path.is_symlink(), "不能替换符号链接指向的主机记录");
+    lock.try_lock()
+        .context(i18n::t("主机记录正被使用，请稍后重试"))?;
+    ensure!(
+        !path.is_symlink(),
+        i18n::t("不能替换符号链接指向的主机记录")
+    );
     let before = read(path)?;
     let mut text = before.clone();
     let result = update(&mut text)?;
     if before != text {
-        ensure!(text.len() <= 4 * 1024 * 1024, "主机记录文件超过 4 MiB");
+        ensure!(
+            text.len() <= 4 * 1024 * 1024,
+            i18n::t("主机记录文件超过 4 MiB")
+        );
         let mut temp = tempfile::NamedTempFile::new_in(parent)?;
         temp.write_all(text.as_bytes())?;
         temp.as_file().sync_all()?;
-        ensure!(read(path)? == before, "主机记录已被其他程序修改");
-        temp.persist(path).context("主机记录保存失败")?;
+        ensure!(read(path)? == before, i18n::t("主机记录已被其他程序修改"));
+        temp.persist(path).context(i18n::t("主机记录保存失败"))?;
     }
     Ok(result)
 }
@@ -206,12 +219,12 @@ fn edit<T>(path: &Path, update: impl FnOnce(&mut String) -> Result<T>) -> Result
 pub fn preview_key(key: &str) -> Result<Record> {
     ensure!(
         key.len() <= 16384 && !key.trim().contains(['\r', '\n']),
-        "请输入单行 OpenSSH 公钥"
+        i18n::t("请输入单行 OpenSSH 公钥")
     );
     Ok(record(
         "",
         &PublicKey::from_openssh(key.trim())
-            .map_err(|_| anyhow::anyhow!("请输入管理员提供的 OpenSSH 公钥"))?,
+            .map_err(|_| anyhow::anyhow!(i18n::t("请输入管理员提供的 OpenSSH 公钥")))?,
     ))
 }
 
@@ -220,7 +233,7 @@ pub fn update_record(path: &Path, old: &Record, replacement: Option<(&str, &str)
         let proposed = preview_key(raw)?;
         ensure!(
             proposed.fingerprint == verified && proposed.fingerprint != old.fingerprint,
-            "请核对新指纹"
+            i18n::t("请核对新指纹")
         );
         let mut key = PublicKey::from_openssh(raw.trim())?;
         key.set_comment("");
@@ -243,7 +256,7 @@ pub fn update_record(path: &Path, old: &Record, replacement: Option<(&str, &str)
             {
                 ensure!(
                     !matched && current == *old,
-                    "原记录已变化或重复，请刷新后核对"
+                    i18n::t("原记录已变化或重复，请刷新后核对")
                 );
                 matched = true;
                 if let Some(key) = &new {
@@ -253,7 +266,7 @@ pub fn update_record(path: &Path, old: &Record, replacement: Option<(&str, &str)
                 out.push_str(line);
             }
         }
-        ensure!(matched, "主机记录已移除，请刷新后重试");
+        ensure!(matched, i18n::t("主机记录已移除，请刷新后重试"));
         *content = out;
         Ok(())
     })
@@ -267,9 +280,9 @@ pub fn identity(path: &Path) -> Result<Record> {
     fs::File::open(path)?
         .take(1024 * 1024 + 1)
         .read_to_end(&mut raw)?;
-    ensure!(raw.len() <= 1024 * 1024, "私钥文件过大");
+    ensure!(raw.len() <= 1024 * 1024, i18n::t("私钥文件过大"));
     let key = russh::keys::PrivateKey::from_openssh(raw.as_slice())
-        .map_err(|_| anyhow::anyhow!("无法读取 OpenSSH 公钥指纹"))?;
+        .map_err(|_| anyhow::anyhow!(i18n::t("无法读取 OpenSSH 公钥指纹")))?;
     Ok(record("", key.public_key()))
 }
 
@@ -279,16 +292,19 @@ fn compare(content: &str, id: &str, expected: &Record) -> Result<bool> {
         if line.trim().is_empty() || line.starts_with('#') {
             continue;
         }
-        let (name, _) = line.split_once(' ').context("主机记录格式异常")?;
+        let (name, _) = line.split_once(' ').context(i18n::t("主机记录格式异常"))?;
         if name != id {
             continue;
         }
-        let known = parse(line)?.context("主机公钥记录损坏")?;
+        let known = parse(line)?.context(i18n::t("主机公钥记录损坏"))?;
         ensure!(
             !found && &known == expected,
-            "主机密钥已变更。{id} 旧指纹 {}，本次指纹 {}。请通过可信渠道核对，原记录已保留",
-            known.fingerprint,
-            expected.fingerprint
+            i18n::fmt!(
+                "主机密钥已变更。{id} 旧指纹 {}，本次指纹 {}。请通过可信渠道核对，原记录已保留",
+                "Host key changed for {id}. Previous fingerprint {}. Received {}. Verify through a trusted source. Original retained.",
+                known.fingerprint,
+                expected.fingerprint
+            )
         );
         found = true;
     }

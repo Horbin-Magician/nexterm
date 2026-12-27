@@ -18,9 +18,9 @@ impl Round {
                     cx,
                     (i + 1) as isize,
                     if p.echo {
-                        "可见输入"
+                        i18n::t("可见输入")
                     } else {
-                        "隐藏输入"
+                        i18n::t("隐藏输入")
                     },
                     "",
                     !p.echo,
@@ -110,11 +110,9 @@ impl Tab {
                     .font_family(MONO)
                     .child(endpoint::address(&info.user, &info.host, info.port)),
             )
-            .child(
-                div()
-                    .text_color(rgb(SUBTLE))
-                    .child("下列提示由服务器提供。只提交此主机所需的认证信息。"),
-            )
+            .child(div().text_color(rgb(SUBTLE)).child(i18n::t(
+                "下列提示由服务器提供。只提交此主机所需的认证信息。",
+            )))
             .when(!info.name.is_empty(), |s| {
                 s.child(
                     div()
@@ -141,7 +139,7 @@ impl Tab {
         let cancel = round.token.clone();
         let actions = decision::actions()
             .child(
-                Button::new("cancel-challenge", "取消").on_click(cx.listener(
+                Button::new("cancel-challenge", i18n::t("取消")).on_click(cx.listener(
                     move |t, _, w, cx| {
                         if t.challenge.as_ref().is_some_and(|r| r.token == cancel) {
                             t.answer_challenge(false, w, cx)
@@ -150,7 +148,7 @@ impl Tab {
                 )),
             )
             .child(
-                Button::new("submit-challenge", "提交本轮")
+                Button::new("submit-challenge", i18n::t("提交本轮"))
                     .primary(true)
                     .on_click(cx.listener(move |t, _, w, cx| {
                         if t.challenge.as_ref().is_some_and(|r| r.token == submitted) {
@@ -158,31 +156,37 @@ impl Tab {
                         }
                     })),
             );
-        decision::panel("challenge-title", 490., "lock", ACCENT, "SSH 交互认证")
-            .track_focus(&round.token)
-            .capture_key_down(cx.listener(|tab, event: &KeyDownEvent, w, cx| {
-                if event.keystroke.key != "tab" || event.prefer_character_input {
-                    return;
-                }
-                let Some(round) = &tab.challenge else { return };
-                let count = round.fields.len();
-                if count > 0 {
-                    let current = round
-                        .fields
-                        .iter()
-                        .position(|f| f.read(cx).clone_focus().is_focused(w))
-                        .unwrap_or(0);
-                    let next = if event.keystroke.modifiers.shift {
-                        (current + count - 1) % count
-                    } else {
-                        (current + 1) % count
-                    };
-                    round.fields[next].read(cx).clone_focus().focus(w, cx);
-                }
-                w.prevent_default();
-                cx.stop_propagation();
-            }))
-            .child(body)
-            .child(actions)
+        decision::panel(
+            "challenge-title",
+            490.,
+            "lock",
+            ACCENT,
+            i18n::t("SSH 交互认证"),
+        )
+        .track_focus(&round.token)
+        .capture_key_down(cx.listener(|tab, event: &KeyDownEvent, w, cx| {
+            if event.keystroke.key != "tab" || event.prefer_character_input {
+                return;
+            }
+            let Some(round) = &tab.challenge else { return };
+            let count = round.fields.len();
+            if count > 0 {
+                let current = round
+                    .fields
+                    .iter()
+                    .position(|f| f.read(cx).clone_focus().is_focused(w))
+                    .unwrap_or(0);
+                let next = if event.keystroke.modifiers.shift {
+                    (current + count - 1) % count
+                } else {
+                    (current + 1) % count
+                };
+                round.fields[next].read(cx).clone_focus().focus(w, cx);
+            }
+            w.prevent_default();
+            cx.stop_propagation();
+        }))
+        .child(body)
+        .child(actions)
     }
 }

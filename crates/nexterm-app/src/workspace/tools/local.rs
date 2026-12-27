@@ -23,7 +23,7 @@ pub(in crate::workspace) fn target(program: &LocalProgram, id: ProfileId) -> Tar
             group: String::new(),
             host: "localhost".into(),
             port: 22,
-            user: "本机".into(),
+            user: i18n::t("本机").into(),
             auth: Method::Password,
             key_path: None,
         },
@@ -36,8 +36,9 @@ impl Workspace {
     pub(crate) fn local_button(&self, cx: &Context<Self>) -> Stateful<Div> {
         Button::icon("local-terminal", "terminal")
             .on_click(cx.listener(|d, _, w, cx| d.open_local(w, cx)))
-            .tooltip(hint(format!(
+            .tooltip(hint(i18n::fmt!(
                 "本地终端  {}",
+                "Local terminal  {}",
                 crate::workspace::bindings::label("local", cx)
             )))
     }
@@ -72,7 +73,7 @@ impl Workspace {
         let selection = e.program.read(cx).text().trim();
         let program = if selection.is_empty() {
             let Some(p) = e.selected.and_then(|i| e.available.get(i)) else {
-                self.tool_error = Some("请选择本地程序".into());
+                self.tool_error = Some(i18n::t("请选择本地程序").into());
                 cx.notify();
                 return;
             };
@@ -80,7 +81,7 @@ impl Workspace {
         } else {
             let path = PathBuf::from(selection);
             if !path.is_absolute() || !path.is_file() {
-                self.tool_error = Some("请选择本机可访问的程序绝对路径".into());
+                self.tool_error = Some(i18n::t("请选择本机可访问的程序绝对路径").into());
                 cx.notify();
                 return;
             }
@@ -92,7 +93,7 @@ impl Workspace {
             .as_ref()
             .is_some_and(|p| !p.is_absolute() || !p.is_dir())
         {
-            self.tool_error = Some("启动目录无效，请填写本机完整目录路径".into());
+            self.tool_error = Some(i18n::t("启动目录无效，请填写本机完整目录路径").into());
             cx.notify();
             return;
         }
@@ -123,7 +124,7 @@ impl Workspace {
             .child(
                 div()
                     .text_color(rgb(SUBTLE))
-                    .child("在本机运行所选程序。此窗格不提供 SFTP。"),
+                    .child(i18n::t("在本机运行所选程序。此窗格不提供 SFTP。")),
             )
             .children(e.available.iter().enumerate().map(|(i, program)| {
                 row()
@@ -161,16 +162,22 @@ impl Workspace {
                     }))
             }))
             .child(
-                form::labeled("自定义程序 · 填写后优先使用", &e.program, false, w, cx)
-                    .flex_shrink_0(),
+                form::labeled(
+                    i18n::t("自定义程序 · 填写后优先使用"),
+                    &e.program,
+                    false,
+                    w,
+                    cx,
+                )
+                .flex_shrink_0(),
             )
-            .child(form::labeled("工作目录", &e.cwd, false, w, cx).flex_shrink_0())
+            .child(form::labeled(i18n::t("工作目录"), &e.cwd, false, w, cx).flex_shrink_0())
             .child(
                 row()
                     .gap(px(8.))
                     .flex_shrink_0()
                     .child(
-                        Button::new("clean-start", "跳过 Shell 启动脚本")
+                        Button::new("clean-start", i18n::t("跳过 Shell 启动脚本"))
                             .compact()
                             .selected(e.clean)
                             .on_click(cx.listener(|ui, _, _, cx| {
@@ -184,19 +191,19 @@ impl Workspace {
                         div()
                             .text_size(px(metrics::META))
                             .text_color(rgb(SUBTLE))
-                            .child("适用于 PowerShell、CMD、zsh 和 Bash"),
+                            .child(i18n::t("适用于 PowerShell、CMD、zsh 和 Bash")),
                     ),
             );
-        decision::panel("local-title", 566., "terminal", ACCENT, "本地终端")
+        decision::panel("local-title", 566., "terminal", ACCENT, i18n::t("本地终端"))
             .child(body)
             .child(
                 decision::actions()
                     .child(
-                        Button::new("cancel-local", "取消")
+                        Button::new("cancel-local", i18n::t("取消"))
                             .on_click(cx.listener(|ui, _, w, cx| ui.close_tool(w, cx))),
                     )
                     .child(
-                        Button::new("open-local", "启动")
+                        Button::new("open-local", i18n::t("启动"))
                             .primary(true)
                             .on_click(cx.listener(|ui, _, w, cx| ui.launch_shell(w, cx))),
                     ),

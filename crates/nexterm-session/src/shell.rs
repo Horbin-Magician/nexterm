@@ -23,11 +23,14 @@ impl Shell {
 }
 
 pub fn quote(value: &str) -> Result<String> {
-    ensure!(!value.contains(char::is_control), "参数不能包含控制字符");
+    ensure!(
+        !value.contains(char::is_control),
+        i18n::t("参数不能包含控制字符")
+    );
     Ok(format!("'{}'", value.replace('\'', "'\\''")))
 }
 pub fn change_directory(path: &str) -> Result<String> {
-    ensure!(valid_path(path), "仅接受规范远程绝对路径");
+    ensure!(valid_path(path), i18n::t("仅接受规范远程绝对路径"));
     Ok(format!("builtin cd -- {}", quote(path)?))
 }
 fn valid_path(p: &str) -> bool {
@@ -189,11 +192,11 @@ impl Submission {
     pub(crate) fn encode(&self, current: Mode, encoding: crate::Encoding) -> Result<Vec<u8>> {
         ensure!(
             current.same_paste_mode(self.expected) && !current.alternate,
-            "终端模式已变化，请重新核对"
+            i18n::t("终端模式已变化，请重新核对")
         );
         ensure!(
             current.bracketed_paste || !self.text.contains(['\n', '\t']),
-            "终端未启用括号粘贴，禁止提交多行或制表符"
+            i18n::t("终端未启用括号粘贴，禁止提交多行或制表符")
         );
         let mut bytes = Zeroizing::new(current.paste(&self.text));
         if self.execute {
@@ -201,7 +204,7 @@ impl Submission {
         }
         encoding
             .encode(std::str::from_utf8(&bytes)?)
-            .ok_or_else(|| anyhow::anyhow!("当前编码无法表示命令"))
+            .ok_or_else(|| anyhow::anyhow!(i18n::t("当前编码无法表示命令")))
     }
 }
 impl Session {
@@ -240,11 +243,11 @@ impl Session {
     ) -> Result<oneshot::Receiver<Result<()>>> {
         ensure!(
             !self.stop.is_cancelled() && !expected.alternate,
-            "终端不可用或正在全屏程序中"
+            i18n::t("终端不可用或正在全屏程序中")
         );
         ensure!(
             !text.is_empty() && text.len() <= 64 * 1024 && clean_paste(&text) == *text,
-            "请检查命令长度或控制字符"
+            i18n::t("请检查命令长度或控制字符")
         );
         let (accepted, reply) = oneshot::channel();
         self.send(Input::Submit(Submission {

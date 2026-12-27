@@ -91,12 +91,12 @@ fn validate_target(host: &str, port: u16, user: &str) -> Result<()> {
                 .all(|c| c.is_alphanumeric() || ".:-_".contains(c))
             && host.chars().any(char::is_alphanumeric)
             && (!host.contains(':') || host.parse::<std::net::Ipv6Addr>().is_ok()),
-        "请输入主机名或 IP 地址，端口请单独填写"
+        i18n::t("请输入主机名或 IP 地址，端口请单独填写")
     );
-    ensure!(port > 0, "端口范围为 1–65535");
+    ensure!(port > 0, i18n::t("端口范围为 1–65535"));
     ensure!(
         !user.trim().is_empty() && !user.contains(char::is_control),
-        "请输入有效用户名"
+        i18n::t("请输入有效用户名")
     );
     Ok(())
 }
@@ -352,7 +352,7 @@ impl Session {
     pub fn send(&self, input: Input) -> Result<()> {
         self.input
             .try_send(input)
-            .map_err(|_| anyhow::anyhow!("终端已关闭或输入缓冲区已满"))
+            .map_err(|_| anyhow::anyhow!(i18n::t("终端已关闭或输入缓冲区已满")))
     }
 
     pub fn resize(&self, size: Size) {

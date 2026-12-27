@@ -91,16 +91,16 @@ impl Archive {
         }
     }
     fn validate(&self) -> Result<()> {
-        ensure!(self.version == 1, "会话备份版本不受支持");
+        ensure!(self.version == 1, i18n::t("会话备份版本不受支持"));
         ensure!(
             (1..=16384).contains(&self.sessions.len()),
-            "备份需要包含 1–16384 个会话"
+            i18n::t("备份需要包含 1–16384 个会话")
         );
         let mut ids = HashSet::new();
         let mut profiles = Vec::new();
         let mut network = Network::default();
         for entry in &self.sessions {
-            ensure!(ids.insert(entry.id), "备份包含重复标识");
+            ensure!(ids.insert(entry.id), i18n::t("备份包含重复标识"));
             let p = entry.profile(entry.id, entry.name.clone());
             p.validate_bound(true)?;
             entry.details().validate()?;
@@ -118,7 +118,7 @@ impl Archive {
 pub fn export(book: &ProfileBook, destination: &Path, pass: &str) -> Result<()> {
     let archive = Archive::from_book(book);
     archive.validate()?;
-    let data = Zeroizing::new(toml::to_string(&archive).context("无法编码备份")?);
+    let data = Zeroizing::new(toml::to_string(&archive).context(i18n::t("无法编码备份"))?);
     envelope::write(destination, pass, data.as_bytes())
 }
 
@@ -132,10 +132,10 @@ pub enum Choice {
 impl Choice {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Add => "新增",
-            Self::Skip => "跳过",
-            Self::Rename => "另存",
-            Self::Replace => "覆盖",
+            Self::Add => i18n::t("新增"),
+            Self::Skip => i18n::t("跳过"),
+            Self::Rename => i18n::t("另存"),
+            Self::Replace => i18n::t("覆盖"),
         }
     }
 }
@@ -177,9 +177,13 @@ pub struct Counts {
 }
 impl Counts {
     pub fn summary(&self) -> String {
-        format!(
+        i18n::fmt!(
             "新增 {}    另存 {}    覆盖 {}    跳过 {}",
-            self.added, self.renamed, self.replaced, self.skipped
+            "Add {}    Save as {}    Replace {}    Skip {}",
+            self.added,
+            self.renamed,
+            self.replaced,
+            self.skipped
         )
     }
 }
@@ -199,7 +203,7 @@ pub fn open(book: &ProfileBook, path: &Path, pass: &str) -> Result<Import> {
     let archive: Archive = std::str::from_utf8(&bytes)
         .ok()
         .and_then(|s| toml::from_str(s).ok())
-        .context("备份中的会话格式异常")?;
+        .context(i18n::t("备份中的会话格式异常"))?;
     Import::new(book, archive)
 }
 impl Import {
@@ -266,8 +270,11 @@ impl Import {
         &self.rows
     }
     pub fn choice(&mut self, index: usize, choice: Choice) -> Result<()> {
-        let r = self.rows.get_mut(index).context("该会话不存在")?;
-        ensure!(r.choices().contains(&choice), "此项无法使用该冲突处理方式");
+        let r = self.rows.get_mut(index).context(i18n::t("该会话不存在"))?;
+        ensure!(
+            r.choices().contains(&choice),
+            i18n::t("此项无法使用该冲突处理方式")
+        );
         r.choice = choice;
         Ok(())
     }
@@ -292,17 +299,17 @@ impl Import {
                 continue;
             }
             if r.choice == Choice::Replace {
-                let old = r.existing.as_ref().context("找不到要覆盖的会话")?;
-                ensure!(removed.insert(old.id), "不能重复覆盖同一会话");
+                let old = r.existing.as_ref().context(i18n::t("找不到要覆盖的会话"))?;
+                ensure!(removed.insert(old.id), i18n::t("不能重复覆盖同一会话"));
             }
             mapped.insert(r.profile.id, ProfileId::new_v4());
         }
-        ensure!(!mapped.is_empty(), "所有会话均已跳过");
+        ensure!(!mapped.is_empty(), i18n::t("所有会话均已跳过"));
         // Never redirect an unrelated local client's jump to a newly
         // imported host. The incoming package must be self-contained too.
         for (id, link) in &target.network.links {
             if !removed.contains(id) && link.jump.is_some_and(|j| removed.contains(&j)) {
-                bail!("覆盖项仍是本机会话的跳板，请选择另存或先调整依赖");
+                bail!(i18n::t("覆盖项仍是本机会话的跳板，请选择另存或先调整依赖"));
             }
         }
         for id in &removed {
@@ -321,7 +328,7 @@ impl Import {
             }
             ensure!(
                 reserved.insert(label(&item.group, row.name())),
-                "目标名称重复，请调整冲突选择"
+                i18n::t("目标名称重复，请调整冲突选择")
             );
             let id = mapped[&item.id];
             target
@@ -339,7 +346,7 @@ impl Import {
             if let Some(mut link) = item.link.clone() {
                 if let Some(old) = link.jump {
                     link.jump = Some(*mapped.get(&old).with_context(|| {
-                        format!("「{}」依赖的跳板已跳过，请同时导入或另存跳板", item.name)
+                        i18n::fmt!("「{}」依赖的跳板已跳过，请同时导入或另存跳板", "A jump required by “{}” was skipped. Include it or save it separately.", item.name)
                     })?);
                 }
                 target.network.links.insert(id, link);

@@ -26,7 +26,7 @@ impl ListState {
             self.query.chars().count() <= 4096
                 && !self.query.contains(char::is_control)
                 && self.collapsed.iter().all(|g| !g.contains(char::is_control)),
-            "筛选状态无效"
+            i18n::t("筛选状态无效")
         );
         Ok(())
     }
@@ -35,12 +35,13 @@ impl ListState {
         match fs::symlink_metadata(&path) {
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Self::default()),
             Ok(m) if m.is_file() && m.len() <= LIMIT => {}
-            _ => bail!("无法读取筛选状态"),
+            _ => bail!(i18n::t("无法读取筛选状态")),
         }
         let mut raw = String::new();
         File::open(path)?.take(LIMIT + 1).read_to_string(&mut raw)?;
-        ensure!(raw.len() as u64 <= LIMIT, "筛选状态过大");
-        let data: Self = toml::from_str(&raw).map_err(|_| anyhow::anyhow!("筛选状态无效"))?;
+        ensure!(raw.len() as u64 <= LIMIT, i18n::t("筛选状态过大"));
+        let data: Self =
+            toml::from_str(&raw).map_err(|_| anyhow::anyhow!(i18n::t("筛选状态无效")))?;
         data.check()?;
         Ok(data)
     }
@@ -52,7 +53,7 @@ impl ListState {
         }
         self.check()?;
         let raw = toml::to_string(self)?;
-        ensure!(raw.len() as u64 <= LIMIT, "筛选状态过大");
+        ensure!(raw.len() as u64 <= LIMIT, i18n::t("筛选状态过大"));
         fs::create_dir_all(dir)?;
         let lock = OpenOptions::new()
             .read(true)
@@ -61,7 +62,10 @@ impl ListState {
             .truncate(false)
             .open(dir.join("session-list.lock"))?;
         lock.try_lock()?;
-        ensure!(&Self::load(dir)? == original, "筛选状态已在其他窗口更新");
+        ensure!(
+            &Self::load(dir)? == original,
+            i18n::t("筛选状态已在其他窗口更新")
+        );
         let mut tmp = NamedTempFile::new_in(dir)?;
         tmp.write_all(raw.as_bytes())?;
         tmp.as_file().sync_all()?;

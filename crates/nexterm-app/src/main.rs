@@ -5,6 +5,7 @@ mod desktop;
 mod field;
 mod files;
 mod host_key;
+mod language;
 mod launch;
 mod manager;
 mod profiles;
@@ -45,6 +46,7 @@ fn main() -> anyhow::Result<()> {
     }
     let initial = launch::initial();
     launch::prepare(&initial);
+    language::initialize();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(3)
         .enable_all()
@@ -60,21 +62,7 @@ fn main() -> anyhow::Result<()> {
             .detach();
         desktop::install(cx);
         workspace::notifications::init(cx);
-        // macOS keyboards need a path to local controls without
-        // binding a shortcut that applications inside the PTY rely on.
-        if cfg!(target_os = "macos") {
-            use gpui::{Menu, MenuItem};
-            cx.set_dock_menu(vec![MenuItem::action("显示 Nexterm", ShowNexterm)]);
-            cx.set_menus([
-                Menu::new("Nexterm").items([
-                    MenuItem::action("显示 Nexterm", ShowNexterm),
-                    MenuItem::action("隐藏窗口，保持连接", HideNexterm),
-                    MenuItem::action("退出 Nexterm", QuitNexterm),
-                ]),
-                Menu::new("窗口")
-                    .items([MenuItem::action("聚焦工作区工具栏", FocusWorkspaceTools)]),
-            ]);
-        }
+        install_menus(cx);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
@@ -100,6 +88,26 @@ fn main() -> anyhow::Result<()> {
     nexterm_session::recovery::shutdown();
     runtime.shutdown_timeout(std::time::Duration::from_secs(3));
     Ok(())
+}
+
+fn install_menus(cx: &mut App) {
+    // macOS keyboards need a path to local controls without
+    // binding a shortcut that applications inside the PTY rely on.
+    if cfg!(target_os = "macos") {
+        use gpui::{Menu, MenuItem};
+        cx.set_dock_menu(vec![MenuItem::action(i18n::t("显示 Nexterm"), ShowNexterm)]);
+        cx.set_menus([
+            Menu::new("Nexterm").items([
+                MenuItem::action(i18n::t("显示 Nexterm"), ShowNexterm),
+                MenuItem::action(i18n::t("隐藏窗口，保持连接"), HideNexterm),
+                MenuItem::action(i18n::t("退出 Nexterm"), QuitNexterm),
+            ]),
+            Menu::new(i18n::t("窗口")).items([MenuItem::action(
+                i18n::t("聚焦工作区工具栏"),
+                FocusWorkspaceTools,
+            )]),
+        ]);
+    }
 }
 
 fn open(
@@ -143,7 +151,13 @@ fn open(
     });
     cx.spawn(async move |cx| {
         if let Err(error) = task.await {
-            eprintln!("无法打开 Nexterm 窗口 {error:#}");
+            eprintln!(
+                "{}",
+                i18n::fmt!(
+                    "无法打开 Nexterm 窗口 {error:#}",
+                    "Cannot open Nexterm window {error:#}"
+                )
+            );
             if primary {
                 cx.update(|cx| cx.quit());
             }

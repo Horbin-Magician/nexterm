@@ -34,7 +34,7 @@ impl Workspace {
             return;
         }
         if self.profiles.modified(cx) {
-            self.profiles.notice = Some("请先保存会话，再调整分组".into());
+            self.profiles.notice = Some(i18n::t("请先保存会话，再调整分组").into());
             cx.notify();
             return;
         }
@@ -67,17 +67,17 @@ impl Workspace {
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_size(px(metrics::PAGE_TITLE))
-                            .child("会话"),
+                            .child(i18n::t("会话")),
                     )
                 },
             )
             .child(self.local_button(cx))
             .child(
-                Button::new("new-profile", "新建")
+                Button::new("new-profile", i18n::t("新建"))
                     .glyph("plus")
                     .compact()
                     .focused(focused(0))
-                    .disabled_when(p.busy, "正在处理会话，请稍候")
+                    .disabled_when(p.busy, i18n::t("正在处理会话，请稍候"))
                     .on_click(cx.listener(|d, _, w, cx| d.navigate(Navigation::New, w, cx))),
             );
         let search_box = row()
@@ -91,7 +91,7 @@ impl Workspace {
                             d.profiles.clear_search(cx);
                             d.profiles.search.read(cx).clone_focus().focus(w, cx);
                         }))
-                        .tooltip(hint("清空搜索  Esc")),
+                        .tooltip(hint(i18n::t("清空搜索  Esc"))),
                 )
             });
         let tools = row()
@@ -105,20 +105,23 @@ impl Workspace {
                     .text_color(rgb(SUBTLE))
                     .text_size(px(metrics::META))
                     .child(if !p.selected.is_empty() {
-                        format!("已选 {} 项", p.selected.len())
+                        i18n::fmt!("已选 {} 项", "{} selected", p.selected.len())
                     } else if filtering {
-                        format!("搜索结果   {count} / {total}")
+                        i18n::fmt!(
+                            "搜索结果   {count} / {total}",
+                            "Results   {count} / {total}"
+                        )
                     } else if p.search.read(cx).clone_focus().is_focused(w) {
-                        "名称、主机、标签…".into()
+                        i18n::t("名称、主机、标签…").into()
                     } else {
-                        format!("已保存的会话   {total}")
+                        i18n::fmt!("已保存的会话   {total}", "Saved   {total}")
                     }),
             )
             .child(
                 Button::icon("manage-profiles", "list")
                     .selected(!p.selected.is_empty())
                     .on_click(cx.listener(|d, _, w, cx| d.open_organize(w, cx)))
-                    .tooltip(hint("会话管理与最近连接 · 按住 Ctrl / ⌘ 多选")),
+                    .tooltip(hint(i18n::t("会话管理与最近连接 · 按住 Ctrl / ⌘ 多选"))),
             )
             .child(self.command_button(cx))
             .child(self.layout_button(cx))
@@ -126,9 +129,9 @@ impl Workspace {
             .child(
                 Button::icon("reload-profiles", "refresh")
                     .focused(focused(1))
-                    .disabled_when(p.busy, "正在读取会话")
+                    .disabled_when(p.busy, i18n::t("正在读取会话"))
                     .on_click(cx.listener(|d, _, w, cx| d.navigate(Navigation::Reload, w, cx)))
-                    .when(!p.busy, |s| s.tooltip(hint("重新读取会话"))),
+                    .when(!p.busy, |s| s.tooltip(hint(i18n::t("重新读取会话")))),
             );
 
         let groups = p.controls.handle(Area::Groups);
@@ -153,7 +156,7 @@ impl Workspace {
                     .child(
                         div()
                             .text_color(rgb(SUBTLE))
-                            .child("已保留原文件。保存和删除已停用，修复后请刷新。"),
+                            .child(i18n::t("已保留原文件。保存和删除已停用，修复后请刷新。")),
                     ),
             );
         }
@@ -210,11 +213,11 @@ impl Workspace {
                         22.,
                     ))
                     .child(div().text_color(rgb(SUBTLE)).child(if p.busy {
-                        "正在读取…"
+                        i18n::t("正在读取…")
                     } else if filtering {
-                        "没有匹配的会话"
+                        i18n::t("没有匹配的会话")
                     } else {
-                        "还没有保存的会话"
+                        i18n::t("还没有保存的会话")
                     }))
                     .when(!p.busy, |s| {
                         s.child(
@@ -222,9 +225,9 @@ impl Workspace {
                                 .text_size(px(metrics::META))
                                 .text_color(rgb(MUTED))
                                 .child(if filtering {
-                                    "按 Esc 清空搜索"
+                                    i18n::t("按 Esc 清空搜索")
                                 } else {
-                                    "填写右侧信息后点击「保存」"
+                                    i18n::t("填写右侧信息后点击「保存」")
                                 }),
                         )
                     }),
@@ -250,7 +253,7 @@ impl Workspace {
             .when(self.has_update(cx), |s| {
                 s.child(
                     row().px(px(metrics::INSET)).pb_2().child(
-                        Button::new("new-release", "可用更新 · 查看说明")
+                        Button::new("new-release", i18n::t("可用更新 · 查看说明"))
                             .compact()
                             .primary(true)
                             .on_click(cx.listener(|d, _, w, cx| d.open_updates(w, cx))),
@@ -277,7 +280,7 @@ impl Workspace {
                     .text_color(rgb(MUTED))
                     .text_size(px(metrics::META))
                     .child(icon("search", MUTED, 14.))
-                    .child(shortcut::PROFILES),
+                    .child(i18n::t(shortcut::PROFILES)),
             );
         };
         let tab = tab.read(cx);
@@ -317,9 +320,9 @@ impl Workspace {
                     Button::new(
                         "back-to-terminal",
                         if active {
-                            "返回终端"
+                            i18n::t("返回终端")
                         } else {
-                            "查看末屏"
+                            i18n::t("查看末屏")
                         },
                     )
                     .glyph("back")
@@ -329,7 +332,7 @@ impl Workspace {
                 )
                 .when(!active, |s| {
                     s.child(
-                        Button::new("quick-retry", "重连")
+                        Button::new("quick-retry", i18n::t("重连"))
                             .glyph("refresh")
                             .focused(focus && controls.retry)
                             .on_click(cx.listener(|d, _, w, cx| d.reconnect(w, cx))),
@@ -349,7 +352,7 @@ impl Workspace {
     ) -> Stateful<Div> {
         let name = group.to_owned();
         let title = if name.is_empty() {
-            "未分组".to_owned()
+            i18n::t("未分组").to_owned()
         } else {
             name.rsplit('/')
                 .next()
@@ -368,7 +371,7 @@ impl Workspace {
                 }),
             )
             .tooltip(hint(if name.is_empty() {
-                "未分组".to_string()
+                i18n::t("未分组").to_string()
             } else {
                 name.clone()
             }))
@@ -434,10 +437,13 @@ impl Workspace {
                 .map(|id| format!("#{id}"))
                 .collect::<Vec<_>>()
                 .join("、");
-            description.push_str(&format!("\n已连接的标签   {ids}"));
+            description.push_str(&i18n::fmt!(
+                "\n已连接的标签   {ids}",
+                "\nConnected tabs   {ids}"
+            ));
         }
         if profile.auth == Method::Key {
-            description.push_str("\n未修改的配置可双击连接");
+            description.push_str(i18n::t("\n未修改的配置可双击连接"));
         }
         col()
             .id(SharedString::from(format!("profile-{id}")))
@@ -504,7 +510,7 @@ impl Workspace {
                     .gap(px(5.))
                     .when(info.production, |s| s.child(production_label()))
                     .when(self.profiles.book.network.pending(id), |s| {
-                        s.child(div().text_color(rgb(AMBER)).child("待核对"))
+                        s.child(div().text_color(rgb(AMBER)).child(i18n::t("待核对")))
                     })
                     .when(info.pinned, |s| s.child(icon("parent", ACCENT, 12.)))
                     .when(info.favorite, |s| {
@@ -538,7 +544,7 @@ impl Workspace {
                                     .text_color(rgb(SUCCESS))
                                     .text_size(px(metrics::META))
                                     .flex_shrink_0()
-                                    .child(format!("已连接 {}", active.len())),
+                                    .child(i18n::fmt!("已连接 {}", "Live {}", active.len())),
                             )
                         },
                     ),

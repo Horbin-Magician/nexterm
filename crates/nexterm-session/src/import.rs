@@ -27,7 +27,7 @@ pub struct Entry {
 impl Preview {
     pub fn changes(&self, book: &ProfileBook) -> Result<Change> {
         let selected: Vec<_> = self.entries.iter().filter(|e| e.selected).collect();
-        ensure!(!selected.is_empty(), "请勾选要导入的会话");
+        ensure!(!selected.is_empty(), i18n::t("请勾选要导入的会话"));
         let mut network = book.network.clone();
         let mut changes = Vec::new();
         let mut ids = BTreeMap::new();
@@ -48,7 +48,7 @@ impl Preview {
             if let Some(alias) = &entry.jump {
                 let id = ids
                     .get(&alias.to_ascii_lowercase())
-                    .context("跳板必须一并选中，不能改为直连")?;
+                    .context(i18n::t("跳板必须一并选中，不能改为直连"))?;
                 network.links.insert(
                     entry.profile.id,
                     Link {
@@ -93,7 +93,7 @@ fn tokens(line: &str) -> Result<Vec<String>> {
             value.push(c);
         }
     }
-    ensure!(quoted.is_none(), "引号未闭合");
+    ensure!(quoted.is_none(), i18n::t("引号未闭合"));
     if !value.is_empty() {
         out.push(value)
     }
@@ -104,7 +104,7 @@ fn identity(value: &str, home: &Path) -> Result<PathBuf> {
         !value.contains(['%', '$', '\u{0}'])
             && !value.starts_with("\\\\")
             && !value.starts_with("//"),
-        "不支持变量或网络私钥路径"
+        i18n::t("不支持变量或网络私钥路径")
     );
     let path = if let Some(rel) = value
         .strip_prefix("~/")
@@ -118,7 +118,7 @@ fn identity(value: &str, home: &Path) -> Result<PathBuf> {
         path.is_absolute()
             && !path.to_string_lossy().starts_with("\\\\")
             && !path.to_string_lossy().starts_with("//"),
-        "仅可引用本机绝对私钥路径"
+        i18n::t("仅可引用本机绝对私钥路径")
     );
     Ok(path)
 }
@@ -130,7 +130,7 @@ fn parse_entry(
 ) -> Result<(Profile, Policy, Option<String>)> {
     ensure!(
         !values.contains_key("proxycommand"),
-        "ProxyCommand 不受支持，已跳过以防误直连"
+        i18n::t("ProxyCommand 不受支持，已跳过以防误直连")
     );
     let address = values.get("hostname").map(String::as_str).unwrap_or(alias);
     let address = address
@@ -151,7 +151,7 @@ fn parse_entry(
             .get("port")
             .map(|v| v.parse())
             .transpose()
-            .context("端口无效")?
+            .context(i18n::t("端口无效"))?
             .unwrap_or(22),
         user: values.get("user").map_or(user, String::as_str).into(),
         auth: if key_path.is_some() {
@@ -167,17 +167,17 @@ fn parse_entry(
             .get("connecttimeout")
             .map(|v| v.parse())
             .transpose()
-            .context("连接超时无效")?,
+            .context(i18n::t("连接超时无效"))?,
         keepalive: values
             .get("serveraliveinterval")
             .map(|v| v.parse())
             .transpose()
-            .context("心跳间隔无效")?,
+            .context(i18n::t("心跳间隔无效"))?,
         max_misses: values
             .get("serveralivecountmax")
             .map(|v| v.parse())
             .transpose()
-            .context("心跳阈值无效")?,
+            .context(i18n::t("心跳阈值无效"))?,
         ..Policy::default()
     };
     policy.validate()?;
@@ -189,15 +189,15 @@ fn parse_entry(
 }
 pub fn load(path: &Path, book: &ProfileBook, home: &Path, user: &str) -> Result<Preview> {
     let mut raw = zeroize::Zeroizing::new(String::new());
-    let file = std::fs::File::open(path).context("无法打开 SSH Config")?;
-    ensure!(file.metadata()?.is_file(), "请选择普通文件");
+    let file = std::fs::File::open(path).context(i18n::t("无法打开 SSH Config"))?;
+    ensure!(file.metadata()?.is_file(), i18n::t("请选择普通文件"));
     file.take(1024 * 1024 + 1)
         .read_to_string(&mut raw)
-        .context("请使用 UTF-8 SSH Config")?;
+        .context(i18n::t("请使用 UTF-8 SSH Config"))?;
     parse(&raw, book, home, user)
 }
 pub fn parse(raw: &str, book: &ProfileBook, home: &Path, user: &str) -> Result<Preview> {
-    ensure!(raw.len() <= 1024 * 1024, "SSH Config 超过 1 MiB");
+    ensure!(raw.len() <= 1024 * 1024, i18n::t("SSH Config 超过 1 MiB"));
     let mut aliases = BTreeMap::<String, (String, Values)>::new();
     let mut globals = Vec::<(String, String)>::new();
     let mut defaults = true;
@@ -207,7 +207,7 @@ pub fn parse(raw: &str, book: &ProfileBook, home: &Path, user: &str) -> Result<P
     for (n, line) in raw.trim_start_matches('\u{feff}').lines().enumerate() {
         let line_no = n + 1;
         let mut fields_in_line = tokens(line)
-            .with_context(|| format!("第 {line_no} 行"))?
+            .with_context(|| i18n::fmt!("第 {line_no} 行", "Line {line_no}"))?
             .into_iter();
         let Some(directive) = fields_in_line.next() else {
             continue;
@@ -217,12 +217,18 @@ pub fn parse(raw: &str, book: &ProfileBook, home: &Path, user: &str) -> Result<P
             active.clear();
             defaults = false;
             if keyword == "match" {
-                warnings.push(format!("第 {line_no} 行跳过 Match 块，未求值"));
+                warnings.push(i18n::fmt!(
+                    "第 {line_no} 行跳过 Match 块，未求值",
+                    "Line {line_no} skipped Match block without evaluation"
+                ));
                 continue;
             }
             let patterns: Vec<_> = fields_in_line.collect();
             if patterns.iter().any(|v| v.starts_with('!')) {
-                warnings.push(format!("第 {line_no} 行跳过带排除项的 Host 块"));
+                warnings.push(i18n::fmt!(
+                    "第 {line_no} 行跳过带排除项的 Host 块",
+                    "Line {line_no} skipped Host block with exclusions"
+                ));
                 continue;
             }
             for alias in patterns {
@@ -233,16 +239,22 @@ pub fn parse(raw: &str, book: &ProfileBook, home: &Path, user: &str) -> Result<P
                 if alias.contains(['?', '*', '[', ']', '%', '$'])
                     || alias.contains(char::is_control)
                 {
-                    warnings.push(format!("第 {line_no} 行跳过通配或动态别名"));
+                    warnings.push(i18n::fmt!(
+                        "第 {line_no} 行跳过通配或动态别名",
+                        "Line {line_no} skipped wildcard or dynamic alias"
+                    ));
                     continue;
                 }
                 let key = alias.to_ascii_lowercase();
                 if aliases.contains_key(&key) {
-                    warnings.push(format!("第 {line_no} 行别名重复，保留各字段首次取值"));
+                    warnings.push(i18n::fmt!(
+                        "第 {line_no} 行别名重复，保留各字段首次取值",
+                        "Line {line_no} duplicate alias, first value per field retained"
+                    ));
                 } else {
-                    ensure!(aliases.len() < 5000, "一次最多预览 5000 个主机");
+                    ensure!(aliases.len() < 5000, i18n::t("一次最多预览 5000 个主机"));
                     fields += globals.iter().map(|(_, v)| v.len()).sum::<usize>();
-                    ensure!(fields <= 4 * 1024 * 1024, "展开的配置过大");
+                    ensure!(fields <= 4 * 1024 * 1024, i18n::t("展开的配置过大"));
                     aliases.insert(key.clone(), (alias, globals.iter().cloned().collect()));
                 }
                 active.push(key);
@@ -258,27 +270,42 @@ pub fn parse(raw: &str, book: &ProfileBook, home: &Path, user: &str) -> Result<P
             | "serveraliveinterval"
             | "serveralivecountmax"
             | "proxyjump" => {}
-            "proxycommand" => {
-                warnings.push(format!("第 {line_no} 行忽略 ProxyCommand，不执行命令"))
-            }
+            "proxycommand" => warnings.push(i18n::fmt!(
+                "第 {line_no} 行忽略 ProxyCommand，不执行命令",
+                "Line {line_no} ignored ProxyCommand. No command executed."
+            )),
             _ => {
                 let name =
                     if keyword.chars().all(|c| c.is_ascii_alphanumeric()) && keyword.len() < 40 {
                         directive.as_str()
                     } else {
-                        "未知指令"
+                        i18n::t("未知指令")
                     };
-                warnings.push(format!("第 {line_no} 行跳过 {name}"));
+                warnings.push(i18n::fmt!(
+                    "第 {line_no} 行跳过 {name}",
+                    "Line {line_no} skipped {name}"
+                ));
                 continue;
             }
         }
-        let mut value = fields_in_line.next().context("SSH Config 缺少参数")?;
+        let mut value = fields_in_line
+            .next()
+            .context(i18n::t("SSH Config 缺少参数"))?;
         if keyword == "proxycommand" {
             value.clear()
         } else if fields_in_line.next().is_some() {
-            bail!("第 {line_no} 行包含多个值，请检查引号")
+            bail!(i18n::fmt!(
+                "第 {line_no} 行包含多个值，请检查引号",
+                "Line {line_no} multiple values. Check quotes."
+            ))
         }
-        ensure!(value.len() <= 4096, "第 {line_no} 行参数过长");
+        ensure!(
+            value.len() <= 4096,
+            i18n::fmt!(
+                "第 {line_no} 行参数过长",
+                "Line {line_no} parameter too long"
+            )
+        );
         if defaults {
             if !globals.iter().any(|(k, _)| k == &keyword) {
                 globals.push((keyword.clone(), value.clone()));
@@ -286,7 +313,7 @@ pub fn parse(raw: &str, book: &ProfileBook, home: &Path, user: &str) -> Result<P
             for (_, map) in aliases.values_mut() {
                 if !map.contains_key(&keyword) {
                     fields += value.len();
-                    ensure!(fields <= 4 * 1024 * 1024, "展开的配置过大");
+                    ensure!(fields <= 4 * 1024 * 1024, i18n::t("展开的配置过大"));
                     map.insert(keyword.clone(), value.clone());
                 }
             }
@@ -295,12 +322,12 @@ pub fn parse(raw: &str, book: &ProfileBook, home: &Path, user: &str) -> Result<P
                 let map = &mut aliases.get_mut(alias).unwrap().1;
                 if !map.contains_key(&keyword) {
                     fields += value.len();
-                    ensure!(fields <= 4 * 1024 * 1024, "展开的配置过大");
+                    ensure!(fields <= 4 * 1024 * 1024, i18n::t("展开的配置过大"));
                     map.insert(keyword.clone(), value.clone());
                 }
             }
         }
-        ensure!(warnings.len() <= 4096, "不支持的配置项过多");
+        ensure!(warnings.len() <= 4096, i18n::t("不支持的配置项过多"));
     }
     let mut entries = Vec::new();
     for (alias, values) in aliases.values() {
@@ -311,7 +338,10 @@ pub fn parse(raw: &str, book: &ProfileBook, home: &Path, user: &str) -> Result<P
                     .iter()
                     .any(|p| p.name.eq_ignore_ascii_case(&profile.name));
                 if conflict {
-                    warnings.push(format!("{alias} 已存在，默认跳过。勾选后另建同名会话"));
+                    warnings.push(i18n::fmt!(
+                        "{alias} 已存在，默认跳过。勾选后另建同名会话",
+                        "{alias} already exists. Skipped by default. Select to create a duplicate."
+                    ));
                 }
                 let use_key = profile.key_path.is_some();
                 entries.push(Entry {
@@ -324,7 +354,7 @@ pub fn parse(raw: &str, book: &ProfileBook, home: &Path, user: &str) -> Result<P
                     use_policy: true,
                 });
             }
-            Err(e) => warnings.push(format!("跳过 {alias} · {e}")),
+            Err(e) => warnings.push(i18n::fmt!("跳过 {alias} · {e}", "Skipped {alias} · {e}")),
         }
     }
     let names: BTreeSet<_> = entries
@@ -336,8 +366,9 @@ pub fn parse(raw: &str, book: &ProfileBook, home: &Path, user: &str) -> Result<P
             && !names.contains(&alias.to_ascii_lowercase())
         {
             e.selected = false;
-            warnings.push(format!(
+            warnings.push(i18n::fmt!(
                 "{} 的 ProxyJump 需要指向已列出的单一别名",
+                "ProxyJump for {} must refer to a single listed alias",
                 e.profile.name
             ));
         }

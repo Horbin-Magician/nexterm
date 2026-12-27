@@ -56,8 +56,8 @@ impl Tab {
     }
 
     fn details_button(&self, cx: &Context<Self>) -> Stateful<Div> {
-        self.transfer_action(Tool::Inspect, "file-details", "详情", false, cx)
-            .tooltip(hint("查看来源、目标与临时文件路径"))
+        self.transfer_action(Tool::Inspect, "file-details", i18n::t("详情"), false, cx)
+            .tooltip(hint(i18n::t("查看来源、目标与临时文件路径")))
     }
 
     fn active_card(&self, card: Div, job: &Job, cx: &mut Context<Self>) -> Div {
@@ -66,7 +66,7 @@ impl Tab {
         let state = stage.present(&job.operation, job.total, false);
         let color = state.color;
         let amount = job.total.map_or_else(
-            || "正在准备文件…".to_string(),
+            || i18n::t("正在准备文件…").to_string(),
             |n| format!("{} / {}", readable(job.bytes), readable(n)),
         );
         let path = destination(&job.operation);
@@ -78,7 +78,7 @@ impl Tab {
                     .truncate()
                     .text_color(rgb(MUTED))
                     .tooltip(hint(path.clone()))
-                    .child(format!("目标  {path}")),
+                    .child(i18n::fmt!("目标  {path}", "To  {path}")),
             )
             .child(
                 row()
@@ -107,22 +107,28 @@ impl Tab {
                     .text_color(rgb(SUBTLE))
                     .child(div().flex_1().min_w_0().truncate().child(
                         if stage == Stage::Committing {
-                            "正在等待提交确认…".to_string()
+                            i18n::t("正在等待提交确认…").to_string()
                         } else if cancelling {
-                            "正在清理临时文件…".to_string()
+                            i18n::t("正在清理临时文件…").to_string()
                         } else {
                             job.speed()
                         },
                     ))
                     .child(self.details_button(cx))
                     .when(self.tool_enabled(Tool::Pause), |s| {
-                        s.child(self.transfer_action(Tool::Pause, "pause-file", "暂停", false, cx))
+                        s.child(self.transfer_action(
+                            Tool::Pause,
+                            "pause-file",
+                            i18n::t("暂停"),
+                            false,
+                            cx,
+                        ))
                     })
                     .when(self.tool_enabled(Tool::Cancel), |s| {
                         s.child(self.transfer_action(
                             Tool::Cancel,
                             "cancel-file",
-                            "取消",
+                            i18n::t("取消"),
                             false,
                             cx,
                         ))
@@ -142,28 +148,42 @@ impl Tab {
                     Button::icon("dismiss-report", "close")
                         .focused(self.files.tool_focused(Tool::Dismiss))
                         .on_click(self.tool_click(Tool::Dismiss, cx))
-                        .tooltip(hint("关闭提示")),
+                        .tooltip(hint(i18n::t("关闭提示"))),
                 )
             });
         let dest = destination(&report.operation);
         let info = match report.status {
             Status::Success => format!("100%   ·   {}   ·   {dest}", readable(report.bytes)),
-            Status::Cancelled => format!("已传 {}   ·   重试会从头开始", readable(report.bytes)),
-            Status::Skipped => "保留了原文件".to_string(),
+            Status::Cancelled => i18n::fmt!(
+                "已传 {}   ·   重试会从头开始",
+                "{} transferred   ·   Retry starts over",
+                readable(report.bytes)
+            ),
+            Status::Skipped => i18n::t("保留了原文件").to_string(),
             Status::Review => match self.files.observed_target() {
-                Some(true) => "已找到同名目标，请核对内容".to_string(),
-                Some(false) => "未找到同名目标，核对后可重试".to_string(),
-                None => "未收到提交确认，请检查目标和临时文件".to_string(),
+                Some(true) => i18n::t("已找到同名目标，请核对内容").to_string(),
+                Some(false) => i18n::t("未找到同名目标，核对后可重试").to_string(),
+                None => i18n::t("未收到提交确认，请检查目标和临时文件").to_string(),
             },
-            Status::Paused => format!("已确认 {}  ·  {}", readable(report.bytes), report.message),
+            Status::Paused => i18n::fmt!(
+                "已确认 {}  ·  {}",
+                "Confirmed {}  ·  {}",
+                readable(report.bytes),
+                report.message
+            ),
             Status::Failed => report.message.clone(),
             Status::Conflict => {
-                if report.message.starts_with("副本编号") {
+                if report.message.starts_with(i18n::t("副本编号")) {
                     report.message.clone()
                 } else {
-                    format!(
+                    i18n::fmt!(
                         "{}原件保留   ·   {dest}",
-                        if upload { "远端" } else { "本地" }
+                        "{}Original preserved   ·   {dest}",
+                        if upload {
+                            i18n::t("远端")
+                        } else {
+                            i18n::t("本地")
+                        }
                     )
                 }
             }
@@ -213,24 +233,24 @@ impl Tab {
                         Tool::CopyDestination,
                         "copy-destination",
                         if upload {
-                            "远程目标"
+                            i18n::t("远程目标")
                         } else {
-                            "本地目标"
+                            i18n::t("本地目标")
                         },
                         dest.clone(),
-                        "复制目标路径",
+                        i18n::t("复制目标路径"),
                     ))
                     .when_some(report.cleanup.as_ref(), |s, path| {
                         s.child(copy(
                             Tool::CopyCleanup,
                             "copy-cleanup",
                             if upload {
-                                "远程临时文件"
+                                i18n::t("远程临时文件")
                             } else {
-                                "本地临时文件"
+                                i18n::t("本地临时文件")
                             },
                             path.clone(),
-                            "复制临时路径",
+                            i18n::t("复制临时路径"),
                         ))
                     }),
             );
@@ -241,7 +261,7 @@ impl Tab {
                     .truncate()
                     .text_color(rgb(MUTED))
                     .tooltip(hint(dest.clone()))
-                    .child(format!("目标  {dest}")),
+                    .child(i18n::fmt!("目标  {dest}", "To  {dest}")),
             );
         }
         if let Some(editor) = self
@@ -260,12 +280,12 @@ impl Tab {
                         .justify_end()
                         .gap(px(7.))
                         .child(
-                            Button::new("cancel-rename", "取消")
+                            Button::new("cancel-rename", i18n::t("取消"))
                                 .compact()
                                 .on_click(cx.listener(|ui, _, w, cx| ui.close_editor(w, cx))),
                         )
                         .child(
-                            Button::new("submit-rename", "确认另存")
+                            Button::new("submit-rename", i18n::t("确认另存"))
                                 .compact()
                                 .primary(true)
                                 .on_click(cx.listener(|ui, _, w, cx| ui.submit_file_edit(w, cx))),
@@ -276,18 +296,16 @@ impl Tab {
             return card.child(row().justify_end().child(self.transfer_action(
                 Tool::Reveal,
                 "reveal-download",
-                "在文件夹中显示",
+                i18n::t("在文件夹中显示"),
                 false,
                 cx,
             )));
         }
         if !self.browse_available() {
             return card.when(report.needs_decision(), |s| {
-                s.child(
-                    div()
-                        .text_color(rgb(AMBER))
-                        .child("可在详情中复制路径。请重连后核对，关闭标签会丢失记录。"),
-                )
+                s.child(div().text_color(rgb(AMBER)).child(i18n::t(
+                    "可在详情中复制路径。请重连后核对，关闭标签会丢失记录。",
+                )))
             });
         }
         if report.status == Status::Paused {
@@ -298,14 +316,14 @@ impl Tab {
                     .child(self.transfer_action(
                         Tool::Resolve,
                         "abandon-file",
-                        "放弃续传",
+                        i18n::t("放弃续传"),
                         false,
                         cx,
                     ))
                     .child(self.transfer_action(
                         Tool::Resume,
                         "resume-file",
-                        "校验并续传",
+                        i18n::t("校验并续传"),
                         true,
                         cx,
                     )),
@@ -327,9 +345,9 @@ impl Tab {
                                 Tool::Locate,
                                 "locate-file",
                                 if check {
-                                    "刷新核对"
+                                    i18n::t("刷新核对")
                                 } else {
-                                    "查看目录"
+                                    i18n::t("查看目录")
                                 },
                                 false,
                                 cx,
@@ -350,22 +368,28 @@ impl Tab {
                         s.child(self.transfer_action(
                             Tool::Rename,
                             "rename-file",
-                            "另存为",
+                            i18n::t("另存为"),
                             false,
                             cx,
                         ))
                         .child(self.transfer_action(
                             Tool::KeepBoth,
                             "keep-both",
-                            "保留两份",
+                            i18n::t("保留两份"),
                             true,
                             cx,
                         ))
                     })
                     .when(retry, |s| {
                         s.child(
-                            self.transfer_action(Tool::Retry, "retry-file", "重试", true, cx)
-                                .tooltip(hint("从头重新传输")),
+                            self.transfer_action(
+                                Tool::Retry,
+                                "retry-file",
+                                i18n::t("重试"),
+                                true,
+                                cx,
+                            )
+                            .tooltip(hint(i18n::t("从头重新传输"))),
                         )
                     }),
             );

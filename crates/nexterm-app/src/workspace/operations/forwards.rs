@@ -14,21 +14,21 @@ impl Form {
     pub(super) fn new(cx: &mut App) -> Self {
         Self {
             mode: 0,
-            name: field(cx, 1, "隧道名称", ""),
-            address: field(cx, 2, "监听 IP", "127.0.0.1"),
-            port: field(cx, 3, "自动分配填 0", "0"),
-            host: field(cx, 4, "目标主机", "127.0.0.1"),
-            destination: field(cx, 5, "目标端口", ""),
+            name: field(cx, 1, i18n::t("隧道名称"), ""),
+            address: field(cx, 2, i18n::t("监听 IP"), "127.0.0.1"),
+            port: field(cx, 3, i18n::t("自动分配填 0"), "0"),
+            host: field(cx, 4, i18n::t("目标主机"), "127.0.0.1"),
+            destination: field(cx, 5, i18n::t("目标端口"), ""),
             restore: false,
         }
     }
     fn spec(&self, cx: &App) -> Result<Spec> {
         let address = string(&self.address, cx)
             .parse()
-            .context("请输入监听 IP 地址")?;
+            .context(i18n::t("请输入监听 IP 地址"))?;
         let port = string(&self.port, cx)
             .parse()
-            .context("监听端口为 0–65535")?;
+            .context(i18n::t("监听端口为 0–65535"))?;
         let kind = if self.mode == 2 {
             Kind::Dynamic
         } else {
@@ -36,7 +36,7 @@ impl Form {
                 host: string(&self.host, cx),
                 port: string(&self.destination, cx)
                     .parse()
-                    .context("请输入 1–65535 的目标端口")?,
+                    .context(i18n::t("请输入 1–65535 的目标端口"))?,
             };
             if self.mode == 0 {
                 Kind::Local(d)
@@ -80,14 +80,19 @@ fn traffic(n: u64) -> String {
 
 impl Workspace {
     fn prepare_tunnel(&self, cx: &App) -> Result<Request> {
-        let e = self.ops_editor().context("窗口已关闭")?;
-        let host = self.ops_current(e, cx).context("请先选择在线 SSH 会话")?;
-        let t = self.tab(host.id, cx).context("连接已关闭")?.read(cx);
+        let e = self.ops_editor().context(i18n::t("窗口已关闭"))?;
+        let host = self
+            .ops_current(e, cx)
+            .context(i18n::t("请先选择在线 SSH 会话"))?;
+        let t = self
+            .tab(host.id, cx)
+            .context(i18n::t("连接已关闭"))?
+            .read(cx);
         let plan = t.plan.clone().map_err(anyhow::Error::msg)?;
         let spec = e.tunnel.spec(cx)?;
         ensure!(
             self.ops.forwards.len() < 32,
-            "本窗口最多保留 32 个隧道，请先移除已停止项"
+            i18n::t("本窗口最多保留 32 个隧道，请先移除已停止项")
         );
         ensure!(
             !self
@@ -95,7 +100,7 @@ impl Workspace {
                 .forwards
                 .iter()
                 .any(|f| f.control.live() && f.spec.name == spec.name),
-            "已有同名隧道"
+            i18n::t("已有同名隧道")
         );
         Ok(Request {
             host,
@@ -141,7 +146,7 @@ impl Workspace {
             .ops_host(req.host.id, cx)
             .is_some_and(|now| req.host.same(&now))
         {
-            return self.ops_error("连接已变更，请重新核对", cx);
+            return self.ops_error(i18n::t("连接已变更，请重新核对"), cx);
         }
         let key = ProfileId::new_v4();
         let nodes = req
@@ -246,51 +251,51 @@ impl Workspace {
         match &e.step{
             Step::Challenge(_,round)=>{
                 let r=&round.request;
-                body.child(muted("独立隧道需要单独认证。离开面板将取消本次认证。"))
+                body.child(muted(i18n::t("独立隧道需要单独认证。离开面板将取消本次认证。")))
                     .child(div().child(endpoint::address(&r.user,&r.host,r.port)))
                     .child(decision::body("tunnel-challenge").flex_1()
                         .child(muted(r.name.clone())).child(muted(r.instructions.clone()))
                         .children(round.fields.iter().zip(&r.prompts).map(|(f,p)|col().gap_1().child(muted(p.text.clone())).child(f.clone()))))
-                    .child(row().child(btn("forward-login","提交认证").primary(true).on_click(cx.listener(|d,_,w,cx|d.answer_tunnel(w,cx)))))
+                    .child(row().child(btn("forward-login",i18n::t("提交认证")).primary(true).on_click(cx.listener(|d,_,w,cx|d.answer_tunnel(w,cx)))))
             }
             Step::DraftTunnel=>{
                 let f=&e.tunnel;
                 body.child(self.host_picker(e,cx))
                     .child(decision::body("new-tunnel").flex_1()
-                        .child(row().gap_2().flex_wrap().children([("kind-local","本地 -L"),("kind-remote","远程 -R"),("kind-dynamic","动态 -D")].into_iter().enumerate().map(|(mode,(id,label))|{
+                        .child(row().gap_2().flex_wrap().children([("kind-local",i18n::t("本地 -L")),("kind-remote",i18n::t("远程 -R")),("kind-dynamic",i18n::t("动态 -D"))].into_iter().enumerate().map(|(mode,(id,label))|{
                             btn(id,label).selected(f.mode==mode as u8).on_click(cx.listener(move|d,_,_,cx|{
                                 if let Some(e)=d.ops_mut(){e.tunnel.mode=mode as u8;cx.notify();}
                             }))
                         })))
                         .child(f.name.clone())
-                        .child(muted(if f.mode==1{"远程监听 IP 和端口，0 为自动分配"}else{"本机监听 IP 和端口，0 为自动分配"}))
+                        .child(muted(if f.mode==1{i18n::t("远程监听 IP 和端口，0 为自动分配")}else{i18n::t("本机监听 IP 和端口，0 为自动分配")}))
                         .child(row().gap_2().child(div().flex_1().child(f.address.clone())).child(div().w(px(120.)).child(f.port.clone())))
-                        .when_else(f.mode!=2,|s|s.child(muted(if f.mode==1{"从本机连接至"}else{"从远端连接至"}))
+                        .when_else(f.mode!=2,|s|s.child(muted(if f.mode==1{i18n::t("从本机连接至")}else{i18n::t("从远端连接至")}))
                             .child(row().gap_2().child(div().flex_1().child(f.host.clone())).child(div().w(px(120.)).child(f.destination.clone()))),
-                            |s|s.child(risk("仅支持 SOCKS5 CONNECT。监听端无需密码。")))
-                        .child(row().child(btn("forward-restore","断线自动恢复").selected(f.restore)
+                            |s|s.child(risk(i18n::t("仅支持 SOCKS5 CONNECT。监听端无需密码。"))))
+                        .child(row().child(btn("forward-restore",i18n::t("断线自动恢复")).selected(f.restore)
                             .glyph(if f.restore{"check"}else{"plus"}).on_click(cx.listener(|d,_,_,cx|{
                                 if let Some(e)=d.ops_mut(){e.tunnel.restore = !e.tunnel.restore;cx.notify();}
                             }))))
-                        .child(muted("按连接策略有限次重试，默认 3 次。需要重新输入凭据或主机验证失败时停止。")))
-                    .child(row().child(btn("preview-forward","预览隧道").primary(true).on_click(cx.listener(|d,_,w,cx|d.review_tunnel(w,cx)))))
+                        .child(muted(i18n::t("按连接策略有限次重试，默认 3 次。需要重新输入凭据或主机验证失败时停止。"))))
+                    .child(row().child(btn("preview-forward",i18n::t("预览隧道")).primary(true).on_click(cx.listener(|d,_,w,cx|d.review_tunnel(w,cx)))))
             }
             Step::ReviewTunnel(request,expanded)=>{
-                let action=if *expanded{btn("expand-forward","确认扩大监听范围").danger()}
-                    else{btn("start-forward",if request.spec.exposed(){"核对监听范围"}else{"建立隧道"}).primary(true)};
+                let action=if *expanded{btn("expand-forward",i18n::t("确认扩大监听范围")).danger()}
+                    else{btn("start-forward",if request.spec.exposed(){i18n::t("核对监听范围")}else{i18n::t("建立隧道")}).primary(true)};
                 body.child(decision::body("confirm-tunnel").flex_1()
                     .child(host_row(&request.host)).child(muted(request.plan.describe()))
                     .child(block().child(request.spec.name.clone()).child(route(&request.spec))
-                        .child(muted(if request.spec.restore{"允许有限次自动恢复"}else{"断开不恢复"})))
-                    .child(muted("将另建 SSH 连接并再次验证各跳。关闭终端后，隧道会保持运行，直至手动停止或关闭窗口。"))
-                    .when(matches!(request.spec.kind,Kind::Remote(_)),|s|s.child(risk("远程监听取决于 SSH 服务端配置，请核对实际监听范围。")))
-                    .when(*expanded,|s|s.child(risk(format!("{} 不是回环地址。其他设备可能无需认证即可使用这个转发，请确认监听范围及网络访问限制。",request.spec.listen)))))
+                        .child(muted(if request.spec.restore{i18n::t("允许有限次自动恢复")}else{i18n::t("断开不恢复")})))
+                    .child(muted(i18n::t("将另建 SSH 连接并再次验证各跳。关闭终端后，隧道会保持运行，直至手动停止或关闭窗口。")))
+                    .when(matches!(request.spec.kind,Kind::Remote(_)),|s|s.child(risk(i18n::t("远程监听取决于 SSH 服务端配置，请核对实际监听范围。"))))
+                    .when(*expanded,|s|s.child(risk(i18n::fmt!("{} 不是回环地址。其他设备可能无需认证即可使用这个转发，请确认监听范围及网络访问限制。", "{} is not a loopback address. Other devices may use this forward without authentication. Verify the scope and network access rules.",request.spec.listen)))))
                     .child(row().child(action.on_click(cx.listener(|d,_,w,cx|d.launch_tunnel(w,cx)))))
             }
             _=>{
-                body.child(row().gap_2().child(muted("独立连接 · 当前窗口").flex_1())
-                    .child(btn("new-forward","新建隧道").glyph("plus").primary(true)
-                        .disabled_when(self.ops_current(e,cx).is_none(),"请先选择在线 SSH 连接")
+                body.child(row().gap_2().child(muted(i18n::t("独立连接 · 当前窗口")).flex_1())
+                    .child(btn("new-forward",i18n::t("新建隧道")).glyph("plus").primary(true)
+                        .disabled_when(self.ops_current(e,cx).is_none(),i18n::t("请先选择在线 SSH 连接"))
                         .on_click(cx.listener(|d,_,w,cx|{
                             if let Some(e)=d.ops_mut(){
                                 e.tunnel=Form::new(cx);
@@ -302,8 +307,8 @@ impl Workspace {
                     .child(self.host_picker(e,cx))
                     .child(decision::body("forwards").flex_1()
                         .when(self.ops.forwards.is_empty(),|s|s.child(block()
-                            .child("尚未建立隧道")
-                            .child(muted("选择在线主机，新建本地转发、远程转发或 SOCKS5 动态转发。默认仅在回环地址监听。"))))
+                            .child(i18n::t("尚未建立隧道"))
+                            .child(muted(i18n::t("选择在线主机，新建本地转发、远程转发或 SOCKS5 动态转发。默认仅在回环地址监听。")))))
                         .children(self.ops.forwards.iter().enumerate().map(|(i,f)|self.forward_row(i,f,cx))))
             }
         }
@@ -312,11 +317,11 @@ impl Workspace {
         let status = f.control.status.borrow().clone();
         let traffic_now = f.control.traffic();
         let (state, color) = match status.stage {
-            Stage::Connecting => ("正在验证".into(), INFO),
-            Stage::Listening(a) => (format!("监听 {a}"), SUCCESS),
-            Stage::Backoff(n) => (format!("{n} 秒后重试"), AMBER),
-            Stage::Stopped => ("已停止".into(), MUTED),
-            Stage::Failed => ("连接失败".into(), RED),
+            Stage::Connecting => (i18n::t("正在验证").into(), INFO),
+            Stage::Listening(a) => (i18n::fmt!("监听 {a}", "Listening on {a}"), SUCCESS),
+            Stage::Backoff(n) => (i18n::fmt!("{n} 秒后重试", "Retry in {n} s"), AMBER),
+            Stage::Stopped => (i18n::t("已停止").into(), MUTED),
+            Stage::Failed => (i18n::t("连接失败").into(), RED),
         };
         let key = f.key;
         let ended = status.stage.ended();
@@ -336,25 +341,33 @@ impl Workspace {
                     .child(div().flex_1().child(f.spec.name.clone()))
                     .child(div().text_color(rgb(color)).child(state))
                     .child(
-                        btn("stop-forward", if ended { "移除" } else { "停止" })
-                            .danger()
-                            .on_click(cx.listener(move |d, _, _, cx| {
-                                if let Some(f) = d.ops.forwards.iter().find(|f| f.key == key) {
-                                    if ended {
-                                        d.ops.forwards.retain(|f| f.key != key);
-                                    } else {
-                                        f.control.stop();
-                                    }
-                                    cx.notify();
+                        btn(
+                            "stop-forward",
+                            if ended {
+                                i18n::t("移除")
+                            } else {
+                                i18n::t("停止")
+                            },
+                        )
+                        .danger()
+                        .on_click(cx.listener(move |d, _, _, cx| {
+                            if let Some(f) = d.ops.forwards.iter().find(|f| f.key == key) {
+                                if ended {
+                                    d.ops.forwards.retain(|f| f.key != key);
+                                } else {
+                                    f.control.stop();
                                 }
-                            })),
+                                cx.notify();
+                            }
+                        })),
                     ),
             )
             .child(muted(route(&f.spec)))
             .child(muted(f.owner.clone()))
             .child(muted(nodes))
-            .child(muted(format!(
+            .child(muted(i18n::fmt!(
                 "已恢复 {} 次    活动 {}   累计 {}   失败 {}    发往 SSH {}   接收 {}",
+                "Recoveries {}   Active {}   Total {}   Failed {}   Sent to SSH {}   Received {}",
                 status.retries,
                 traffic_now.active,
                 traffic_now.accepted,

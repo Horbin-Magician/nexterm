@@ -84,21 +84,31 @@ impl Session {
         operation: Operation,
         collision: Collision,
     ) -> Result<FileTicket> {
-        ensure!(!matches!(operation, Operation::List(_)), "请选择文件");
-        let peer = self.peer.get().context("SSH 主机尚未验证")?.clone();
+        ensure!(
+            !matches!(operation, Operation::List(_)),
+            i18n::t("请选择文件")
+        );
+        let peer = self
+            .peer
+            .get()
+            .context(i18n::t("SSH 主机尚未验证"))?
+            .clone();
         self.enqueue_checked(operation, collision, Checked::new(peer, None))
     }
     pub fn resume_transfer(&self, previous: &FileTicket) -> Result<FileTicket> {
-        ensure!(previous.finished(), "请等待暂停完成");
-        let checked = previous.checked.as_ref().context("此任务不支持续传")?;
+        ensure!(previous.finished(), i18n::t("请等待暂停完成"));
+        let checked = previous
+            .checked
+            .as_ref()
+            .context(i18n::t("此任务不支持续传"))?;
         ensure!(
             Some(&checked.peer) == self.peer.get(),
-            "连接主机、账号或主机密钥已变化，不能续传"
+            i18n::t("连接主机、账号或主机密钥已变化，不能续传")
         );
-        ensure!(!self.stop.is_cancelled(), "文件服务已关闭");
+        ensure!(!self.stop.is_cancelled(), i18n::t("文件服务已关闭"));
         // Reserve before consuming the single-use checkpoint.
-        let permit = self.files.try_reserve().context("传输队列繁忙")?;
-        let cp = checked.take().context("没有可用的续传记录")?;
+        let permit = self.files.try_reserve().context(i18n::t("传输队列繁忙"))?;
+        let cp = checked.take().context(i18n::t("没有可用的续传记录"))?;
         let op = cp.op.clone();
         let mut ticket = FileTicket::new(self.stop.child_token());
         if let Some(path) = cp.stage.name() {
@@ -118,7 +128,7 @@ impl Session {
         collision: Collision,
         checked: Checked,
     ) -> Result<FileTicket> {
-        ensure!(!self.stop.is_cancelled(), "文件服务已关闭");
+        ensure!(!self.stop.is_cancelled(), i18n::t("文件服务已关闭"));
         let mut ticket = FileTicket::new(self.stop.child_token());
         ticket.checked = Some(Arc::new(checked));
         self.files
@@ -127,7 +137,7 @@ impl Session {
                 collision,
                 ticket: ticket.clone(),
             })
-            .map_err(|_| anyhow::anyhow!("传输服务已关闭或队列已满"))?;
+            .map_err(|_| anyhow::anyhow!(i18n::t("传输服务已关闭或队列已满")))?;
         Ok(ticket)
     }
 }
@@ -135,7 +145,7 @@ impl Session {
 pub(crate) struct Paused;
 impl std::fmt::Display for Paused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("已暂停，请核对后继续传输")
+        f.write_str(i18n::t("已暂停，请核对后继续传输"))
     }
 }
 impl std::error::Error for Paused {}
@@ -154,7 +164,7 @@ async fn digest<R: AsyncRead + AsyncSeek + Unpin>(
         tokio::select! {
             biased;
             _=token.token.cancelled()=>bail!(FailureKind::Cancelled),
-            result=src.read_exact(&mut data[..n])=>{result.context("无法核实文件内容")?;}
+            result=src.read_exact(&mut data[..n])=>{result.context(i18n::t("无法核实文件内容"))?;}
         }
         hasher.update(&data[..n]);
         left -= n as u64;
@@ -174,10 +184,14 @@ fn same_attributes(a: &FileAttributes, b: &FileAttributes) -> bool {
 }
 impl Progress<'_> {
     pub(super) async fn checked(&mut self, sftp: &SftpSession, op: &Operation) -> Result<u64> {
-        let saved = self.ticket.checked.as_ref().context("缺少续传参数")?;
+        let saved = self
+            .ticket
+            .checked
+            .as_ref()
+            .context(i18n::t("缺少续传参数"))?;
         let mut cp = saved.take();
         let result = match op {
-            Operation::List(_) => bail!("请选择文件"),
+            Operation::List(_) => bail!(i18n::t("请选择文件")),
             Operation::Upload { local, remote } => {
                 self.checked_upload(sftp, op, local, remote, &mut cp).await
             }
@@ -219,19 +233,19 @@ impl Progress<'_> {
             present >= cp.bytes
                 && present <= cp.total
                 && present <= cp.bytes.saturating_add(BLOCK as u64),
-            "临时文件长度已变更，已拒绝续写"
+            i18n::t("临时文件长度已变更，已拒绝续写")
         );
         let mut source = digest(src, cp.bytes, self.ticket).await?;
         ensure!(
             hash(&source) == cp.prefix
                 && hash(&digest(dst, cp.bytes, self.ticket).await?) == cp.prefix,
-            "已传部分校验失败，已拒绝续写"
+            i18n::t("已传部分校验失败，已拒绝续写")
         );
         if present > cp.bytes {
             ensure!(
                 hash(&digest(dst, present, self.ticket).await?)
                     == hash(&digest(src, present, self.ticket).await?),
-                "未确认的数据块已变化，已拒绝续写"
+                i18n::t("未确认的数据块已变化，已拒绝续写")
             );
         }
         src.seek(SeekFrom::Start(cp.bytes)).await?;
@@ -249,12 +263,14 @@ impl Progress<'_> {
             tokio::select! {
                 biased;
                 _=self.ticket.token.cancelled()=>bail!(FailureKind::Cancelled),
-                result=src.read_exact(&mut buf[..n])=>{result.context("源文件在传输期间变短")?;}
+                result=src.read_exact(&mut buf[..n])=>{result.context(i18n::t("源文件在传输期间变短"))?;}
             }
-            dst.write_all(&buf[..n]).await.context("无法写入临时文件")?;
+            dst.write_all(&buf[..n])
+                .await
+                .context(i18n::t("无法写入临时文件"))?;
             // russh-sftp may queue writes. An offset is committed only once
             // the server has acknowledged every write in this block.
-            dst.flush().await.context("等待写入确认失败")?;
+            dst.flush().await.context(i18n::t("等待写入确认失败"))?;
             source.update(&buf[..n]);
             cp.prefix = hash(&source);
             cp.bytes += n as u64;
@@ -269,10 +285,10 @@ impl Progress<'_> {
                 next = Instant::now() + Duration::from_millis(75);
             }
         }
-        ensure!(cp.prefix == cp.source, "源文件内容已变化，未提交");
+        ensure!(cp.prefix == cp.source, i18n::t("源文件内容已变化，未提交"));
         ensure!(
             hash(&digest(dst, cp.total, self.ticket).await?) == cp.source,
-            "临时文件校验失败，未提交"
+            i18n::t("临时文件校验失败，未提交")
         );
         Ok(())
     }
@@ -288,12 +304,12 @@ impl Progress<'_> {
         let (dir, _) = target::parts(remote)?;
         ensure!(
             fs::symlink_metadata(local).await?.is_file(),
-            "仅可上传普通文件"
+            i18n::t("仅可上传普通文件")
         );
         let mut src = File::open(local).await?;
         let meta = src.metadata().await?;
         let total = meta.len();
-        ensure!(meta.is_file(), "仅可上传普通文件");
+        ensure!(meta.is_file(), i18n::t("仅可上传普通文件"));
         self.started(op.clone(), total).await?;
         let source = hash(&digest(&mut src, total, self.ticket).await?);
         let mut dst: RemoteFile;
@@ -302,20 +318,23 @@ impl Progress<'_> {
         if let Some(cp) = checkpoint.as_ref() {
             ensure!(
                 cp.op == *op && cp.total == total && cp.source == source,
-                "源文件已变化，不能续传"
+                i18n::t("源文件已变化，不能续传")
             );
             let Stage::Remote { path, stamp } = &cp.stage else {
-                bail!("续传方向不匹配")
+                bail!(i18n::t("续传方向不匹配"))
             };
             name = path.clone();
             self.ticket.track_temporary(name.clone());
             let before = sftp.symlink_metadata(&name).await?;
-            ensure!(same_attributes(stamp, &before), "远端临时文件属性已变更");
+            ensure!(
+                same_attributes(stamp, &before),
+                i18n::t("远端临时文件属性已变更")
+            );
             dst = sftp.open_with_flags(&name, mode).await?;
             let opened = dst.metadata().await?;
             ensure!(
                 same_attributes(&before, &opened) && before.size == opened.size,
-                "临时文件在打开时被替换"
+                i18n::t("临时文件在打开时被替换")
             );
         } else {
             name = remote_child(dir, &format!(".nexterm-{}.part", Uuid::new_v4()))?;
@@ -345,7 +364,11 @@ impl Progress<'_> {
             *self.cleanup = None;
         }
         let cp = checkpoint.as_mut().unwrap();
-        let present = dst.metadata().await?.size.context("临时文件长度未知")?;
+        let present = dst
+            .metadata()
+            .await?
+            .size
+            .context(i18n::t("临时文件长度未知"))?;
         let copied = self.copy_checked(&mut src, &mut dst, cp, present).await;
         let opened = dst.metadata().await;
         let closed = dst.close().await;
@@ -369,21 +392,21 @@ impl Progress<'_> {
             bail!(FailureKind::Cancelled)
         }
         copied?;
-        closed.context("关闭远端临时文件失败")?;
+        closed.context(i18n::t("关闭远端临时文件失败"))?;
         let info = opened?;
         let current = src.metadata().await?;
         ensure!(
             current.len() == total && current.modified().ok() == meta.modified().ok(),
-            "源文件在传输中发生变化"
+            i18n::t("源文件在传输中发生变化")
         );
         ensure!(
             info.size == Some(total) && still_staged(sftp, &name, &info).await?,
-            "远端临时文件已变化"
+            i18n::t("远端临时文件已变化")
         );
         let mut verify = sftp.open(&name).await?;
         ensure!(
             hash(&digest(&mut verify, total, self.ticket).await?) == source,
-            "临时路径内容不一致，已拒绝提交"
+            i18n::t("临时路径内容不一致，已拒绝提交")
         );
         verify.close().await?;
         crate::recovery::publish(async {
@@ -395,7 +418,9 @@ impl Progress<'_> {
             self.finalizing(total)?;
             match sftp.rename(&name, remote).await {
                 Ok(()) => Ok(total),
-                Err(e) if definitive_status(&e) => Err(e).context("服务器拒绝提交，请检查临时文件"),
+                Err(e) if definitive_status(&e) => {
+                    Err(e).context(i18n::t("服务器拒绝提交，请检查临时文件"))
+                }
                 Err(e) => Err(e).context(FailureKind::Unconfirmed),
             }
         })
@@ -411,8 +436,8 @@ impl Progress<'_> {
         checkpoint: &mut Option<Checkpoint>,
     ) -> Result<u64> {
         let info = sftp.symlink_metadata(remote).await?;
-        ensure!(info.is_regular(), "仅可下载普通文件");
-        let total = info.size.context("远端源文件大小未知")?;
+        ensure!(info.is_regular(), i18n::t("仅可下载普通文件"));
+        let total = info.size.context(i18n::t("远端源文件大小未知"))?;
         self.started(op.clone(), total).await?;
         let mut src = sftp.open(remote).await?;
         let source = hash(&digest(&mut src, total, self.ticket).await?);
@@ -420,16 +445,16 @@ impl Progress<'_> {
         if let Some(cp) = checkpoint.as_ref() {
             ensure!(
                 cp.op == *op && cp.total == total && cp.source == source,
-                "远端源文件已变化，不能续传"
+                i18n::t("远端源文件已变化，不能续传")
             );
             let Stage::Local(Some(stage)) = &cp.stage else {
-                bail!("续传方向不匹配")
+                bail!(i18n::t("续传方向不匹配"))
             };
             self.ticket
                 .track_temporary(stage.path().display().to_string());
             dst = File::from_std(stage.reopen()?);
         } else {
-            let dir = local.parent().context("本地路径无效")?.to_owned();
+            let dir = local.parent().context(i18n::t("本地路径无效"))?.to_owned();
             let (file, stage) =
                 tokio::task::spawn_blocking(move || local::StagedFile::create(&dir)).await??;
             self.ticket
@@ -460,19 +485,19 @@ impl Progress<'_> {
             same_attributes(&current, &info)
                 && current.size == info.size
                 && current.mtime == info.mtime,
-            "远端源文件在传输中发生变化"
+            i18n::t("远端源文件在传输中发生变化")
         );
         dst.sync_all().await?;
         ensure!(
             dst.metadata().await?.len() == total,
-            "本地临时文件大小不匹配"
+            i18n::t("本地临时文件大小不匹配")
         );
         drop(dst);
         self.finalizing(total)?;
         let Stage::Local(file) = &mut cp.stage else {
-            bail!("续传方向不匹配")
+            bail!(i18n::t("续传方向不匹配"))
         };
-        let stage = file.take().context("临时文件已释放")?;
+        let stage = file.take().context(i18n::t("临时文件已释放"))?;
         let target = local.to_owned();
         let (result, cleanup) =
             tokio::task::spawn_blocking(move || stage.finish(&target, Ok(total))).await?;

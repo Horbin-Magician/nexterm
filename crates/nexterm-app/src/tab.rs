@@ -140,7 +140,7 @@ impl Tab {
             runtime,
             target,
             foreground: false,
-            plan: Err("尚未加载连接路径".into()),
+            plan: Err(i18n::t("尚未加载连接路径").into()),
             retry_count: 0,
             retry_timer: None,
             retry_delay: None,
@@ -358,10 +358,9 @@ impl Tab {
         // transfers the network task to a different entity or changes its generation.
         self.task = Some(cx.spawn(async move |view, cx| {
             loop {
-                let event = updates
-                    .next()
-                    .await
-                    .unwrap_or_else(|| Event::Closed(Err(anyhow::anyhow!("会话事件通道已关闭"))));
+                let event = updates.next().await.unwrap_or_else(|| {
+                    Event::Closed(Err(anyhow::anyhow!(i18n::t("会话事件通道已关闭"))))
+                });
                 let Ok(owner) = view.read_with(cx, |tab, _| tab.owner) else {
                     return;
                 };
@@ -539,9 +538,14 @@ impl Tab {
             }
             Event::Integration(signal) => self.signal(signal, cx),
             Event::PasteCancelled => self.paste_cancelled(cx),
-            Event::Unrepresentable(enc) => {
-                self.terminal_notice(format!("{} 无法表示本次输入，未发送", enc.name()), cx)
-            }
+            Event::Unrepresentable(enc) => self.terminal_notice(
+                i18n::fmt!(
+                    "{} 无法表示本次输入，未发送",
+                    "{} cannot encode this input. Nothing sent.",
+                    enc.name()
+                ),
+                cx,
+            ),
             Event::Scrollback(history) => {
                 if self.attempt.is_none() {
                     self.frame = Some(self.surface.stop(history));
@@ -614,7 +618,7 @@ impl Tab {
                         allow_decision_loss,
                     }) => {
                         if !allow_decision_loss && self.files.needs_decision() {
-                            self.message = Some("关闭前请核对文件任务".into());
+                            self.message = Some(i18n::t("关闭前请核对文件任务").into());
                             self.page = Page::Terminal;
                             self.restore_focus(window, cx);
                             cx.emit(TabEvent::Retain);
@@ -631,7 +635,7 @@ impl Tab {
                         };
                         self.login_failed(attempt.unwrap().retry, err, window, cx);
                     }
-                    Some(Closing::Disconnect) => self.message = Some("连接已断开".into()),
+                    Some(Closing::Disconnect) => self.message = Some(i18n::t("连接已断开").into()),
                     None => self.message = result.err().map(|e| format!("{e:#}")),
                 }
             }
@@ -666,21 +670,25 @@ impl Tab {
         self.confirming_close = true;
         let generation = self.generation;
         let message = if self.files.committing() {
-            "文件已进入提交阶段，将等待提交结果，再取消排队任务并断开。"
+            i18n::t("文件已进入提交阶段，将等待提交结果，再取消排队任务并断开。")
         } else {
-            "将取消此标签内的传输和排队任务。已提交的文件会保留。"
+            i18n::t("将取消此标签内的传输和排队任务。已提交的文件会保留。")
         };
-        let details = format!(
+        let details = i18n::fmt!(
             "#{}   {}\n共 {} 个任务\n{message}",
+            "#{}   {}\n{} tasks\n{message}",
             self.id.0,
             crate::ui::endpoint::full(&self.target.profile),
             self.files.outstanding()
         );
         let answer = window.prompt(
             PromptLevel::Warning,
-            "文件仍在传输",
+            i18n::t("文件仍在传输"),
             Some(&details),
-            &[PromptButton::cancel("返回"), PromptButton::new("断开连接")],
+            &[
+                PromptButton::cancel(i18n::t("返回")),
+                PromptButton::new(i18n::t("断开连接")),
+            ],
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
@@ -734,7 +742,7 @@ impl Tab {
         self.challenge.take();
         self.closing = Some(action);
         self.surface.reset_input();
-        self.message = Some("正在关闭会话…".into());
+        self.message = Some(i18n::t("正在关闭会话…").into());
         self.files.cancel_waiting();
         // Let the worker finish cleanup, or learn the result of a publication
         // which already won the cancellation race, before closing SSH.
@@ -753,23 +761,23 @@ impl Tab {
 
     pub fn status(&self) -> &'static str {
         if self.closing.is_some() {
-            "正在断开"
+            i18n::t("正在断开")
         } else if self.retry_delay.is_some() {
-            "等待重连"
+            i18n::t("等待重连")
         } else if self.challenge.is_some() {
-            "等待交互认证"
+            i18n::t("等待交互认证")
         } else if self.pending_host.is_some() {
-            "等待核对指纹"
+            i18n::t("等待核对指纹")
         } else {
             match self.phase {
-                Phase::Live => "已连接",
-                Phase::Finishing => "终端已退出",
-                Phase::Connecting => "连接中",
+                Phase::Live => i18n::t("已连接"),
+                Phase::Finishing => i18n::t("终端已退出"),
+                Phase::Connecting => i18n::t("连接中"),
                 Phase::Closed => match self.end {
-                    End::Disconnected => "已断开",
-                    End::Exited => "终端已退出",
-                    End::LoginFailed => "连接失败",
-                    End::Interrupted => "连接中断",
+                    End::Disconnected => i18n::t("已断开"),
+                    End::Exited => i18n::t("终端已退出"),
+                    End::LoginFailed => i18n::t("连接失败"),
+                    End::Interrupted => i18n::t("连接中断"),
                 },
             }
         }

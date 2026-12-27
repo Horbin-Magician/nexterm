@@ -56,11 +56,11 @@ pub enum Outcome {
 impl Outcome {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Success => "成功",
-            Self::Failure => "失败",
-            Self::Cancelled => "已取消",
-            Self::TimedOut => "超时",
-            Self::Unknown => "结果未知",
+            Self::Success => i18n::t("成功"),
+            Self::Failure => i18n::t("失败"),
+            Self::Cancelled => i18n::t("已取消"),
+            Self::TimedOut => i18n::t("超时"),
+            Self::Unknown => i18n::t("结果未知"),
         }
     }
 }
@@ -81,7 +81,7 @@ impl Execution {
         Self {
             outcome: Outcome::Failure,
             code: None,
-            note: "未连接，未发送",
+            note: i18n::t("未连接，未发送"),
             elapsed: Duration::ZERO,
             latency: Duration::ZERO,
             output: Zeroizing::default(),
@@ -134,17 +134,17 @@ impl Remote {
             };
             let sent = Instant::now();
             let Ok(open) = handle.channel_open_session().await else {
-                report.note = "无法打开独立通道，未发送";
+                report.note = i18n::t("无法打开独立通道，未发送");
                 return;
             };
             report.latency = sent.elapsed();
             let ch = channel.insert(open);
             if cancel.is_cancelled() || self.stop.is_cancelled() {
-                report.set(Cancelled, "已取消，未发送");
+                report.set(Cancelled, i18n::t("已取消，未发送"));
                 return;
             }
             submitted = true;
-            report.set(Unknown, "未收到退出状态，请在主机核对");
+            report.set(Unknown, i18n::t("未收到退出状态，请在主机核对"));
             if ch.exec(true, command.as_bytes()).await.is_err() {
                 return;
             }
@@ -153,7 +153,7 @@ impl Remote {
             while let Some(message) = ch.wait().await {
                 match message {
                     ChannelMsg::Failure if !finished => {
-                        report.set(Failure, "服务端拒绝执行");
+                        report.set(Failure, i18n::t("服务端拒绝执行"));
                         return;
                     }
                     ChannelMsg::Data { data } => report.push(&data, bytes, false),
@@ -162,12 +162,12 @@ impl Remote {
                         report.code = Some(exit_status);
                         report.set(
                             if exit_status == 0 { Success } else { Failure },
-                            "已收到退出码",
+                            i18n::t("已收到退出码"),
                         );
                         finished = true;
                     }
                     ChannelMsg::ExitSignal { .. } if !finished => {
-                        report.set(Failure, "进程因信号退出");
+                        report.set(Failure, i18n::t("进程因信号退出"));
                         finished = true;
                     }
                     ChannelMsg::Close => return,
@@ -188,7 +188,7 @@ impl Remote {
             if submitted {
                 report.set(
                     if kind == TimedOut { TimedOut } else { Unknown },
-                    "未收到退出状态，远程进程可能仍在运行",
+                    i18n::t("未收到退出状态，远程进程可能仍在运行"),
                 );
                 if kind != Unknown
                     && let Some(ch) = &channel
@@ -196,7 +196,10 @@ impl Remote {
                     let _ = timeout(Duration::from_millis(300), ch.signal(Sig::TERM)).await;
                 }
             } else {
-                report.set(if kind == Unknown { Failure } else { kind }, "未发送");
+                report.set(
+                    if kind == Unknown { Failure } else { kind },
+                    i18n::t("未发送"),
+                );
             }
         }
         if let Some(ch) = channel {

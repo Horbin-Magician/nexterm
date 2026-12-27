@@ -45,12 +45,12 @@ impl Draft {
             .px(px(3.))
             .gap(px(10.))
             .child(note(if cfg!(target_os = "macos") {
-                "口令仅存入 macOS 钥匙串。取消系统授权时可当次输入。"
+                i18n::t("口令仅存入 macOS 钥匙串。取消系统授权时可当次输入。")
             } else {
-                "口令仅存入 Windows 凭据管理器。无法读取时可当次输入。"
+                i18n::t("口令仅存入 Windows 凭据管理器。无法读取时可当次输入。")
             }))
             .child(line(p.map_or_else(
-                || "当前未选择已保存的会话".into(),
+                || i18n::t("当前未选择已保存的会话").into(),
                 |p| format!("{}   ·   {}", p.name, p.address()),
             )))
             .when_some(p.and_then(|p| p.key_path.as_ref()), |s, path| {
@@ -59,10 +59,10 @@ impl Draft {
             .when_some(self.identity.clone(), |s, info| s.child(note(info)));
         if let Some(action) = self.action {
             let (id, name) = match action {
-                Action::Remove(id) => (Some(id), "移除系统凭据"),
-                Action::Replace(id) => (Some(id), "替换口令"),
-                Action::Clear => (current, "解除当前关联"),
-                Action::Bind(id) => (Some(id), "关联此凭据"),
+                Action::Remove(id) => (Some(id), i18n::t("移除系统凭据")),
+                Action::Replace(id) => (Some(id), i18n::t("替换口令")),
+                Action::Clear => (current, i18n::t("解除当前关联")),
+                Action::Bind(id) => (Some(id), i18n::t("关联此凭据")),
             };
             let Some(id) = id else { return body };
             let Some(item) = data.vault.get(&id) else {
@@ -74,8 +74,9 @@ impl Draft {
                 .collect::<Vec<_>>();
             return body
                 .child(line(format!("{name}  ·  {}", item.label)))
-                .child(note(format!(
+                .child(note(i18n::fmt!(
                     "现有 {} 个会话引用此凭据。替换或移除会影响下次登录。",
+                    "Referenced by {} sessions. Changes take effect on next login.",
                     users.len()
                 )))
                 .children(
@@ -84,12 +85,12 @@ impl Draft {
                         .map(|p| note(format!("{}    {}", p.name, p.address()))),
                 )
                 .when(matches!(action, Action::Replace(_)), |s| {
-                    s.child(form::labeled("新口令", &self.secret, false, w, cx))
+                    s.child(form::labeled(i18n::t("新口令"), &self.secret, false, w, cx))
                 })
                 .child(
                     decision::actions()
                         .child(
-                            Button::new("vault-back", "取消")
+                            Button::new("vault-back", i18n::t("取消"))
                                 .on_click(cx.listener(|ui, _, w, cx| ui.vault_action(None, w, cx))),
                         )
                         .child(Button::new("vault-confirm", name).danger().on_click(
@@ -103,24 +104,30 @@ impl Draft {
                     row()
                         .gap(px(8.))
                         .flex_shrink_0()
-                        .child(form::labeled("新凭据名称", &self.label, false, w, cx).flex_1())
-                        .child(form::labeled("系统存储内容", &self.secret, false, w, cx).flex_1()),
+                        .child(
+                            form::labeled(i18n::t("新凭据名称"), &self.label, false, w, cx)
+                                .flex_1(),
+                        )
+                        .child(
+                            form::labeled(i18n::t("系统存储内容"), &self.secret, false, w, cx)
+                                .flex_1(),
+                        ),
                 )
                 .child(
                     decision::actions().child(
-                        Button::new("vault-save", "新建并关联当前会话")
+                        Button::new("vault-save", i18n::t("新建并关联当前会话"))
                             .primary(true)
                             .on_click(cx.listener(|ui, _, w, cx| ui.apply_vault(None, w, cx))),
                     ),
                 );
         } else {
-            body = body.child(note(
+            body = body.child(note(i18n::t(
                 "先保存并选择使用密码或私钥的会话，即可创建和关联凭据。",
-            ))
+            )))
         }
-        body.child(line("系统凭据引用"))
+        body.child(line(i18n::t("系统凭据引用")))
             .when(data.vault.is_empty(), |s| {
-                s.child(note("尚无已保存的凭据。"))
+                s.child(note(i18n::t("尚无已保存的凭据。")))
             })
             .children(data.vault.iter().enumerate().map(|(i, (key, entry))| {
                 let key = *key;
@@ -140,26 +147,27 @@ impl Draft {
                             .min_w(px(120.))
                             .flex_1()
                             .child(line(entry.label.clone()))
-                            .child(note(format!(
+                            .child(note(i18n::fmt!(
                                 "{}   ·   {} 个引用  {}",
+                                "{}   ·   {} references  {}",
                                 if entry.method == Method::Key {
-                                    "私钥口令"
+                                    i18n::t("私钥口令")
                                 } else {
-                                    "密码"
+                                    i18n::t("密码")
                                 },
                                 data.users(key).count(),
-                                if bound { "当前使用" } else { "" }
+                                if bound { i18n::t("当前使用") } else { "" }
                             ))),
                     )
                     .when(bind, |s| {
                         s.child(if bound {
-                            act("vault-clear", "解除关联", Action::Clear)
+                            act("vault-clear", i18n::t("解除关联"), Action::Clear)
                         } else {
-                            act("vault-bind", "关联", Action::Bind(key))
+                            act("vault-bind", i18n::t("关联"), Action::Bind(key))
                         })
                     })
-                    .child(act("vault-replace", "替换", Action::Replace(key)))
-                    .child(act("vault-remove", "移除", Action::Remove(key)))
+                    .child(act("vault-replace", i18n::t("替换"), Action::Replace(key)))
+                    .child(act("vault-remove", i18n::t("移除"), Action::Remove(key)))
             }))
     }
 }
@@ -174,7 +182,7 @@ impl Workspace {
         let token = d.label.clone();
         let job = self.runtime.spawn_blocking(move || trust::identity(&path));
         cx.spawn_in(w, async move |view, cx| {
-            let result = job.await.context("读取公钥失败").and_then(|v| v);
+            let result = job.await.context(i18n::t("读取公钥失败")).and_then(|v| v);
             let _ = view.update_in(cx, |ui, _, cx| {
                 if let Some(Editor::Credentials(d)) = ui.edit_connection()
                     && d.label == token
@@ -237,7 +245,7 @@ impl Workspace {
                 let Some(p) = &d.profile else { return };
                 let label = d.label.read(cx).text().trim().to_string();
                 if label.is_empty() {
-                    self.notice("请填写凭据名称", cx);
+                    self.notice(i18n::t("请填写凭据名称"), cx);
                     return;
                 }
                 vault::Update::Create {

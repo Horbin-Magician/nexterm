@@ -73,14 +73,14 @@ impl Workspace {
             return;
         }
         if self.profiles.modified(cx) {
-            self.tool_error = Some("请先保存或放弃表单改动".into());
+            self.tool_error = Some(i18n::t("请先保存或放弃表单改动").into());
             cx.notify();
             return;
         }
         let group = e.group.read(cx).text().trim();
         if !group.is_empty() && (group.split('/').any(|v| v.trim().is_empty()) || group.len() > 512)
         {
-            self.tool_error = Some("每级分组不能为空，路径最多 512 字节".into());
+            self.tool_error = Some(i18n::t("每级分组不能为空，路径最多 512 字节").into());
             cx.notify();
             return;
         }
@@ -169,24 +169,29 @@ impl Workspace {
         let targets = e.ids.iter().filter_map(|id| self.profiles.book.get(*id));
         let editing = !e.ids.is_empty() && !e.confirm_login;
         let flags = [
-            ("favorite-profile", "收藏"),
-            ("pin-profile", "置顶"),
-            ("production-profile", "生产环境"),
+            ("favorite-profile", i18n::t("收藏")),
+            ("pin-profile", i18n::t("置顶")),
+            ("production-profile", i18n::t("生产环境")),
         ];
         let mut body = decision::body("organize-body")
             .gap(px(10.))
             .px(px(2.))
             .py(px(4.))
             .child(div().text_color(rgb(SUBTLE)).child(if e.ids.is_empty() {
-                "选中一个会话或按住 Ctrl / ⌘ 多选，右键可直接管理。拖动可调整顺序和分组。"
+                i18n::t("选中一个会话或按住 Ctrl / ⌘ 多选，右键可直接管理。拖动可调整顺序和分组。")
                     .to_owned()
             } else if e.confirm_login {
-                format!(
+                i18n::fmt!(
                     "将独立打开 {} 个标签。请核对以下主机，口令需要逐一填写。",
+                    "Opens {} tabs. Review hosts below and enter each password separately.",
                     e.ids.len()
                 )
             } else {
-                format!("已选 {} 个会话。批量修改时，空白项保持原值。", e.ids.len())
+                i18n::fmt!(
+                    "已选 {} 个会话。批量修改时，空白项保持原值。",
+                    "{} sessions selected. Empty fields keep their values in bulk edits.",
+                    e.ids.len()
+                )
             }))
             .children(targets.map(|p| {
                 let production = self.profiles.book.details(p.id).production;
@@ -207,10 +212,10 @@ impl Workspace {
                     row()
                         .gap(px(12.))
                         .flex_shrink_0()
-                        .child(field("分组", &e.group))
-                        .child(field("标签", &e.tags)),
+                        .child(field(i18n::t("分组"), &e.group))
+                        .child(field(i18n::t("标签"), &e.tags)),
                 )
-                .child(form::labeled("备注", &e.notes, false, w, cx).flex_shrink_0())
+                .child(form::labeled(i18n::t("备注"), &e.notes, false, w, cx).flex_shrink_0())
                 .child(row().gap(px(9.)).flex_shrink_0().children(
                     flags.into_iter().enumerate().map(|(i, (key, label))| {
                         let value = e.flags[i];
@@ -228,9 +233,9 @@ impl Workspace {
                                 }
                             }))
                             .child(div().text_size(px(11.)).child(match value {
-                                Some(true) => "开",
-                                Some(false) => "关",
-                                None => "保留",
+                                Some(true) => i18n::t("开"),
+                                Some(false) => i18n::t("关"),
+                                None => i18n::t("保留"),
                             }))
                     }),
                 ));
@@ -243,9 +248,9 @@ impl Workspace {
                     .pt(px(6.))
                     .border_t_1()
                     .border_color(rgb(RULE))
-                    .child(div().flex_1().child("最近连接"))
+                    .child(div().flex_1().child(i18n::t("最近连接")))
                     .child(
-                        Button::new("clear-recent", "清空记录")
+                        Button::new("clear-recent", i18n::t("清空记录"))
                             .compact()
                             .on_click(cx.listener(|ui, _, _, cx| ui.update_recents(None, cx))),
                     ),
@@ -279,12 +284,12 @@ impl Workspace {
                     }))
             }));
         }
-        decision::panel("organize-title", 570., "list", ACCENT, "会话管理")
+        decision::panel("organize-title", 570., "list", ACCENT, i18n::t("会话管理"))
             .child(body)
             .child(
                 decision::actions()
                     .child(
-                        Button::new("organize-close", "返回")
+                        Button::new("organize-close", i18n::t("返回"))
                             .on_click(cx.listener(|ui, _, w, cx| ui.close_tool(w, cx))),
                     )
                     .when(!e.ids.is_empty(), |s| {
@@ -292,18 +297,18 @@ impl Workspace {
                             Button::new(
                                 "batch-connect",
                                 if e.confirm_login {
-                                    "确认连接"
+                                    i18n::t("确认连接")
                                 } else {
-                                    "连接所选…"
+                                    i18n::t("连接所选…")
                                 },
                             )
-                            .disabled_when(e.ids.len() > 50, "请分批连接，每批最多 50 个")
+                            .disabled_when(e.ids.len() > 50, i18n::t("请分批连接，每批最多 50 个"))
                             .on_click(cx.listener(|ui, _, w, cx| ui.start_batch(w, cx))),
                         )
                     })
                     .when(editing, |s| {
                         s.child(
-                            Button::new("organize-save", "保存设置")
+                            Button::new("organize-save", i18n::t("保存设置"))
                                 .primary(true)
                                 .on_click(cx.listener(|ui, _, w, cx| ui.apply_organization(w, cx))),
                         )

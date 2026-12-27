@@ -60,7 +60,7 @@ impl Workspace {
             return;
         }
         let Some(dir) = self.directory.clone() else {
-            self.tool_error = Some("配置目录不可用".into());
+            self.tool_error = Some(i18n::t("配置目录不可用").into());
             cx.notify();
             return;
         };
@@ -69,7 +69,7 @@ impl Workspace {
         self.tool_busy = true;
         let task = self.runtime.spawn_blocking(move || job(dir, book));
         cx.spawn_in(w, async move |this, cx| {
-            let result = task.await.context("备份任务中断").and_then(|r| r);
+            let result = task.await.context(i18n::t("备份任务中断")).and_then(|r| r);
             let _ = this.update_in(cx, |d, w, cx| {
                 d.tool_busy = false;
                 if matches!(result, Ok(Outcome::Applied(_))) {
@@ -151,7 +151,7 @@ impl Workspace {
                 files: true,
                 directories: false,
                 multiple: false,
-                prompt: Some("打开备份".into()),
+                prompt: Some(i18n::t("打开备份").into()),
             })
         });
         let new = save.then(|| {
@@ -162,9 +162,9 @@ impl Workspace {
         });
         cx.spawn_in(w, async move|ui,cx| {
             let path = if let Some(pick) = pick {
-                pick.await.context("无法打开选择器").and_then(|r|r).map(|v|v.and_then(|mut files| files.pop()))
+                pick.await.context(i18n::t("无法打开选择器")).and_then(|r|r).map(|v|v.and_then(|mut files| files.pop()))
             } else if let Some(new) = new {
-                new.await.context("无法选择保存位置").and_then(|r|r)
+                new.await.context(i18n::t("无法选择保存位置")).and_then(|r|r)
             } else {return};
             let _=ui.update_in(cx,|d,w,cx|{
                 if d.tool_busy || !matches!(&d.tool,Some(Tool::Backup(e)) if e.path==field && matches!(e.page,Page::Export)==save) {return}
@@ -175,7 +175,7 @@ impl Workspace {
                             field.read(cx).clone_focus().focus(w,cx);
                             d.tool_error=None;
                         }
-                        None=>d.tool_error=Some("请选择 UTF-8 文件路径".into()),
+                        None=>d.tool_error=Some(i18n::t("请选择 UTF-8 文件路径").into()),
                     },
                     Ok(None)=>{},
                     Err(err)=>d.tool_error=Some(err.to_string()),
@@ -190,12 +190,12 @@ impl Workspace {
             return false;
         }
         self.tool_error = if self.profiles.busy || self.profiles.load_error.is_some() {
-            Some("请等待会话加载完成或先解决读取错误".into())
+            Some(i18n::t("请等待会话加载完成或先解决读取错误").into())
         } else if change
             && (self.profiles.modified(cx)
                 || !self.profiles.editor.secret.read(cx).text().is_empty())
         {
-            Some("请先保存或放弃会话改动，并清空登录口令".into())
+            Some(i18n::t("请先保存或放弃会话改动，并清空登录口令").into())
         } else {
             None
         };
@@ -212,7 +212,7 @@ impl Workspace {
         };
         let path = PathBuf::from(e.path.read(cx).text());
         if !path.is_absolute() || path.file_name().is_none() {
-            self.tool_error = Some("请选择完整的文件路径".into());
+            self.tool_error = Some(i18n::t("请选择完整的文件路径").into());
             return;
         }
         let save = matches!(e.page, Page::Export);
@@ -221,10 +221,11 @@ impl Workspace {
         self.backup_job(
             move |_, book| {
                 if save {
-                    ensure!(pass == repeat, "两次备份口令不一致");
+                    ensure!(pass == repeat, i18n::t("两次备份口令不一致"));
                     backup::export(&book, &path, &pass)?;
-                    Ok(Outcome::Page(Page::Done(format!(
+                    Ok(Outcome::Page(Page::Done(i18n::fmt!(
                         "加密备份已保存到 {}",
+                        "Encrypted backup saved to {}",
                         path.display()
                     ))))
                 } else {
@@ -267,9 +268,9 @@ impl Workspace {
                 self.backup_job(
                     move |dir, current| {
                         old.commit(&current, &dir)?;
-                        Ok(Outcome::Applied(
+                        Ok(Outcome::Applied(i18n::t(
                             "会话配置已回退。请在其他打开的窗口重新加载会话。",
-                        ))
+                        )))
                     },
                     w,
                     cx,
@@ -281,7 +282,7 @@ impl Workspace {
                 };
                 self.backup_job(move|dir,_|{
                     r.commit(&dir)?;
-                    Ok(Outcome::Applied("已导入。请逐项检查跳板、代理和认证方式，保存后再连接。其他窗口需重新加载。"))
+                    Ok(Outcome::Applied(i18n::t("已导入。请逐项检查跳板、代理和认证方式，保存后再连接。其他窗口需重新加载。")))
                 },w,cx);
             }
             _ => {}

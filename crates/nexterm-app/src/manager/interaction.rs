@@ -51,12 +51,12 @@ impl Manager {
     }
     pub(crate) fn scan(&mut self, cx: &mut Context<Self>) {
         let Some(destination) = self.sides[1 - self.side].location() else {
-            self.fail("请先打开目标目录", cx);
+            self.fail(i18n::t("请先打开目标目录"), cx);
             return;
         };
         let selection = self.sides[self.side].selected_items();
         if selection.is_empty() {
-            self.fail("请先选择文件或目录", cx);
+            self.fail(i18n::t("请先选择文件或目录"), cx);
             return;
         }
         self.start(
@@ -106,7 +106,7 @@ impl Manager {
         cx.notify();
     }
     fn persist(&mut self, data: Favorites) -> Result<()> {
-        let dir = self.folder.as_ref().context("配置目录不可用")?;
+        let dir = self.folder.as_ref().context(i18n::t("配置目录不可用"))?;
         self.prefs = self.prefs.save(dir, data)?;
         TRANSFERS.set_limit(self.prefs.data.parallel)?;
         Ok(())
@@ -127,15 +127,15 @@ impl Manager {
             return;
         }
         let field = match &command {
-            Command::Create(_) => Some(("名称，不含路径", String::new())),
-            Command::Rename(item) => Some(("新名称", item.path.name().to_owned())),
+            Command::Create(_) => Some((i18n::t("名称，不含路径"), String::new())),
+            Command::Rename(item) => Some((i18n::t("新名称"), item.path.name().to_owned())),
             Command::Mode(item) => Some((
-                "八进制权限 000–777",
+                i18n::t("八进制权限 000–777"),
                 format!("{:03o}", item.mode.unwrap_or(0) & 0o777),
             )),
-            Command::Limit => Some(("并发数 1–16", TRANSFERS.counts().2.to_string())),
+            Command::Limit => Some((i18n::t("并发数 1–16"), TRANSFERS.counts().2.to_string())),
             Command::SaveAs => Some((
-                "新的远程绝对路径",
+                i18n::t("新的远程绝对路径"),
                 self.draft
                     .as_ref()
                     .map(|d| d.document.item().path.display())
@@ -157,7 +157,7 @@ impl Manager {
         cx.notify();
     }
     fn confirm_inner(&mut self, cx: &mut Context<Self>) -> Result<Option<Request>> {
-        let dialog = self.dialog.as_ref().context("操作已过期")?;
+        let dialog = self.dialog.as_ref().context(i18n::t("操作已过期"))?;
         let arg = dialog
             .field
             .as_ref()
@@ -169,7 +169,9 @@ impl Manager {
                 return Ok(None);
             }
             Command::Create(folder) => {
-                let dir = self.sides[self.side].location().context("请打开目录")?;
+                let dir = self.sides[self.side]
+                    .location()
+                    .context(i18n::t("请打开目录"))?;
                 Request::Create {
                     path: dir.child(&arg)?,
                     folder: *folder,
@@ -178,7 +180,7 @@ impl Manager {
             Command::Mode(item) => {
                 ensure!(
                     arg.len() == 3 && arg.bytes().all(|v| (b'0'..=b'7').contains(&v)),
-                    "请填写 000–777 的三位数字"
+                    i18n::t("请填写 000–777 的三位数字")
                 );
                 Request::Mode {
                     item: item.clone(),
@@ -192,8 +194,11 @@ impl Manager {
             Command::Delete(items) => Request::Delete(items.clone()),
             Command::Copy(plan) => Request::Copy(plan.clone()),
             Command::Save | Command::SaveAs => {
-                let draft = self.draft.as_ref().context("草稿已关闭")?;
-                ensure!(!draft.input.read(cx).composing(), "请先结束输入法编辑");
+                let draft = self.draft.as_ref().context(i18n::t("草稿已关闭"))?;
+                ensure!(
+                    !draft.input.read(cx).composing(),
+                    i18n::t("请先结束输入法编辑")
+                );
                 let original =
                     matches!(&dialog.command, Command::Save).then(|| draft.document.clone());
                 let path = original
@@ -207,7 +212,7 @@ impl Manager {
             }
             Command::Limit => {
                 let mut data = self.prefs.data.clone();
-                data.parallel = arg.trim().parse().context("请输入 1–16")?;
+                data.parallel = arg.trim().parse().context(i18n::t("请输入 1–16"))?;
                 self.persist(data)?;
                 return Ok(None);
             }
@@ -217,7 +222,7 @@ impl Manager {
                 self.refresh_both(cx);
                 return Ok(None);
             }
-            Command::Bookmarks => bail!("请选择收藏目录"),
+            Command::Bookmarks => bail!(i18n::t("请选择收藏目录")),
         };
         Ok(Some(request))
     }

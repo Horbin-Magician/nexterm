@@ -108,7 +108,7 @@ impl Manager {
             .map(|f| f.mode)
             .filter(|m| !m.alternate && t.phase == Phase::Live && t.generation == self.epoch)
         else {
-            self.fail("请连接并切回普通 Shell 提示符", cx);
+            self.fail(i18n::t("请连接并切回普通 Shell 提示符"), cx);
             return;
         };
         let kind = if cd {
@@ -135,7 +135,7 @@ impl Manager {
         self.ask(Command::Link(Link { kind, mode }), w, cx);
     }
     pub(super) fn send_shell(&mut self, link: Link, cx: &mut Context<Self>) -> Result<()> {
-        let tab = self.tab.upgrade().context("窗格已关闭")?;
+        let tab = self.tab.upgrade().context(i18n::t("窗格已关闭"))?;
         let epoch = self.epoch;
         let reply = tab.update(cx, |t, cx| {
             ensure!(
@@ -145,9 +145,9 @@ impl Manager {
                     && t.frame
                         .as_ref()
                         .is_some_and(|f| f.mode.same_paste_mode(link.mode)),
-                "终端已变化，请重新确认"
+                i18n::t("终端已变化，请重新确认")
             );
-            let session = t.session.as_ref().context("连接已关闭")?;
+            let session = t.session.as_ref().context(i18n::t("连接已关闭"))?;
             let answer = match link.kind {
                 Kind::Start(h) => {
                     let rx = session.integrate(&h, link.mode, true)?;
@@ -156,7 +156,7 @@ impl Manager {
                     rx
                 }
                 Kind::Stop(h) => {
-                    ensure!(t.integration.as_ref() == Some(&h), "联动已变化");
+                    ensure!(t.integration.as_ref() == Some(&h), i18n::t("联动已变化"));
                     let rx = session.integrate(&h, link.mode, false)?;
                     t.integration = None;
                     t.signal = None;
@@ -170,18 +170,20 @@ impl Manager {
             Ok::<_, anyhow::Error>(answer)
         })?;
         self.follow = None;
-        self.status = Some("正在提交到当前终端…".into());
+        self.status = Some(i18n::t("正在提交到当前终端…").into());
         cx.spawn(async move |weak, cx| {
             let result = reply
                 .await
-                .context("连接已关闭，请核对终端状态")
+                .context(i18n::t("连接已关闭，请核对终端状态"))
                 .and_then(|v| v);
             let _ = weak.update(cx, |m, cx| {
                 if m.epoch != epoch {
                     return;
                 }
                 match result {
-                    Ok(()) => m.status = Some("已提交到终端。请在终端核对执行结果。".into()),
+                    Ok(()) => {
+                        m.status = Some(i18n::t("已提交到终端。请在终端核对执行结果。").into())
+                    }
                     Err(err) => m.error = Some(err.to_string()),
                 }
                 cx.notify();
@@ -191,21 +193,25 @@ impl Manager {
         Ok(())
     }
     pub(super) fn shell_view(&self, link: &Link, cx: &mut Context<Self>) -> Div {
-        let mut body = col().flex_1().min_h_0().gap_2().child(
-            div()
-                .text_color(rgb(AMBER))
-                .child("仅在对应 Shell 的空白命令提示符下确认。以下命令将发到当前窗格并执行。"),
-        );
+        let mut body = col()
+            .flex_1()
+            .min_h_0()
+            .gap_2()
+            .child(div().text_color(rgb(AMBER)).child(i18n::t(
+                "仅在对应 Shell 的空白命令提示符下确认。以下命令将发到当前窗格并执行。",
+            )));
         match &link.kind {
             Kind::Start(h) => {
                 body=body.child(row().gap_2().children([Shell::Bash,Shell::Zsh].into_iter().map(|kind|
                     Button::new(if kind==Shell::Bash{"shell-bash"}else{"shell-zsh"},kind.label()).selected(h.shell==kind)
                     .on_click(cx.listener(move|m,_,w,cx|m.shell_dialog(Some(kind),false,w,cx)))
-                ))).child(div().child("只修改当前 Shell 的提示符钩子，跟随远端工作目录，并记录命令耗时与退出码。请勿对不受信任的主机启用。"));
+                ))).child(div().child(i18n::t("只修改当前 Shell 的提示符钩子，跟随远端工作目录，并记录命令耗时与退出码。请勿对不受信任的主机启用。")));
             }
-            Kind::Stop(_) => body = body.child(div().child("停止接收当前 Shell 事件，移除钩子。")),
+            Kind::Stop(_) => {
+                body = body.child(div().child(i18n::t("停止接收当前 Shell 事件，移除钩子。")))
+            }
             Kind::Directory(_) => {
-                body = body.child(div().child("在 Bash 或 zsh 中切换到所选目录。"))
+                body = body.child(div().child(i18n::t("在 Bash 或 zsh 中切换到所选目录。")))
             }
         }
         body.child(

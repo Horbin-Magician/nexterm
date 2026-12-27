@@ -3,19 +3,19 @@ use nexterm_session::manager::Transfer;
 
 fn title(c: &Command) -> &'static str {
     match c {
-        Command::Create(true) => "新建目录",
-        Command::Create(false) => "新建空文件",
-        Command::Rename(_) => "重命名",
-        Command::Mode(_) => "设置远程权限",
-        Command::Delete(_) => "永久删除",
-        Command::Copy(plan) if plan.destination().remote() => "上传到远程目录",
-        Command::Copy(_) => "下载到本地目录",
-        Command::Save => "保存到原文件",
-        Command::SaveAs => "另存到新的远端路径",
-        Command::Discard => "放弃未保存的草稿",
-        Command::Link(_) => "终端命令预览",
-        Command::Limit => "并发传输上限",
-        Command::Bookmarks => "收藏目录",
+        Command::Create(true) => i18n::t("新建目录"),
+        Command::Create(false) => i18n::t("新建空文件"),
+        Command::Rename(_) => i18n::t("重命名"),
+        Command::Mode(_) => i18n::t("设置远程权限"),
+        Command::Delete(_) => i18n::t("永久删除"),
+        Command::Copy(plan) if plan.destination().remote() => i18n::t("上传到远程目录"),
+        Command::Copy(_) => i18n::t("下载到本地目录"),
+        Command::Save => i18n::t("保存到原文件"),
+        Command::SaveAs => i18n::t("另存到新的远端路径"),
+        Command::Discard => i18n::t("放弃未保存的草稿"),
+        Command::Link(_) => i18n::t("终端命令预览"),
+        Command::Limit => i18n::t("并发传输上限"),
+        Command::Bookmarks => i18n::t("收藏目录"),
     }
 }
 fn path(value: String) -> Div {
@@ -54,7 +54,7 @@ impl Manager {
                             .child(d.document.item().path.display()),
                     )
                     .child(caption(readable(d.input.read(cx).text().len() as u64)))
-                    .when(changed, |s| s.child(warning("未保存"))),
+                    .when(changed, |s| s.child(warning(i18n::t("未保存")))),
             )
             .child(div().min_h_0().flex_1().child(d.input.clone()))
             .when_some(d.input.read(cx).edit_error(), |s, e| s.child(warning(e)))
@@ -62,30 +62,32 @@ impl Manager {
                 row()
                     .gap_2()
                     .child(
-                        Button::new("draft-back", "返回")
+                        Button::new("draft-back", i18n::t("返回"))
                             .on_click(cx.listener(|m, _, w, cx| m.back(w, cx))),
                     )
                     .child(div().flex_1())
-                    .child(Button::new("draft-copy", "复制全文").on_click(cx.listener(
-                        |m, _, _, cx| {
-                            if let Some(d) = m.draft.as_ref() {
-                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                    d.input.read(cx).text().into(),
-                                ));
-                                m.status = Some("草稿已复制到系统剪贴板".into());
-                                cx.notify();
-                            }
-                        },
-                    )))
                     .child(
-                        Button::new("draft-as", "另存为")
-                            .disabled_when(busy, "等待保存结果")
+                        Button::new("draft-copy", i18n::t("复制全文")).on_click(cx.listener(
+                            |m, _, _, cx| {
+                                if let Some(d) = m.draft.as_ref() {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        d.input.read(cx).text().into(),
+                                    ));
+                                    m.status = Some(i18n::t("草稿已复制到系统剪贴板").into());
+                                    cx.notify();
+                                }
+                            },
+                        )),
+                    )
+                    .child(
+                        Button::new("draft-as", i18n::t("另存为"))
+                            .disabled_when(busy, i18n::t("等待保存结果"))
                             .on_click(cx.listener(|m, _, w, cx| m.ask(Command::SaveAs, w, cx))),
                     )
                     .child(
-                        Button::new("draft-save", "保存")
+                        Button::new("draft-save", i18n::t("保存"))
                             .primary(true)
-                            .disabled_when(busy || !changed, "没有待保存的修改")
+                            .disabled_when(busy || !changed, i18n::t("没有待保存的修改"))
                             .on_click(cx.listener(|m, _, w, cx| m.ask(Command::Save, w, cx))),
                     ),
             )
@@ -150,10 +152,10 @@ impl Manager {
                 row()
                     .gap_2()
                     .child(
-                        Button::new("report-close", "返回目录")
+                        Button::new("report-close", i18n::t("返回目录"))
                             .on_click(cx.listener(|m, _, w, cx| m.back(w, cx))),
                     )
-                    .child(caption("点击一行可复制完整路径和结果")),
+                    .child(caption(i18n::t("点击一行可复制完整路径和结果"))),
             )
     }
     fn preview(&self, plan: &Plan, cx: &mut Context<Self>) -> Div {
@@ -166,9 +168,9 @@ impl Manager {
             .flex_1()
             .min_h_0()
             .gap_2()
-            .child(full_line("目标目录", plan.destination()))
-            .child(caption(format!(
-                "共 {} 项   {}   预计跳过或失败 {skipped} 项。合并目录，保留同名文件。",
+            .child(full_line(i18n::t("目标目录"), plan.destination()))
+            .child(caption(i18n::fmt!(
+                "共 {} 项   {}   预计跳过或失败 {skipped} 项。合并目录，保留同名文件。", "{} items   {}   {skipped} may fail or be skipped. Folders merge and existing files stay intact.",
                 plan.steps().len(),
                 readable(plan.size())
             )))
@@ -223,15 +225,15 @@ impl Manager {
             .gap_2()
             .flex_1()
             .min_h_0()
-            .when_some(current, |s, p| s.child(full_line("当前目录", &p)))
+            .when_some(current, |s, p| s.child(full_line(i18n::t("当前目录"), &p)))
             .child(
                 row().child(
                     Button::new(
                         "favorite-toggle",
                         if active {
-                            "取消收藏"
+                            i18n::t("取消收藏")
                         } else {
-                            "收藏当前目录"
+                            i18n::t("收藏当前目录")
                         },
                     )
                     .on_click(cx.listener(|m, _, _, cx| m.bookmark(cx))),
@@ -274,23 +276,23 @@ impl Manager {
                 .child(title(cmd)),
         );
         let sheet=match cmd{
-            Command::Create(_)=>sheet.when_some(self.sides[self.side].location(),|s,p|s.child(full_line("所在目录",&p))),
-            Command::Rename(i)=>sheet.child(full_line("原路径",&i.path)),
-            Command::Mode(i)=>sheet.child(full_line("设置普通权限位，特殊位将被移除",&i.path)).child(caption(detail(i))),
-            Command::Delete(items)=>sheet.child(warning("永久删除文件和空目录，无法撤销。非空目录和链接会保留。"))
-                .child(caption(format!("{}   将处理 {} 项",if self.side==0{"本机"}else{&self.peer},items.len())))
+            Command::Create(_)=>sheet.when_some(self.sides[self.side].location(),|s,p|s.child(full_line(i18n::t("所在目录"),&p))),
+            Command::Rename(i)=>sheet.child(full_line(i18n::t("原路径"),&i.path)),
+            Command::Mode(i)=>sheet.child(full_line(i18n::t("设置普通权限位，特殊位将被移除"),&i.path)).child(caption(detail(i))),
+            Command::Delete(items)=>sheet.child(warning(i18n::t("永久删除文件和空目录，无法撤销。非空目录和链接会保留。")))
+                .child(caption(i18n::fmt!("{}   将处理 {} 项", "{}   {} items to process",if self.side==0{i18n::t("本机")}else{&self.peer},items.len())))
                 .child(col().id("delete-items").overflow_y_scroll().flex_1().min_h_0().gap_1().children(items.iter().map(|item|path(item.path.display())))),
             Command::Copy(p)=>sheet.child(self.preview(p,cx)),
             Command::Save|Command::SaveAs|Command::Discard=>sheet
-                .when_some(self.draft.as_ref(),|s,d|s.child(full_line("当前路径",&d.document.item().path)))
+                .when_some(self.draft.as_ref(),|s,d|s.child(full_line(i18n::t("当前路径"),&d.document.item().path)))
                 .child(warning(match cmd{
-                    Command::Save=>"保存前再次核对内容。会把原件改名保留在同目录，再发布新文件。两步之间原路径会短暂不可用。",
-                    Command::SaveAs=>"不会覆盖已有条目。成功后编辑器切换到新文件。",
-                    _=>"未保存的内容将从此窗格中清除。",
+                    Command::Save=>i18n::t("保存前再次核对内容。会把原件改名保留在同目录，再发布新文件。两步之间原路径会短暂不可用。"),
+                    Command::SaveAs=>i18n::t("不会覆盖已有条目。成功后编辑器切换到新文件。"),
+                    _=>i18n::t("未保存的内容将从此窗格中清除。"),
                 })),
             Command::Link(link)=>sheet.child(self.shell_view(link,cx)),
             Command::Bookmarks=>sheet.child(self.choices(cx)),
-            Command::Limit=>sheet.child(caption("所有会话共用 1–16 个传输位置。调低时等待现有任务完成。")),
+            Command::Limit=>sheet.child(caption(i18n::t("所有会话共用 1–16 个传输位置。调低时等待现有任务完成。"))),
         };
         sheet
             .when_some(dialog.field.as_ref(), |s, f| s.child(f.clone()))
@@ -308,7 +310,7 @@ impl Manager {
                 row()
                     .gap_2()
                     .child(
-                        Button::new("manager-back", "返回")
+                        Button::new("manager-back", i18n::t("返回"))
                             .on_click(cx.listener(|m, _, w, cx| m.back(w, cx))),
                     )
                     .when(!matches!(cmd, Command::Bookmarks), |s| {
@@ -320,9 +322,9 @@ impl Manager {
                             }))
                             .child(
                                 (if danger {
-                                    Button::new("manager-confirm", "确认并继续").danger()
+                                    Button::new("manager-confirm", i18n::t("确认并继续")).danger()
                                 } else {
-                                    Button::new("manager-confirm", "确认").primary(true)
+                                    Button::new("manager-confirm", i18n::t("确认")).primary(true)
                                 })
                                 .on_click(cx.listener(|p, _, w, cx| p.confirm(w, cx))),
                             )

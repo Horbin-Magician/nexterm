@@ -194,9 +194,17 @@ impl Workspace {
             }
         }
         let title = match request.target.as_deref() {
-            Some([_]) => "关闭当前窗格？".to_owned(),
-            Some(ids) => format!("关闭此标签中的 {} 个窗格？", ids.len()),
-            None => format!("关闭本窗口中的全部 {} 个窗格？", self.tabs.len()),
+            Some([_]) => i18n::t("关闭当前窗格？").to_owned(),
+            Some(ids) => i18n::fmt!(
+                "关闭此标签中的 {} 个窗格？",
+                "Close all {} panes in this tab?",
+                ids.len()
+            ),
+            None => i18n::fmt!(
+                "关闭本窗口中的全部 {} 个窗格？",
+                "Close all {} panes in this window?",
+                self.tabs.len()
+            ),
         };
         let mut details = request.focus.body("close-details");
         for tab in &self.tabs {
@@ -211,11 +219,10 @@ impl Workspace {
             let count = t.files.outstanding();
             let mut target = endpoint::target(t.id, &t.target.profile);
             if count > 0 {
-                target = target.child(
-                    div()
-                        .text_color(rgb(SUBTLE))
-                        .child(format!("{count} 个传输或排队任务")),
-                );
+                target = target.child(div().text_color(rgb(SUBTLE)).child(i18n::fmt!(
+                    "{count} 个传输或排队任务",
+                    "{count} active or queued transfers"
+                )));
             }
             if t.files.needs_decision()
                 && let Some(r) = &t.files.report
@@ -235,7 +242,7 @@ impl Workspace {
                         s.child(
                             div()
                                 .text_color(rgb(AMBER))
-                                .child(format!("临时文件  {path}")),
+                                .child(i18n::fmt!("临时文件  {path}", "Temporary file  {path}")),
                         )
                     });
             }
@@ -243,26 +250,30 @@ impl Workspace {
         }
         if self.ops.risk(request.target.as_deref()) {
             details=details.child(div().text_color(rgb(AMBER)).child(if request.target.is_none(){
-                "关闭窗口将停止独立隧道、取消排队任务并请求停止运行项。远程进程可能仍在运行。"
-            }else{"批量任务仍在使用此连接。关闭后部分任务结果可能未知。"}));
+                i18n::t("关闭窗口将停止独立隧道、取消排队任务并请求停止运行项。远程进程可能仍在运行。")
+            }else{i18n::t("批量任务仍在使用此连接。关闭后部分任务结果可能未知。")}));
         }
         let message = if committing {
-            "已进入提交阶段的文件将等待确认。其余任务会取消，已提交的文件会保留。".to_owned()
+            i18n::t("已进入提交阶段的文件将等待确认。其余任务会取消，已提交的文件会保留。")
+                .to_owned()
         } else if jobs > 0 {
-            format!("将取消 {jobs} 个传输或排队任务，并等待临时文件清理。已完成的文件会保留。")
+            i18n::fmt!(
+                "将取消 {jobs} 个传输或排队任务，并等待临时文件清理。已完成的文件会保留。",
+                "Cancel {jobs} active or queued transfers and wait for cleanup. Completed files stay intact."
+            )
         } else {
-            "关闭后无法恢复终端回看和传输记录。".to_owned()
+            i18n::t("关闭后无法恢复终端回看和传输记录。").to_owned()
         };
         let label = if committing {
-            "等待提交并关闭"
+            i18n::t("等待提交并关闭")
         } else if jobs > 0 {
-            "取消传输并关闭"
+            i18n::t("取消传输并关闭")
         } else {
-            "确认关闭"
+            i18n::t("确认关闭")
         };
         let actions = decision::actions()
             .child(
-                Button::new("return-from-close", "返回")
+                Button::new("return-from-close", i18n::t("返回"))
                     .glyph("back")
                     .focused(request.focus.selected(false))
                     .on_click(cx.listener(|ui, _, w, cx| ui.answer_close(false, w, cx))),
@@ -284,7 +295,7 @@ impl Workspace {
                             div()
                                 .flex_shrink_0()
                                 .text_color(rgb(AMBER))
-                                .child("尚未保存的会话设置将丢失。"),
+                                .child(i18n::t("尚未保存的会话设置将丢失。")),
                         )
                     },
                 )
@@ -293,7 +304,7 @@ impl Workspace {
                         div()
                             .flex_shrink_0()
                             .text_color(rgb(AMBER))
-                            .child("关闭将丢失核对路径或同名选择，建议先返回处理。"),
+                            .child(i18n::t("关闭将丢失核对路径或同名选择，建议先返回处理。")),
                     )
                 })
                 .child(details)

@@ -38,10 +38,10 @@ impl Columns {
             .bg(rgb(PANEL))
             .text_size(px(metrics::META))
             .text_color(rgb(SUBTLE))
-            .child(div().flex_1().child("文件与远程路径"))
-            .child(div().w(px(self.owner)).child("标签与主机"))
-            .child(div().w(px(self.status)).child("状态与进度"))
-            .child(row().w(px(ACTIONS)).justify_end().child("操作"))
+            .child(div().flex_1().child(i18n::t("文件与远程路径")))
+            .child(div().w(px(self.owner)).child(i18n::t("标签与主机")))
+            .child(div().w(px(self.status)).child(i18n::t("状态与进度")))
+            .child(row().w(px(ACTIONS)).justify_end().child(i18n::t("操作")))
     }
 }
 
@@ -107,8 +107,9 @@ impl Workspace {
             .w(px(columns.owner))
             .flex_shrink_0()
             .cursor_pointer()
-            .tooltip(hint(format!(
+            .tooltip(hint(i18n::fmt!(
                 "进入 #{}   {}   ·   {}",
+                "Go to #{}   {}   ·   {}",
                 t.id.0,
                 profile.name,
                 endpoint::full(profile)
@@ -196,19 +197,21 @@ impl Workspace {
                 Button::icon("queue-details", "info")
                     .queue(key.job.0)
                     .focused(focused && self.queue.focus == Focus::Command(Action::Details))
-                    .disabled_when(t.blocked(), "正在关闭标签")
+                    .disabled_when(t.blocked(), i18n::t("正在关闭标签"))
                     .on_click(
                         cx.listener(move |d, _, w, cx| d.queue_action(key, Action::Details, w, cx)),
                     )
                     .map(smoke_target!(QueueAction(key, Action::Details)))
-                    .when(!t.blocked(), |s| s.tooltip(hint("查看完整路径与任务详情"))),
+                    .when(!t.blocked(), |s| {
+                        s.tooltip(hint(i18n::t("查看完整路径与任务详情")))
+                    }),
             )
             .when_some(entry.action, |s, action| {
                 let (label, glyph) = match action {
-                    Action::Cancel => ("取消", "close"),
-                    Action::Retry => ("重试", "refresh"),
-                    Action::Visit if t.phase == Phase::Closed => ("查看", "arrow"),
-                    Action::Visit => ("处理", "arrow"),
+                    Action::Cancel => (i18n::t("取消"), "close"),
+                    Action::Retry => (i18n::t("重试"), "refresh"),
+                    Action::Visit if t.phase == Phase::Closed => (i18n::t("查看"), "arrow"),
+                    Action::Visit => (i18n::t("处理"), "arrow"),
                     Action::Details => unreachable!(),
                 };
                 s.child(
@@ -228,16 +231,16 @@ impl Workspace {
     fn queue_title(&self, clear: Vec<Key>, columns: Columns, cx: &Context<Self>) -> Div {
         let n = clear.len();
         columns.row().h(px(metrics::QUEUE_HEADER)).flex_shrink_0()
-            .child(div().text_size(px(metrics::PAGE_TITLE)).font_weight(FontWeight::SEMIBOLD).child("传输队列"))
-            .child(div().text_size(px(metrics::META)).text_color(rgb(SUBTLE)).child(format!("{} 个标签",self.tabs.len())))
+            .child(div().text_size(px(metrics::PAGE_TITLE)).font_weight(FontWeight::SEMIBOLD).child(i18n::t("传输队列")))
+            .child(div().text_size(px(metrics::META)).text_color(rgb(SUBTLE)).child(i18n::fmt!("{} 个标签", "{} tabs",self.tabs.len())))
             .child(row().flex_1().min_w_0().justify_end().when(n>0,|s|s.child(
-                div().text_size(px(metrics::META)).text_color(rgb(SUBTLE)).child("全部标签，含普通失败，保留冲突和待核对项"))))
-            .child(Button::new("clear-history","清除").glyph("trash").compact().ghost()
-                .focused(self.queue.focus==Focus::Clear).disabled_when(n==0,"没有可清除的记录")
+                div().text_size(px(metrics::META)).text_color(rgb(SUBTLE)).child(i18n::t("全部标签，含普通失败，保留冲突和待核对项")))))
+            .child(Button::new("clear-history",i18n::t("清除")).glyph("trash").compact().ghost()
+                .focused(self.queue.focus==Focus::Clear).disabled_when(n==0,i18n::t("没有可清除的记录"))
                 .on_click(cx.listener(move |ui,_,_,cx|ui.clear_queue(&clear,cx)))
-                .child(format!("{n} 条记录"))
-                .when(n>0,|s|s.tooltip(hint("跨筛选、跨标签清除成功、失败、取消和跳过的记录，保留冲突与待核对项。不会删除文件。"))))
-            .child(Button::new("close-queue","返回").glyph("back").compact()
+                .child(i18n::fmt!("{n} 条记录", "{n} records"))
+                .when(n>0,|s|s.tooltip(hint(i18n::t("跨筛选、跨标签清除成功、失败、取消和跳过的记录，保留冲突与待核对项。不会删除文件。")))))
+            .child(Button::new("close-queue",i18n::t("返回")).glyph("back").compact()
                 .focused(self.queue.focus==Focus::Back).on_click(cx.listener(|d,_,w,cx|d.toggle_queue(w,cx))))
     }
 
@@ -269,7 +272,7 @@ impl Workspace {
                         },
                         |s| s.hover(|s| s.bg(rgb(RAISED))),
                     )
-                    .child(name)
+                    .child(i18n::t(name))
                     .child(
                         div()
                             .text_size(px(metrics::META))
@@ -315,9 +318,9 @@ impl Workspace {
                     .text_color(rgb(SUBTLE))
                     .child(icon("queue", MUTED, 24.))
                     .child(if counts[0] == 0 {
-                        "还没有文件传输"
+                        i18n::t("还没有文件传输")
                     } else {
-                        "没有符合条件的任务"
+                        i18n::t("没有符合条件的任务")
                     }),
             );
         } else {
@@ -337,18 +340,24 @@ impl Workspace {
             );
         }
         let guide = if self.queue.copied.is_some() {
-            "已复制路径    ·    Esc 返回"
+            i18n::t("已复制路径    ·    Esc 返回")
         } else if matches!(self.queue.focus, Focus::Back | Focus::Clear) {
-            "← → 选择返回或清除    空格 执行    Tab 切换操作组    Esc 返回"
+            i18n::t("← → 选择返回或清除    空格 执行    Tab 切换操作组    Esc 返回")
         } else if let Focus::Command(action) = self.queue.focus {
             match action {
-                Action::Details => "已聚焦详情    ← → 切换操作    空格 查看完整路径    Esc 返回",
-                _ => "← → 切换操作    空格 执行已聚焦的操作    Enter 前往所属标签    Esc 返回",
+                Action::Details => {
+                    i18n::t("已聚焦详情    ← → 切换操作    空格 查看完整路径    Esc 返回")
+                }
+                _ => i18n::t(
+                    "← → 切换操作    空格 执行已聚焦的操作    Enter 前往所属标签    Esc 返回",
+                ),
             }
         } else if self.queue.focus == Focus::Rows {
-            "↑ ↓ 选择任务    Enter 前往所属标签    Tab 聚焦操作    Esc 返回"
+            i18n::t("↑ ↓ 选择任务    Enter 前往所属标签    Tab 聚焦操作    Esc 返回")
         } else {
-            "← → 筛选    ↑ ↓ 选择任务    Enter 前往所属标签    Tab 切换操作组    空格 执行    Esc 返回"
+            i18n::t(
+                "← → 筛选    ↑ ↓ 选择任务    Enter 前往所属标签    Tab 切换操作组    空格 执行    Esc 返回",
+            )
         };
         base.child(
             row()

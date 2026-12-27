@@ -46,7 +46,7 @@ impl Location {
             Self::Remote(p) => Ok(Self::Remote(remote_child(p, name)?)),
             Self::Local(p) => {
                 validate_local_name(name)?;
-                ensure!(name.len() <= 255, "本地文件名过长");
+                ensure!(name.len() <= 255, i18n::t("本地文件名过长"));
                 Ok(Self::Local(p.join(name)))
             }
         }
@@ -58,13 +58,13 @@ impl Location {
                     && !path.contains(char::is_control)
                     && !path.contains('\\')
                     && (path == "/" || path[1..].split('/').all(|s| !matches!(s, "" | "." | ".."))),
-                "远程路径需要规范绝对路径"
+                i18n::t("远程路径需要规范绝对路径")
             ),
             Self::Local(path) => ensure!(
                 path.is_absolute()
                     && path.to_str().is_some_and(|p| !p.contains(char::is_control))
                     && !path.components().any(|c| matches!(c, Component::ParentDir)),
-                "请选择有效的本地绝对路径"
+                i18n::t("请选择有效的本地绝对路径")
             ),
         }
         Ok(())
@@ -215,17 +215,20 @@ impl Work<'_> {
     pub(super) async fn directory(&self, input: Location) -> Result<Location> {
         let path = match input {
             Location::Remote(path) => {
-                ensure!(!path.contains(char::is_control), "路径包含控制字符");
+                ensure!(
+                    !path.contains(char::is_control),
+                    i18n::t("路径包含控制字符")
+                );
                 let canonical = self
                     .sftp
                     .canonicalize(&path)
                     .await?
                     .into_string()
-                    .map_err(|_| anyhow::anyhow!("远程路径不是 UTF-8"))?;
+                    .map_err(|_| anyhow::anyhow!(i18n::t("远程路径不是 UTF-8")))?;
                 Location::Remote(canonical)
             }
             Location::Local(path) => {
-                ensure!(path.is_absolute(), "请输入本地绝对路径");
+                ensure!(path.is_absolute(), i18n::t("请输入本地绝对路径"));
                 Location::Local(fs::canonicalize(path).await?)
             }
         };
@@ -233,25 +236,28 @@ impl Work<'_> {
             self.stat(&path)
                 .await?
                 .is_some_and(|m| m.kind == EntryKind::Folder),
-            "目录不可用"
+            i18n::t("目录不可用")
         );
         Ok(path)
     }
     pub(super) async fn check_parent(&self, path: &Location) -> Result<()> {
         path.validate()?;
-        ensure!(!path.name().is_empty(), "不能修改根目录");
-        let parent = path.parent().context("缺少父目录")?;
+        ensure!(!path.name().is_empty(), i18n::t("不能修改根目录"));
+        let parent = path.parent().context(i18n::t("缺少父目录"))?;
         let canonical = self.directory(parent.clone()).await?;
-        ensure!(canonical == parent, "父目录已被替换或重定向");
+        ensure!(canonical == parent, i18n::t("父目录已被替换或重定向"));
         Ok(())
     }
     pub(super) async fn verify(&self, item: &Item) -> Result<()> {
         self.check_parent(&item.path).await?;
-        ensure!(item.kind != EntryKind::Other, "默认不操作链接或特殊文件");
+        ensure!(
+            item.kind != EntryKind::Other,
+            i18n::t("默认不操作链接或特殊文件")
+        );
         let current = self.stat(&item.path).await?;
         ensure!(
             current.as_ref() == Some(item),
-            "文件属性已变化，请刷新后重试"
+            i18n::t("文件属性已变化，请刷新后重试")
         );
         self.check()
     }
@@ -264,7 +270,10 @@ impl Work<'_> {
                 let mut stream = fs::read_dir(path).await?;
                 while let Some(entry) = stream.next_entry().await? {
                     self.check()?;
-                    ensure!(items.len() < MAX_NODES, "目录超过 16384 项，请缩小范围");
+                    ensure!(
+                        items.len() < MAX_NODES,
+                        i18n::t("目录超过 16384 项，请缩小范围")
+                    );
                     let child = Location::Local(entry.path());
                     if child.validate().is_err() {
                         skipped += 1;
@@ -279,7 +288,10 @@ impl Work<'_> {
             Location::Remote(path) => {
                 for entry in self.sftp.read_dir(path).await? {
                     self.check()?;
-                    ensure!(items.len() < MAX_NODES, "目录超过 16384 项，请缩小范围");
+                    ensure!(
+                        items.len() < MAX_NODES,
+                        i18n::t("目录超过 16384 项，请缩小范围")
+                    );
                     let Some(child) = entry
                         .file_name()
                         .into_string()
@@ -303,7 +315,7 @@ impl Work<'_> {
     }
     pub(super) async fn search(&self, root: Location, query: String) -> Result<Listing> {
         let query = query.trim().to_lowercase();
-        ensure!(!query.is_empty(), "请填写搜索关键词");
+        ensure!(!query.is_empty(), i18n::t("请填写搜索关键词"));
         let directory = self.directory(root).await?;
         let mut queue = VecDeque::from([(directory.clone(), 0)]);
         let mut items = Vec::new();
@@ -320,7 +332,10 @@ impl Work<'_> {
                 continue;
             }
             visited += children.items.len();
-            ensure!(visited <= MAX_NODES, "搜索已达到 16384 项上限，请缩小范围");
+            ensure!(
+                visited <= MAX_NODES,
+                i18n::t("搜索已达到 16384 项上限，请缩小范围")
+            );
             skipped += children.skipped;
             for child in children.items {
                 if child.kind == EntryKind::Folder {
@@ -351,7 +366,10 @@ impl Work<'_> {
     pub(super) async fn create(&self, path: &Location, folder: bool) -> Result<()> {
         crate::recovery::publish(async {
             self.check_parent(path).await?;
-            ensure!(self.stat(path).await?.is_none(), "已有同名项，未覆盖");
+            ensure!(
+                self.stat(path).await?.is_none(),
+                i18n::t("已有同名项，未覆盖")
+            );
             self.check()?;
             match path {
                 Location::Local(p) if folder => fs::create_dir(p).await?,
@@ -387,9 +405,12 @@ impl Work<'_> {
             let path = item
                 .path
                 .parent()
-                .context("不可重命名根目录")?
+                .context(i18n::t("不可重命名根目录"))?
                 .child(name)?;
-            ensure!(self.stat(&path).await?.is_none(), "已有同名项，未覆盖");
+            ensure!(
+                self.stat(&path).await?.is_none(),
+                i18n::t("已有同名项，未覆盖")
+            );
             self.check()?;
             match (&item.path, &path) {
                 (Location::Local(from), Location::Local(to)) => {
@@ -400,7 +421,7 @@ impl Work<'_> {
                 (Location::Remote(from), Location::Remote(to)) => {
                     self.sftp.rename(from, to).await.map_err(uncertain)?
                 }
-                _ => bail!("无法跨端重命名"),
+                _ => bail!(i18n::t("无法跨端重命名")),
             }
             Ok(path)
         })
@@ -425,10 +446,10 @@ impl Work<'_> {
     }
     pub(super) async fn change_mode(&self, item: &Item, bits: u32) -> Result<()> {
         crate::recovery::publish(async {
-            ensure!(bits <= 0o777, "请输入 000–777 的八进制权限");
+            ensure!(bits <= 0o777, i18n::t("请输入 000–777 的八进制权限"));
             self.verify(item).await?;
             let Location::Remote(path) = &item.path else {
-                bail!("chmod 仅支持远端条目")
+                bail!(i18n::t("chmod 仅支持远端条目"))
             };
             let mut attrs = FileAttributes::empty();
             attrs.permissions = Some(bits);
@@ -440,7 +461,7 @@ impl Work<'_> {
                 self.stat(&item.path)
                     .await?
                     .is_some_and(|m| m.mode == Some(bits)),
-                "服务器未应用指定权限，请刷新核对"
+                i18n::t("服务器未应用指定权限，请刷新核对")
             );
             Ok(())
         })

@@ -12,9 +12,11 @@ use crate::{Collision, FailureKind, FileTicket, Operation, remote_child, validat
 const MAX_COPIES: usize = 100;
 
 pub(super) fn parts(remote: &str) -> Result<(&str, &str)> {
-    let (dir, name) = remote.rsplit_once('/').context("需要远程绝对路径")?;
+    let (dir, name) = remote
+        .rsplit_once('/')
+        .context(i18n::t("需要远程绝对路径"))?;
     let dir = if dir.is_empty() { "/" } else { dir };
-    ensure!(remote_child(dir, name)? == remote, "远程路径无效");
+    ensure!(remote_child(dir, name)? == remote, i18n::t("远程路径无效"));
     Ok((dir, name))
 }
 
@@ -22,7 +24,7 @@ pub(super) async fn remote_exists(sftp: &SftpSession, path: &str) -> Result<bool
     match sftp.symlink_metadata(path).await {
         Err(Error::Status(s)) if s.status_code == StatusCode::NoSuchFile => Ok(false),
         Ok(_) => Ok(true), // Includes directories and dangling links.
-        Err(e) => Err(e).context("无法检查远程目标"),
+        Err(e) => Err(e).context(i18n::t("无法检查远程目标")),
     }
 }
 
@@ -30,7 +32,7 @@ async fn local_exists(path: &Path) -> Result<bool> {
     match fs::symlink_metadata(path).await {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
         Ok(_) => Ok(true),
-        Err(e) => Err(e).context("无法检查本地目标"),
+        Err(e) => Err(e).context(i18n::t("无法检查本地目标")),
     }
 }
 
@@ -79,7 +81,7 @@ pub(super) async fn resolve(
             let name = local
                 .file_name()
                 .and_then(|v| v.to_str())
-                .context("本地文件名无效")?;
+                .context(i18n::t("本地文件名无效"))?;
             validate_local_name(name)?;
             if collision == Collision::Ask {
                 ensure!(!local_exists(local).await?, FailureKind::Conflict);
@@ -94,9 +96,10 @@ pub(super) async fn resolve(
                 }
             }
         }
-        Operation::List(_) => bail!("需要传输目标"),
+        Operation::List(_) => bail!(i18n::t("需要传输目标")),
     }
-    Err(anyhow::Error::new(FailureKind::Conflict)).context("副本编号已用完，请另存为其他名称")
+    Err(anyhow::Error::new(FailureKind::Conflict))
+        .context(i18n::t("副本编号已用完，请另存为其他名称"))
 }
 
 #[cfg(test)]

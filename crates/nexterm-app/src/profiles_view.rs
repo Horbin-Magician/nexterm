@@ -39,19 +39,19 @@ impl Workspace {
         let deleting = action == Navigation::Delete;
         let (title, label, message) = match action {
             Navigation::Delete => (
-                "删除保存的会话？",
-                "确认删除",
-                "仅删除这条配置。已打开的连接、私钥文件和已知主机记录都会保留。",
+                i18n::t("删除保存的会话？"),
+                i18n::t("确认删除"),
+                i18n::t("仅删除这条配置。已打开的连接、私钥文件和已知主机记录都会保留。"),
             ),
             Navigation::Quit => (
-                "放弃未保存的更改并退出？",
-                "放弃并退出",
-                "当前编辑不会保存。退出前仍会检查打开的连接和文件任务。",
+                i18n::t("放弃未保存的更改并退出？"),
+                i18n::t("放弃并退出"),
+                i18n::t("当前编辑不会保存。退出前仍会检查打开的连接和文件任务。"),
             ),
             _ => (
-                "放弃未保存的更改？",
-                "放弃更改",
-                "当前编辑不会保存。已打开的连接将继续使用原来的目标。",
+                i18n::t("放弃未保存的更改？"),
+                i18n::t("放弃更改"),
+                i18n::t("当前编辑不会保存。已打开的连接将继续使用原来的目标。"),
             ),
         };
         let mut details = p.decision.body("profile-decision-details");
@@ -65,14 +65,14 @@ impl Workspace {
         } else {
             let name = p.editor.name.read(cx).text();
             details = details.child(div().child(if name.is_empty() {
-                "新建会话".to_owned()
+                i18n::t("新建会话").to_owned()
             } else {
                 name.to_owned()
             }));
         }
         let actions = decision::actions()
             .child(
-                Button::new("cancel-change", "取消")
+                Button::new("cancel-change", i18n::t("取消"))
                     .glyph("close")
                     .focused(p.decision.selected(false))
                     .on_click(cx.listener(|ui, _, w, cx| ui.cancel_navigation(w, cx))),

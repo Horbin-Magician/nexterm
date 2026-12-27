@@ -24,7 +24,7 @@ impl Tab {
             return;
         }
         if self.target.profile.host.is_empty() {
-            self.terminal_notice("配置缺失，请在工作空间中选择会话", cx);
+            self.terminal_notice(i18n::t("配置缺失，请在工作空间中选择会话"), cx);
             return;
         }
         self.files.leave_tools();
@@ -58,9 +58,9 @@ impl Tab {
         if target.ask_secret && secret.is_empty() {
             self.retry_error = Some(
                 if target.profile.auth == Method::Key {
-                    "请重新输入私钥口令"
+                    i18n::t("请重新输入私钥口令")
                 } else {
-                    "请重新输入密码"
+                    i18n::t("请重新输入密码")
                 }
                 .to_string(),
             );
@@ -93,27 +93,29 @@ impl Tab {
         let profile = &target.profile;
         let active = self.session.is_some();
         let message = if self.local.is_some() {
-            "将结束当前本地进程并重新启动，未保存的内容可能丢失。".into()
+            i18n::t("将结束当前本地进程并重新启动，未保存的内容可能丢失。").into()
         } else if self.files.committing() {
-            format!(
+            i18n::fmt!(
                 "将等待当前文件提交，取消 {} 项排队任务，再重新连接。",
+                "Wait for the current file commit, cancel {} queued tasks and reconnect.",
                 self.files.waiting_count()
             )
         } else if self.files.busy() {
-            format!(
+            i18n::fmt!(
                 "将取消此标签中传输和排队的 {} 项任务，再重新连接。已提交的文件会保留。",
+                "Cancel {} transfers and queued tasks in this tab, then reconnect. Committed files stay intact.",
                 self.files.outstanding()
             )
         } else if active {
-            "确认后会断开当前终端，建立新的 SSH 连接。".to_owned()
+            i18n::t("确认后会断开当前终端，建立新的 SSH 连接。").to_owned()
         } else {
-            "新连接会重新核验主机密钥，之前的命令不会重发。".to_owned()
+            i18n::t("新连接会重新核验主机密钥，之前的命令不会重发。").to_owned()
         };
         let label = match profile.auth {
             Method::Agent | Method::Interactive => "",
-            Method::Password => "密码",
-            Method::Key if target.ask_secret => "私钥口令",
-            Method::Key => "私钥口令（可选）",
+            Method::Password => i18n::t("密码"),
+            Method::Key if target.ask_secret => i18n::t("私钥口令"),
+            Method::Key => i18n::t("私钥口令（可选）"),
         };
         let [cancel_focus, confirm_focus] = &self.retry_actions;
         let details = self
@@ -129,20 +131,18 @@ impl Tab {
                     .child(message),
             )
             .when(self.files.needs_decision(), |s| {
-                s.child(
-                    div()
-                        .text_color(rgb(AMBER))
-                        .child("重连后仍需核对文件任务，未确认的传输不会自动重试。"),
-                )
+                s.child(div().text_color(rgb(AMBER)).child(i18n::t(
+                    "重连后仍需核对文件任务，未确认的传输不会自动重试。",
+                )))
             });
         let action = if self.files.committing() {
-            "等待提交并重连"
+            i18n::t("等待提交并重连")
         } else if self.files.busy() {
-            "取消传输并重连"
+            i18n::t("取消传输并重连")
         } else if active {
-            "断开并重连"
+            i18n::t("断开并重连")
         } else {
-            "重连"
+            i18n::t("重连")
         };
         let confirm = Button::new("confirm-retry", action)
             .glyph("refresh")
@@ -153,7 +153,7 @@ impl Tab {
             confirm.primary(!active)
         };
         col().size_full().items_center().justify_center().child(
-            decision::panel("retry-title", 456., "refresh", ACCENT, "重新连接")
+            decision::panel("retry-title", 456., "refresh", ACCENT, i18n::t("重新连接"))
                 .child(details)
                 .when(self.local.is_none() && profile.auth.accepts_secret(), |s| {
                     s.child(form::labeled(label, &self.retry_secret, false, w, cx).flex_shrink_0())
@@ -167,7 +167,7 @@ impl Tab {
                                 .flex_shrink_0()
                                 .text_size(px(metrics::META))
                                 .text_color(rgb(MUTED))
-                                .child("Enter 确认重连    Tab 切换操作    Esc 取消"),
+                                .child(i18n::t("Enter 确认重连    Tab 切换操作    Esc 取消")),
                         )
                     },
                 )
@@ -177,7 +177,7 @@ impl Tab {
                     decision::actions()
                         .child(
                             div().track_focus(cancel_focus).child(
-                                Button::new("cancel-retry", "取消")
+                                Button::new("cancel-retry", i18n::t("取消"))
                                     .focused(cancel_focus.is_focused(w))
                                     .on_click(
                                         cx.listener(|ui, _, w, cx| ui.answer_retry(false, w, cx)),

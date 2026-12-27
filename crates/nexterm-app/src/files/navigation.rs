@@ -125,7 +125,7 @@ pub(super) fn parent(path: &str) -> &str {
 pub(super) fn address(base: &str, value: &str) -> Result<String> {
     ensure!(
         !value.is_empty() && !value.contains(char::is_control) && !value.contains('\\'),
-        "请输入有效的远程路径，使用 / 分隔目录"
+        i18n::t("请输入有效的远程路径，使用 / 分隔目录")
     );
     Ok(if value == "~" {
         ".".to_string()

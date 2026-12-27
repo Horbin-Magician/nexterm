@@ -262,7 +262,7 @@ impl Workspace {
         } else {
             View::Health
         };
-        let filter = field(cx, 1, "输入筛选条件", "");
+        let filter = field(cx, 1, i18n::t("输入筛选条件"), "");
         cx.subscribe(&filter, |d, _, _: &Edited, cx| {
             if let Some(e) = d.ops_mut() {
                 e.page = 0;
@@ -276,15 +276,15 @@ impl Workspace {
             view,
             step: Step::Home,
             note: None,
-            seconds: field(cx, 2, "秒", &seconds.to_string()),
+            seconds: field(cx, 2, i18n::t("秒"), &seconds.to_string()),
             filter,
             sort: health::Sort::Cpu,
             reverse: true,
             page: 0,
             tunnel: forwards::Form::new(cx),
             selection: vec![],
-            parallel: field(cx, 1, "并发", "3"),
-            deadline: field(cx, 2, "秒", "30"),
+            parallel: field(cx, 1, i18n::t("并发"), "3"),
+            deadline: field(cx, 2, i18n::t("秒"), "30"),
             stop_early: true,
             body: Field::multiline(cx, 3, ""),
             journal: None,
@@ -354,7 +354,7 @@ impl Workspace {
     }
     pub(super) fn ops_view(&self, e: &Editor, _w: &Window, cx: &Context<Self>) -> Div {
         let home = matches!(e.step, Step::Home);
-        decision::panel("ops-title", 860., "activity", ACCENT, "运维中心")
+        decision::panel("ops-title", 860., "activity", ACCENT, i18n::t("运维中心"))
             .h(relative(0.9))
             .gap_2()
             .child(
@@ -362,9 +362,9 @@ impl Workspace {
                     .gap_1()
                     .flex_wrap()
                     .children(VIEWS.iter().map(|&(view, id, title)| {
-                        btn(id, title)
+                        btn(id, i18n::t(title))
                             .selected(view == e.view)
-                            .disabled_when(!home, "请先完成或返回当前操作")
+                            .disabled_when(!home, i18n::t("请先完成或返回当前操作"))
                             .on_click(cx.listener(move |d, _, w, cx| d.ops_switch(view, w, cx)))
                     })),
             )
@@ -381,21 +381,27 @@ impl Workspace {
                     .gap_2()
                     .child(
                         muted(if home {
-                            "关闭面板后，已启动的任务继续运行。"
+                            i18n::t("关闭面板后，已启动的任务继续运行。")
                         } else {
-                            "Esc 返回，未确认的操作不会执行。"
+                            i18n::t("Esc 返回，未确认的操作不会执行。")
                         })
                         .min_w_0()
                         .flex_1(),
                     )
                     .child(
-                        btn("ops-back", if home { "关闭" } else { "返回" }).on_click(cx.listener(
-                            |d, _, w, cx| {
-                                if !d.back_ops(w, cx) {
-                                    d.close_tool(w, cx);
-                                }
+                        btn(
+                            "ops-back",
+                            if home {
+                                i18n::t("关闭")
+                            } else {
+                                i18n::t("返回")
                             },
-                        )),
+                        )
+                        .on_click(cx.listener(|d, _, w, cx| {
+                            if !d.back_ops(w, cx) {
+                                d.close_tool(w, cx);
+                            }
+                        })),
                     ),
             )
     }
@@ -405,10 +411,15 @@ impl Workspace {
         row()
             .gap_2()
             .flex_shrink_0()
-            .child(muted(format!("共 {total} 项   {}/{}", page + 1, last + 1)))
+            .child(muted(i18n::fmt!(
+                "共 {total} 项   {}/{}",
+                "{total} items   {}/{}",
+                page + 1,
+                last + 1
+            )))
             .child(
-                btn("ops-prev", "上一页")
-                    .disabled_when(page == 0, "已经是第一页")
+                btn("ops-prev", i18n::t("上一页"))
+                    .disabled_when(page == 0, i18n::t("已经是第一页"))
                     .on_click(cx.listener(move |d, _, _, cx| {
                         if let Some(e) = d.ops_mut() {
                             e.page = page.saturating_sub(1);
@@ -417,8 +428,8 @@ impl Workspace {
                     })),
             )
             .child(
-                btn("ops-next", "下一页")
-                    .disabled_when(page == last, "已经是最后一页")
+                btn("ops-next", i18n::t("下一页"))
+                    .disabled_when(page == last, i18n::t("已经是最后一页"))
                     .on_click(cx.listener(move |d, _, _, cx| {
                         if let Some(e) = d.ops_mut() {
                             e.page = (page + 1).min(last);

@@ -49,6 +49,7 @@ enum Choice {
     Exit,
     Recovery,
     Updates,
+    Language,
     Backup,
     Operations,
     Shortcuts,
@@ -170,7 +171,7 @@ impl Editor {
         let library = d
             .directory
             .as_deref()
-            .context("配置目录不可用")
+            .context(i18n::t("配置目录不可用"))
             .and_then(Store::<Library>::load);
         let note = library.as_ref().err().map(ToString::to_string);
         let original = d
@@ -187,8 +188,8 @@ impl Editor {
             offset: Default::default(),
             rows: vec![],
             library: library.unwrap_or_default(),
-            name: field(cx, 1, "片段名称", ""),
-            group: field(cx, 2, "分组", ""),
+            name: field(cx, 1, i18n::t("片段名称"), ""),
+            group: field(cx, 2, i18n::t("分组"), ""),
             body: Field::multiline(cx, 3, ""),
             id: None,
             favorite: false,
@@ -219,37 +220,74 @@ impl Editor {
             }
         };
         for (choice, text, keys) in [
-            (Choice::New, "新建命令或脚本", "插入 · 模板"),
-            (Choice::Targets, "选择广播目标", "逐次确认发送"),
-            (Choice::History, "本窗格命令历史", "仅主动执行的命令"),
-            (Choice::Log, "终端输出日志", "记录 / 暂停 / 定位"),
-            (Choice::Startup, "登录动作", "目录与环境变量"),
+            (
+                Choice::New,
+                i18n::t("新建命令或脚本"),
+                i18n::t("插入 · 模板"),
+            ),
+            (
+                Choice::Targets,
+                i18n::t("选择广播目标"),
+                i18n::t("逐次确认发送"),
+            ),
+            (
+                Choice::History,
+                i18n::t("本窗格命令历史"),
+                i18n::t("仅主动执行的命令"),
+            ),
+            (
+                Choice::Log,
+                i18n::t("终端输出日志"),
+                i18n::t("记录 / 暂停 / 定位"),
+            ),
+            (
+                Choice::Startup,
+                i18n::t("登录动作"),
+                i18n::t("目录与环境变量"),
+            ),
             (
                 Choice::Operations,
-                "运维中心",
-                "监控 进程 隧道 批量执行 审计",
+                i18n::t("运维中心"),
+                i18n::t("监控 进程 隧道 批量执行 审计"),
             ),
-            (Choice::Files, "双栏文件管理", ""),
-            (Choice::Local, "本地 Shell", ""),
-            (Choice::Network, "连接与安全", ""),
-            (Choice::Layout, "窗口与分屏", ""),
-            (Choice::Queue, "传输队列", ""),
-            (Choice::Profiles, "会话管理", ""),
-            (Choice::Shortcuts, "自定义快捷键", "冲突检测 · 还原"),
-            (Choice::Settings, "终端设置", ","),
+            (Choice::Files, i18n::t("双栏文件管理"), ""),
+            (Choice::Local, i18n::t("本地 Shell"), ""),
+            (Choice::Network, i18n::t("连接与安全"), ""),
+            (Choice::Layout, i18n::t("窗口与分屏"), ""),
+            (Choice::Queue, i18n::t("传输队列"), ""),
+            (Choice::Profiles, i18n::t("会话管理"), ""),
+            (
+                Choice::Shortcuts,
+                i18n::t("自定义快捷键"),
+                i18n::t("冲突检测 · 还原"),
+            ),
+            (Choice::Settings, i18n::t("终端设置"), ","),
             (
                 Choice::Recovery,
-                "恢复与诊断",
-                "安全启动 · 离线布局 · 诊断报告",
+                i18n::t("恢复与诊断"),
+                i18n::t("安全启动 · 离线布局 · 诊断报告"),
             ),
             (
                 Choice::Updates,
-                "检查更新",
-                "GitHub Releases · 新版本 · 推迟安装",
+                i18n::t("检查更新"),
+                i18n::t("GitHub Releases · 新版本 · 推迟安装"),
             ),
-            (Choice::Hide, "隐藏窗口", "保持连接 · 托盘 · 菜单栏"),
-            (Choice::Exit, "退出 Nexterm", "关闭窗口与会话"),
-            (Choice::Backup, "备份与恢复", "加密导出 · 导入 · 本机回退"),
+            (
+                Choice::Hide,
+                i18n::t("隐藏窗口"),
+                i18n::t("保持连接 · 托盘 · 菜单栏"),
+            ),
+            (
+                Choice::Exit,
+                i18n::t("退出 Nexterm"),
+                i18n::t("关闭窗口与会话"),
+            ),
+            (Choice::Language, "语言 / Language", "简体中文 English"),
+            (
+                Choice::Backup,
+                i18n::t("备份与恢复"),
+                i18n::t("加密导出 · 导入 · 本机回退"),
+            ),
         ] {
             if matches!(choice, Choice::Hide)
                 && !crate::desktop::available(cx)
@@ -277,13 +315,17 @@ impl Editor {
             let hint = action
                 .map(|key| crate::workspace::bindings::label(key, cx))
                 .unwrap_or_else(|| keys.to_owned());
-            add(choice, "操作", text.into(), hint);
+            add(choice, i18n::t("操作"), text.into(), hint);
         }
         for s in &self.library.data.snippets {
             let matched = s.body.to_lowercase().contains(&query);
             let item = Suggestion {
                 choice: Choice::Snippet(s.id),
-                kind: if s.favorite { "收藏" } else { "片段" },
+                kind: if s.favorite {
+                    i18n::t("收藏")
+                } else {
+                    i18n::t("片段")
+                },
                 title: s.name.clone(),
                 extra: s.group.clone(),
             };
@@ -295,11 +337,15 @@ impl Editor {
             let t = t.read(cx);
             let item = Suggestion {
                 choice: Choice::Pane(t.id),
-                kind: "窗格",
+                kind: i18n::t("窗格"),
                 title: format!(
                     "#{}   {}{}",
                     t.id.0,
-                    if t.production { "生产   " } else { "" },
+                    if t.production {
+                        i18n::t("生产   ")
+                    } else {
+                        ""
+                    },
                     t.target.profile.name
                 ),
                 extra: endpoint::full(&t.target.profile),
@@ -312,10 +358,14 @@ impl Editor {
             let detail = d.profiles.book.details(p.id);
             let item = Suggestion {
                 choice: Choice::Profile(p.id),
-                kind: "会话",
+                kind: i18n::t("会话"),
                 title: format!(
                     "{}{}",
-                    if detail.production { "生产   " } else { "" },
+                    if detail.production {
+                        i18n::t("生产   ")
+                    } else {
+                        ""
+                    },
                     p.name
                 ),
                 extra: format!("{}   {}", p.group, endpoint::full(p)),
@@ -369,8 +419,9 @@ impl Workspace {
             "terminal",
         )
         .on_click(cx.listener(|d, _, w, cx| d.open_commands(w, cx)))
-        .tooltip(hint(format!(
+        .tooltip(hint(i18n::fmt!(
             "命令面板   {}",
+            "Command palette   {}",
             crate::workspace::bindings::label("palette", cx)
         )))
     }
@@ -460,6 +511,7 @@ impl Workspace {
                     Choice::Updates => self.open_updates(w, cx),
                     Choice::Hide => crate::desktop::request(crate::desktop::Command::Hide, cx),
                     Choice::Exit => crate::desktop::request(crate::desktop::Command::Quit, cx),
+                    Choice::Language => self.open_language(w, cx),
                     Choice::Backup => self.open_backup(w, cx),
                     _ => {}
                 }

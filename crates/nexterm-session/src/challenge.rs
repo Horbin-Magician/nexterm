@@ -61,17 +61,17 @@ pub(super) async fn interactive(
         client.authenticate_keyboard_interactive_start(user, None),
     )
     .await
-    .context("交互认证超时")??;
+    .context(i18n::t("交互认证超时"))??;
     for _ in 0..16 {
         match result {
             Reply::Success => return Ok(()),
-            Reply::Failure { .. } => bail!("交互认证失败，请检查认证方式或验证码"),
+            Reply::Failure { .. } => bail!(i18n::t("交互认证失败，请检查认证方式或验证码")),
             Reply::InfoRequest {
                 name,
                 instructions,
                 prompts,
             } => {
-                ensure!(prompts.len() <= 16, "认证问题过多，已停止");
+                ensure!(prompts.len() <= 16, i18n::t("认证问题过多，已停止"));
                 let count = prompts.len();
                 let answers = if count == 0 && name.is_empty() && instructions.is_empty() {
                     Vec::new()
@@ -94,12 +94,12 @@ pub(super) async fn interactive(
                             reply,
                         }))
                         .await
-                        .map_err(|_| anyhow::anyhow!("窗口已关闭"))?;
+                        .map_err(|_| anyhow::anyhow!(i18n::t("窗口已关闭")))?;
                     let answers = timeout(Duration::from_secs(120), rx)
                         .await
-                        .context("等待认证输入超时")?
-                        .context("用户已取消认证")?;
-                    ensure!(answers.len() == count, "认证回答数量不符");
+                        .context(i18n::t("等待认证输入超时"))?
+                        .context(i18n::t("用户已取消认证"))?;
+                    ensure!(answers.len() == count, i18n::t("认证回答数量不符"));
                     answers.into_iter().map(|v| v.as_str().to_owned()).collect()
                 };
                 result = timeout(
@@ -107,11 +107,11 @@ pub(super) async fn interactive(
                     client.authenticate_keyboard_interactive_respond(answers),
                 )
                 .await
-                .context("交互认证超时")??;
+                .context(i18n::t("交互认证超时"))??;
             }
         }
     }
-    bail!("交互认证轮次过多，已停止")
+    bail!(i18n::t("交互认证轮次过多，已停止"))
 }
 
 async fn system_agent() -> Result<Agent> {
@@ -120,7 +120,9 @@ async fn system_agent() -> Result<Agent> {
     #[cfg(windows)]
     let client = AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent").await;
     client.map(|c| c.dynamic()).map_err(|_| {
-        anyhow::anyhow!("无法连接本机 SSH Agent，请启动服务并添加身份，或切换认证方式")
+        anyhow::anyhow!(i18n::t(
+            "无法连接本机 SSH Agent，请启动服务并添加身份，或切换认证方式"
+        ))
     })
 }
 
@@ -134,13 +136,13 @@ pub(super) async fn agent(client: &mut Client, user: &str, existing: Option<Agen
         // still enforces the constraints of each key on a signing request.
         match agent.bind_session(binding, false).await {
             Ok(()) | Err(keys::Error::AgentFailure) => {}
-            Err(_) => bail!("SSH Agent 会话绑定失败"),
+            Err(_) => bail!(i18n::t("SSH Agent 会话绑定失败")),
         }
     }
     let identities = agent
         .request_identities()
         .await
-        .context("无法读取 SSH Agent 身份")?;
+        .context(i18n::t("无法读取 SSH Agent 身份"))?;
     let mut offered = 0;
     for identity in identities {
         let AgentIdentity::PublicKey { key, .. } = identity else {
@@ -164,7 +166,7 @@ pub(super) async fn agent(client: &mut Client, user: &str, existing: Option<Agen
         let result = client
             .authenticate_publickey_with(user, key, hash, &mut agent)
             .await
-            .map_err(|_| anyhow::anyhow!("SSH Agent 已拒绝签名或连接中断"))?;
+            .map_err(|_| anyhow::anyhow!(i18n::t("SSH Agent 已拒绝签名或连接中断")))?;
         if result.success() {
             return Ok(());
         }
@@ -175,9 +177,11 @@ pub(super) async fn agent(client: &mut Client, user: &str, existing: Option<Agen
                 ..
             }
         ) {
-            bail!("服务器还要求其他认证步骤，请改用交互认证或联系管理员")
+            bail!(i18n::t(
+                "服务器还要求其他认证步骤，请改用交互认证或联系管理员"
+            ))
         }
     }
-    ensure!(offered > 0, "本机 SSH Agent 没有可用的公钥身份");
-    bail!("服务器未接受所提供的 SSH Agent 身份")
+    ensure!(offered > 0, i18n::t("本机 SSH Agent 没有可用的公钥身份"));
+    bail!(i18n::t("服务器未接受所提供的 SSH Agent 身份"))
 }

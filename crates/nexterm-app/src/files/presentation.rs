@@ -29,37 +29,44 @@ impl Stage {
     pub fn present(self, op: &Operation, total: Option<u64>, cleanup: bool) -> Presentation {
         let upload = matches!(op, Operation::Upload { .. });
         let (title, color) = match self {
-            Self::Running if total.is_none() => ("正在检查", INFO),
-            Self::Running if upload => ("上传中", INFO),
-            Self::Running => ("下载中", INFO),
-            Self::Cancelling => ("正在取消", AMBER),
-            Self::Committing => ("正在提交", INFO),
-            Self::Waiting => ("等待中", SUBTLE),
+            Self::Running if total.is_none() => (i18n::t("正在检查"), INFO),
+            Self::Running if upload => (i18n::t("上传中"), INFO),
+            Self::Running => (i18n::t("下载中"), INFO),
+            Self::Cancelling => (i18n::t("正在取消"), AMBER),
+            Self::Committing => (i18n::t("正在提交"), INFO),
+            Self::Waiting => (i18n::t("等待中"), SUBTLE),
             Self::Done(status) => match status {
                 Status::Paused => {
                     return Presentation {
-                        title: "等待续传",
+                        title: i18n::t("等待续传"),
                         color: AMBER,
-                        note: Some("需手动校验"),
+                        note: Some(i18n::t("需手动校验")),
                     };
                 }
                 Status::Review => {
                     return Presentation {
-                        title: "提交结果待核对",
+                        title: i18n::t("提交结果待核对"),
                         color: AMBER,
-                        note: cleanup.then_some("临时文件也需核对"),
+                        note: cleanup.then_some(i18n::t("临时文件也需核对")),
                     };
                 }
-                Status::Success => (if upload { "已上传" } else { "已下载" }, SUCCESS),
-                Status::Conflict => ("同名冲突", AMBER),
-                Status::Cancelled => ("已取消", SUBTLE),
-                Status::Skipped => ("已跳过", SUBTLE),
-                Status::Failed => ("传输失败", RED),
+                Status::Success => (
+                    if upload {
+                        i18n::t("已上传")
+                    } else {
+                        i18n::t("已下载")
+                    },
+                    SUCCESS,
+                ),
+                Status::Conflict => (i18n::t("同名冲突"), AMBER),
+                Status::Cancelled => (i18n::t("已取消"), SUBTLE),
+                Status::Skipped => (i18n::t("已跳过"), SUBTLE),
+                Status::Failed => (i18n::t("传输失败"), RED),
             },
         };
         if cleanup {
             Presentation {
-                title: "临时文件待核对",
+                title: i18n::t("临时文件待核对"),
                 color: AMBER,
                 note: Some(title),
             }
@@ -118,18 +125,18 @@ impl Row<'_> {
             })
             .child(field(
                 if upload {
-                    "本地来源"
+                    i18n::t("本地来源")
                 } else {
-                    "远程来源"
+                    i18n::t("远程来源")
                 },
                 self.source(),
                 SUBTLE,
             ))
             .child(field(
                 if upload {
-                    "远程目标"
+                    i18n::t("远程目标")
                 } else {
-                    "本地目标"
+                    i18n::t("本地目标")
                 },
                 destination(self.operation),
                 SUBTLE,
@@ -137,9 +144,9 @@ impl Row<'_> {
             .when_some(self.cleanup, |s, path| {
                 s.child(field(
                     if upload {
-                        "远程临时文件"
+                        i18n::t("远程临时文件")
                     } else {
-                        "本地临时文件"
+                        i18n::t("本地临时文件")
                     },
                     path.to_string(),
                     AMBER,

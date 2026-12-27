@@ -5,7 +5,7 @@ impl Workspace {
             return;
         }
         let Some(dir) = self.directory.clone() else {
-            self.tool_error = Some("配置目录不可用".into());
+            self.tool_error = Some(i18n::t("配置目录不可用").into());
             cx.notify();
             return;
         };
@@ -15,7 +15,7 @@ impl Workspace {
         self.tool_error = None;
         let task = self.runtime.spawn_blocking(move || old.save(&dir, next));
         cx.spawn_in(w, async move |ui, cx| {
-            let result = task.await.context("保存任务中断").and_then(|v| v);
+            let result = task.await.context(i18n::t("保存任务中断")).and_then(|v| v);
             let _ = ui.update_in(cx, |d, w, cx| {
                 d.tool_busy = false;
                 match result {
@@ -26,7 +26,7 @@ impl Workspace {
                             e.targets.clear();
                             e.broadcast = false;
                             e.expanded = None;
-                            e.note = Some("已保存到本机".into());
+                            e.note = Some(i18n::t("已保存到本机").into());
                             e.search.update(cx, |f, cx| f.set("", cx));
                             focus(&e.search, w, cx);
                             d.refresh_suggestions(cx);
@@ -68,12 +68,17 @@ impl Workspace {
             self.active(cx).map(|t| t.read(cx).target.profile.id)
         };
         let Some(profile) = id.and_then(|id| self.profiles.book.get(id)).cloned() else {
-            self.tool_error = Some("请先选择一个已保存的 SSH 会话".into());
+            self.tool_error = Some(i18n::t("请先选择一个已保存的 SSH 会话").into());
             return;
         };
         let Some(e) = self.palette() else { return };
         let launch = e.library.data.launch(&profile);
-        let cwd = field(cx, 1, "可选的远程绝对路径", launch.map_or("", |v| &v.cwd));
+        let cwd = field(
+            cx,
+            1,
+            i18n::t("可选的远程绝对路径"),
+            launch.map_or("", |v| &v.cwd),
+        );
         let environment = Field::multiline(cx, 2, launch.map_or("", |v| &v.environment));
         let command = Field::multiline(cx, 3, launch.map_or("", |v| &v.command));
         focus(&cwd, w, cx);
@@ -147,12 +152,17 @@ impl Workspace {
             })
             .unwrap_or_default();
         let Some(e) = self.palette() else { return };
-        let dir = field(cx, 1, "已有的本地目录", &folder.display().to_string());
+        let dir = field(
+            cx,
+            1,
+            i18n::t("已有的本地目录"),
+            &folder.display().to_string(),
+        );
         focus(&dir, w, cx);
         e.log = Some(LogForm {
             dir,
             mib: field(cx, 2, "MiB", "8"),
-            days: field(cx, 3, "天数", "7"),
+            days: field(cx, 3, i18n::t("天数"), "7"),
             time: true,
         });
         e.page = Page::Log;
@@ -162,29 +172,29 @@ impl Workspace {
             let settings = self
                 .editor()
                 .and_then(|e| e.log.as_ref())
-                .context("请重新打开日志设置")?;
+                .context(i18n::t("请重新打开日志设置"))?;
             let options = nexterm_session::recording::Options {
                 directory: string(&settings.dir, cx).into(),
                 timestamp: settings.time,
                 mib: string(&settings.mib, cx)
                     .parse()
-                    .context("请输入有效的单卷大小")?,
+                    .context(i18n::t("请输入有效的单卷大小"))?,
                 days: string(&settings.days, cx)
                     .parse()
-                    .context("请输入有效的保留天数")?,
+                    .context(i18n::t("请输入有效的保留天数"))?,
             };
-            let tab = self.command_owner(cx).context("连接已更换")?;
+            let tab = self.command_owner(cx).context(i18n::t("连接已更换"))?;
             let t = tab.read(cx);
             ensure!(
                 t.phase == Phase::Live
                     && !t.blocked()
                     && t.output_log.as_ref().is_none_or(|l| !l.active()),
-                "终端已关闭或正在记录"
+                i18n::t("终端已关闭或正在记录")
             );
             let log = t
                 .session
                 .as_ref()
-                .context("终端已关闭")?
+                .context(i18n::t("终端已关闭"))?
                 .record(&self.runtime, options)?;
             let mut updates = log.status.clone();
             tab.update(cx, |t, cx| {

@@ -30,7 +30,11 @@ fn number<T: std::str::FromStr>(f: &Entity<Field>, cx: &App) -> Result<Option<T>
     if s.is_empty() {
         return Ok(None);
     }
-    Ok(Some(s.parse().ok().context("请输入整数，留空表示继承")?))
+    Ok(Some(
+        s.parse()
+            .ok()
+            .context(i18n::t("请输入整数，留空表示继承"))?,
+    ))
 }
 impl Draft {
     fn values(p: Policy, cx: &mut Context<Workspace>) -> [Entity<Field>; 5] {
@@ -176,7 +180,7 @@ impl Draft {
             data.links.remove(&profile.id);
             match self.kind {
                 Kind::Jump => {
-                    ensure!(self.jump.is_some(), "请选择跳板会话");
+                    ensure!(self.jump.is_some(), i18n::t("请选择跳板会话"));
                     data.links.insert(
                         profile.id,
                         Link {
@@ -191,7 +195,7 @@ impl Draft {
                         .strip_prefix('[')
                         .and_then(|s| s.strip_suffix(']'))
                         .unwrap_or(host);
-                    let port = number(&self.port, cx)?.context("请输入代理端口")?;
+                    let port = number(&self.port, cx)?.context(i18n::t("请输入代理端口"))?;
                     data.links.insert(
                         profile.id,
                         Link {
@@ -221,21 +225,26 @@ impl Draft {
         let p = self.profile.as_ref();
         let scopes = row().flex_wrap().gap(px(6.)).flex_shrink_0().children(
             [
-                ("net-global", "全局", Scope::All, false),
+                ("net-global", i18n::t("全局"), Scope::All, false),
                 (
                     "net-group",
-                    "当前分组",
+                    i18n::t("当前分组"),
                     Scope::Group,
                     p.is_none_or(|p| p.group.is_empty()),
                 ),
-                ("net-session", "当前会话", Scope::Profile, p.is_none()),
+                (
+                    "net-session",
+                    i18n::t("当前会话"),
+                    Scope::Profile,
+                    p.is_none(),
+                ),
             ]
             .into_iter()
             .map(|(id, name, scope, disabled)| {
                 Button::new(id, name)
                     .compact()
                     .selected(scope == self.scope)
-                    .disabled_when(disabled, "请先选中已保存的会话或分组")
+                    .disabled_when(disabled, i18n::t("请先选中已保存的会话或分组"))
                     .on_click(cx.listener(move |ui: &mut Workspace, _, w, cx| {
                         if let Some(Editor::Policy(d)) = ui.edit_connection() {
                             let error = d.switch(scope, w, cx).err().map(|e| e.to_string());
@@ -246,16 +255,16 @@ impl Draft {
             }),
         );
         let labels = [
-            "超时（秒）",
-            "心跳（秒）",
-            "失联阈值",
-            "重试次数",
-            "退避（秒）",
+            i18n::t("超时（秒）"),
+            i18n::t("心跳（秒）"),
+            i18n::t("失联阈值"),
+            i18n::t("重试次数"),
+            i18n::t("退避（秒）"),
         ];
         let values = self.current(cx).ok().map(|data| {
             let v = p.map_or_else(|| data.default.with_defaults(), |p| data.resolve(p));
-            format!(
-                "生效值   超时 {} 秒    心跳 {} 秒    失联 {} 次    重试 {} 次    初始退避 {} 秒",
+            i18n::fmt!(
+                "生效值   超时 {} 秒    心跳 {} 秒    失联 {} 次    重试 {} 次    初始退避 {} 秒", "Effective   timeout {}s    keepalive {}s    misses {}    retries {}    backoff {}s",
                 v.timeout.unwrap(),
                 v.keepalive.unwrap(),
                 v.max_misses.unwrap(),
@@ -267,13 +276,13 @@ impl Draft {
             .gap(px(12.))
             .px(px(3.))
             .child(line(p.map_or_else(
-                || "全局默认".into(),
+                || i18n::t("全局默认").into(),
                 |p| {
                     format!(
                         "{}  ·  {}  /  {}",
                         p.address(),
                         if p.group.is_empty() {
-                            "未分组"
+                            i18n::t("未分组")
                         } else {
                             &p.group
                         },
@@ -290,20 +299,24 @@ impl Draft {
                 }),
             ))
             .when_some(values, |s, v| s.child(note(v)))
-            .child(note(
+            .child(note(i18n::t(
                 "留空继承。心跳和重试可填 0 关闭，重试最多 10 次，间隔翻倍至 300 秒。",
-            ))
-            .child(note("保存后新建的连接使用这些设置，现有窗格保持原路径。"));
+            )))
+            .child(note(i18n::t(
+                "保存后新建的连接使用这些设置，现有窗格保持原路径。",
+            )));
         let Some(p) = p else {
-            return body.child(note("选中已保存的会话后，可以配置跳板、代理和专属设置。"));
+            return body.child(note(i18n::t(
+                "选中已保存的会话后，可以配置跳板、代理和专属设置。",
+            )));
         };
         let kinds = [
-            ("net-direct", "直连", Kind::Direct),
-            ("net-jump", "跳板", Kind::Jump),
+            ("net-direct", i18n::t("直连"), Kind::Direct),
+            ("net-jump", i18n::t("跳板"), Kind::Jump),
             ("net-socks", "SOCKS5", Kind::Proxy(ProxyKind::Socks5)),
             ("net-http", "HTTP CONNECT", Kind::Proxy(ProxyKind::Http)),
         ];
-        body = body.child(line("当前会话路径")).child(
+        body = body.child(line(i18n::t("当前会话路径"))).child(
             row()
                 .flex_wrap()
                 .gap(px(6.))
@@ -348,7 +361,7 @@ impl Draft {
             Kind::Jump => {
                 let filtered = book.filtered(self.aliases.read(cx).text());
                 body.child(self.aliases.clone())
-                    .child(note("匹配列表最多显示 30 项。每一跳分别认证。"))
+                    .child(note(i18n::t("匹配列表最多显示 30 项。每一跳分别认证。")))
                     .children(
                         filtered
                             .into_iter()
@@ -373,10 +386,16 @@ impl Draft {
                     row()
                         .gap(px(8.))
                         .flex_shrink_0()
-                        .child(form::labeled("代理主机", &self.proxy, false, w, cx).flex_1())
-                        .child(form::labeled("端口", &self.port, false, w, cx).w(px(112.))),
+                        .child(
+                            form::labeled(i18n::t("代理主机"), &self.proxy, false, w, cx).flex_1(),
+                        )
+                        .child(
+                            form::labeled(i18n::t("端口"), &self.port, false, w, cx).w(px(112.)),
+                        ),
                 )
-                .child(note("支持无需认证的代理。协商失败停止连接，不会尝试直连。")),
+                .child(note(i18n::t(
+                    "支持无需认证的代理。协商失败停止连接，不会尝试直连。",
+                ))),
         }
     }
 }

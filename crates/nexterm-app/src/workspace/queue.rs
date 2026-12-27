@@ -238,14 +238,14 @@ impl Workspace {
             .child(
                 decision::actions()
                     .child(
-                        Button::new("queue-details-close", "返回")
+                        Button::new("queue-details-close", i18n::t("返回"))
                             .focused(focus.selected(false))
                             .on_click(cx.listener(move |d, _, _, cx| {
                                 d.answer_queue_details(expected, false, cx)
                             })),
                     )
                     .child(
-                        Button::new("queue-copy", "复制路径")
+                        Button::new("queue-copy", i18n::t("复制路径"))
                             .glyph("copy")
                             .focused(focus.selected(true))
                             .on_click(cx.listener(move |d, _, _, cx| {

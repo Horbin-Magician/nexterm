@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/nexterm-app", "crates/nexterm-session", "crates/nexterm-terminal"]
+members = ["crates/nexterm-i18n", "crates/nexterm-app", "crates/nexterm-session", "crates/nexterm-terminal"]
 default-members = ["crates/nexterm-app"]
 resolver = "3"
 
@@ -11,6 +11,7 @@ license = "MIT"
 repository = "https://github.com/Horbin-Magician/nexterm"
 
 [workspace.dependencies]
+i18n = {package="nexterm-i18n", path = "crates/nexterm-i18n"}
 nexterm-session = { path = "crates/nexterm-session" }
 nexterm-terminal = { path = "crates/nexterm-terminal" }
 gpui = "=0.3.0"

@@ -211,7 +211,7 @@ pub(crate) struct Layouts {
 
 impl Tree<SavedPane> {
     fn validate(&self, depth: usize) -> Result<usize> {
-        ensure!(depth <= 9, "布局层数过多");
+        ensure!(depth <= 9, i18n::t("布局层数过多"));
         match self {
             Self::Pane { value } => {
                 ensure!(
@@ -221,7 +221,7 @@ impl Tree<SavedPane> {
                             .as_ref()
                             .is_none_or(|s| s.len() <= 256 && !s.contains(char::is_control))
                         && value.files_width.is_none_or(|w| (240..=960).contains(&w)),
-                    "无效的窗格设置"
+                    i18n::t("无效的窗格设置")
                 );
                 Ok(1)
             }
@@ -231,7 +231,7 @@ impl Tree<SavedPane> {
                 second,
                 ..
             } => {
-                ensure!((50..=950).contains(ratio), "分屏比例无效");
+                ensure!((50..=950).contains(ratio), i18n::t("分屏比例无效"));
                 Ok(first.validate(depth + 1)? + second.validate(depth + 1)?)
             }
         }
@@ -246,10 +246,10 @@ impl Settings for Layouts {
                 && self.named.keys().all(|k| !k.trim().is_empty()
                     && k.len() <= 128
                     && !k.contains(char::is_control)),
-            "请使用 1–128 字节的工作空间名，最多保存 64 个"
+            i18n::t("请使用 1–128 字节的工作空间名，最多保存 64 个")
         );
         for layout in self.named.values().chain(&self.last) {
-            ensure!(layout.active < layout.groups.len(), "活动标签无效");
+            ensure!(layout.active < layout.groups.len(), i18n::t("活动标签无效"));
             let mut total = 0;
             for g in &layout.groups {
                 let len = g.tree.validate(0)?;
@@ -260,10 +260,10 @@ impl Settings for Layouts {
                         && g.title.len() <= 128
                         && !g.title.contains(char::is_control)
                         && g.tint.is_none_or(|t| t <= 0xffffff),
-                    "标签布局无效"
+                    i18n::t("标签布局无效")
                 );
             }
-            ensure!(total <= 256, "工作空间过大");
+            ensure!(total <= 256, i18n::t("工作空间过大"));
         }
         Ok(())
     }

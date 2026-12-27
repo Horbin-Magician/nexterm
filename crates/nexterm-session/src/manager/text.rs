@@ -33,19 +33,19 @@ impl Document {
 fn text(value: &str) -> Result<()> {
     ensure!(
         value.len() <= MAX_TEXT,
-        "仅编辑 512 KiB 以内的文本，请下载后操作"
+        i18n::t("仅编辑 512 KiB 以内的文本，请下载后操作")
     );
     ensure!(
         !value
             .chars()
             .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t')),
-        "文件含二进制或控制字符，请下载后操作"
+        i18n::t("文件含二进制或控制字符，请下载后操作")
     );
     Ok(())
 }
 fn remote(path: &Location) -> Result<&str> {
     let Location::Remote(path) = path else {
-        bail!("编辑器仅支持远端文件")
+        bail!(i18n::t("编辑器仅支持远端文件"))
     };
     Ok(path)
 }
@@ -55,11 +55,11 @@ impl Work<'_> {
         let path = remote(&item.path)?;
         ensure!(
             item.kind == EntryKind::File && item.size.is_some_and(|n| n <= MAX_TEXT as u64),
-            "仅编辑 512 KiB 以内的普通文件"
+            i18n::t("仅编辑 512 KiB 以内的普通文件")
         );
         ensure!(
             self.stat(&item.path).await?.as_ref() == Some(item),
-            "文件属性已变化，请重新打开"
+            i18n::t("文件属性已变化，请重新打开")
         );
         let mut reader = self.sftp.open(path).await?;
         let mut bytes = Zeroizing::new(Vec::new());
@@ -72,9 +72,10 @@ impl Work<'_> {
         close?;
         ensure!(
             Some(n as u64) == item.size && self.stat(&item.path).await?.as_ref() == Some(item),
-            "读取时文件已变化，请重新打开"
+            i18n::t("读取时文件已变化，请重新打开")
         );
-        let content = std::str::from_utf8(&bytes).context("仅支持 UTF-8 文本，请下载后操作")?;
+        let content =
+            std::str::from_utf8(&bytes).context(i18n::t("仅支持 UTF-8 文本，请下载后操作"))?;
         text(content)?;
         Ok(Document {
             peer: self.peer.clone(),
@@ -94,8 +95,11 @@ impl Work<'_> {
         let now = self
             .document(&expected)
             .await
-            .context("远端版本已变化或无法核实，请另存草稿")?;
-        ensure!(now.hash == original.hash, "远端内容已变化，请另存草稿");
+            .context(i18n::t("远端版本已变化或无法核实，请另存草稿"))?;
+        ensure!(
+            now.hash == original.hash,
+            i18n::t("远端内容已变化，请另存草稿")
+        );
         Ok(())
     }
     async fn stage_text(
@@ -126,7 +130,7 @@ impl Work<'_> {
                 mode.permissions = old.item.mode;
                 f.set_metadata(mode)
                     .await
-                    .context("不能保留原权限，请另存")?;
+                    .context(i18n::t("不能保留原权限，请另存"))?;
             }
             Ok::<_, anyhow::Error>(())
         }
@@ -140,23 +144,26 @@ impl Work<'_> {
         let result = async {
             write?;
             close?;
-            let attrs = handle
-                .as_ref()
-                .map_err(|e| anyhow::anyhow!("无法校验临时文件 {e}"))?;
+            let attrs = handle.as_ref().map_err(|e| {
+                anyhow::anyhow!(i18n::fmt!(
+                    "无法校验临时文件 {e}",
+                    "Cannot verify temporary file {e}"
+                ))
+            })?;
             ensure!(
                 transfer::still_staged(self.sftp, stage, attrs).await?,
-                "临时文件丢失"
+                i18n::t("临时文件丢失")
             );
-            let item = self.stat(&path).await?.context("临时文件丢失")?;
+            let item = self.stat(&path).await?.context(i18n::t("临时文件丢失"))?;
             if let Some(old) = original {
                 ensure!(
                     old.item.mode == item.mode && old.item.owner == item.owner,
-                    "无法保留文件权限或属主，请另存"
+                    i18n::t("无法保留文件权限或属主，请另存")
                 );
             }
             ensure!(
                 self.document(&item).await?.text() == content,
-                "临时文件内容校验失败"
+                i18n::t("临时文件内容校验失败")
             );
             self.check()?;
             Ok(item)
@@ -171,7 +178,9 @@ impl Work<'_> {
         {
             transfer::cleanup_remote(self.sftp, stage, handle.as_ref().ok())
                 .await
-                .with_context(|| format!("请核对临时文件 {stage}"))?;
+                .with_context(|| {
+                    i18n::fmt!("请核对临时文件 {stage}", "Check temporary file {stage}")
+                })?;
         }
         result
     }
@@ -189,7 +198,10 @@ impl Work<'_> {
         if let Some(old) = original {
             self.compare(old, path).await?;
         } else {
-            ensure!(self.stat(path).await?.is_none(), "同名文件已存在，未覆盖");
+            ensure!(
+                self.stat(path).await?.is_none(),
+                i18n::t("同名文件已存在，未覆盖")
+            );
         }
         self.verify(stage).await?;
         self.progress.send_modify(|p| p.committing = true);
@@ -207,7 +219,7 @@ impl Work<'_> {
             }
             ensure!(
                 self.stat(path).await?.is_none(),
-                "保存期间目标被其他进程创建，未覆盖"
+                i18n::t("保存期间目标被其他进程创建，未覆盖")
             );
             self.sftp
                 .rename(temp, dest)
@@ -223,7 +235,12 @@ impl Work<'_> {
                     .await
                     .map_err(node::uncertain)
                     .context(FailureKind::Unconfirmed)
-                    .with_context(|| format!("原文件保留在 {saved}，请手动检查。{error:#}"))?;
+                    .with_context(|| {
+                        i18n::fmt!(
+                            "原文件保留在 {saved}，请手动检查。{error:#}",
+                            "Original retained at {saved}. Inspect manually. {error:#}"
+                        )
+                    })?;
             }
             return Err(error);
         }
@@ -241,25 +258,28 @@ impl Work<'_> {
         if let Some(old) = original.as_ref() {
             ensure!(
                 self.peer == old.peer && path == old.item.path,
-                "连接或文件已变化，请另存"
+                i18n::t("连接或文件已变化，请另存")
             );
             ensure!(
                 old.item.mode.is_some_and(|m| m <= 0o777 && m & 0o222 != 0),
-                "特殊权限或只读文件，请另存"
+                i18n::t("特殊权限或只读文件，请另存")
             );
             self.compare(old, &path).await?;
             // Check actual write access, without TRUNCATE or CREATE.
             self.sftp
                 .open_with_flags(dest, OpenFlags::WRITE)
                 .await
-                .context("文件不可写，请另存")?
+                .context(i18n::t("文件不可写，请另存"))?
                 .close()
                 .await?;
         } else {
-            ensure!(self.stat(&path).await?.is_none(), "同名文件已存在，未覆盖");
+            ensure!(
+                self.stat(&path).await?.is_none(),
+                i18n::t("同名文件已存在，未覆盖")
+            );
         }
         self.check()?;
-        let dir = path.parent().context("缺少父目录")?;
+        let dir = path.parent().context(i18n::t("缺少父目录"))?;
         let id = Uuid::new_v4();
         let stage = dir.child(&format!(".nexterm-{id}.part"))?;
         let backup = dir.child(&format!(".nexterm-{id}.backup"))?;
@@ -268,10 +288,20 @@ impl Work<'_> {
         let staged = self
             .stage_text(temp, &content, original.as_ref())
             .await
-            .with_context(|| format!("临时写入失败，请核对 {temp}"))?;
+            .with_context(|| {
+                i18n::fmt!(
+                    "临时写入失败，请核对 {temp}",
+                    "Temporary write failed. Check {temp}"
+                )
+            })?;
         crate::recovery::publish(self.publish_text(&path, &staged, original.as_ref(), &backup))
             .await
-            .with_context(|| format!("请核对目标 {dest}、临时文件 {temp} 和原件备份 {saved}"))?;
+            .with_context(|| {
+                i18n::fmt!(
+                    "请核对目标 {dest}、临时文件 {temp} 和原件备份 {saved}",
+                    "Check destination {dest}, temporary file {temp} and backup {saved}"
+                )
+            })?;
         let mut published = staged;
         published.path = path;
         let mut result = self

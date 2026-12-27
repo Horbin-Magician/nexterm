@@ -43,7 +43,7 @@ impl Tab {
         }
         let base = self.files.path().to_owned();
         let (hint, initial) = match kind {
-            Edit::Path => ("远程路径", base.as_str()),
+            Edit::Path => (i18n::t("远程路径"), base.as_str()),
             Edit::Rename => {
                 let Some(report) = &self.files.report else {
                     return;
@@ -51,7 +51,7 @@ impl Tab {
                 if report.status != Status::Conflict || report.cleanup.is_some() {
                     return;
                 }
-                ("新文件名", name(&report.operation))
+                (i18n::t("新文件名"), name(&report.operation))
             }
         };
         let field = Field::new(cx, 0, hint, initial, false);
@@ -77,15 +77,19 @@ impl Tab {
     }
 
     fn apply_file_edit(&mut self, cx: &App) -> Result<()> {
-        let editor = self.files.editor.as_ref().context("输入框已关闭")?;
+        let editor = self
+            .files
+            .editor
+            .as_ref()
+            .context(i18n::t("输入框已关闭"))?;
         let value = editor.field.read(cx).text();
         match editor.kind {
             Edit::Path => self.list_directory(address(&editor.base, value)?),
             Edit::Rename => {
-                let report = self.files.report.as_ref().context("任务已结束")?;
+                let report = self.files.report.as_ref().context(i18n::t("任务已结束"))?;
                 ensure!(
                     report.status == Status::Conflict && report.cleanup.is_none(),
-                    "此任务无法另存为"
+                    i18n::t("此任务无法另存为")
                 );
                 let operation = renamed(&report.operation, value)?;
                 self.start_transfer(operation, Collision::Ask)?;

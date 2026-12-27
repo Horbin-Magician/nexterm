@@ -6,23 +6,23 @@ use zeroize::Zeroizing;
 
 #[cfg(any(windows, target_os = "macos"))]
 fn entry(id: ProfileId) -> Result<keyring::Entry> {
-    ensure!(!id.is_nil(), "无效的系统凭据标识");
+    ensure!(!id.is_nil(), i18n::t("无效的系统凭据标识"));
     keyring::Entry::new("com.nexterm.ssh", &id.to_string())
-        .map_err(|_| anyhow::anyhow!("无法访问系统凭据库"))
+        .map_err(|_| anyhow::anyhow!(i18n::t("无法访问系统凭据库")))
 }
 pub fn save(id: ProfileId, value: Zeroizing<String>) -> Result<()> {
     ensure!(
         !value.is_empty() && !value.contains('\0'),
-        "请填写有效的密码或口令"
+        i18n::t("请填写有效的密码或口令")
     );
     #[cfg(any(windows, target_os = "macos"))]
     return entry(id)?
         .set_password(&value)
-        .map_err(|_| anyhow::anyhow!("系统未授权或无法保存凭据"));
+        .map_err(|_| anyhow::anyhow!(i18n::t("系统未授权或无法保存凭据")));
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = id;
-        bail!("此平台尚不支持系统凭据库")
+        bail!(i18n::t("此平台尚不支持系统凭据库"))
     }
 }
 pub(crate) fn read(id: ProfileId) -> Result<Zeroizing<String>> {
@@ -30,23 +30,23 @@ pub(crate) fn read(id: ProfileId) -> Result<Zeroizing<String>> {
     return entry(id)?
         .get_password()
         .map(Zeroizing::new)
-        .map_err(|_| anyhow::anyhow!("凭据不存在或系统拒绝读取，请当次输入"));
+        .map_err(|_| anyhow::anyhow!(i18n::t("凭据不存在或系统拒绝读取，请当次输入")));
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = id;
-        bail!("此平台尚不支持系统凭据库")
+        bail!(i18n::t("此平台尚不支持系统凭据库"))
     }
 }
 pub fn delete(id: ProfileId) -> Result<()> {
     #[cfg(any(windows, target_os = "macos"))]
     match entry(id)?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        _ => bail!("系统未授权或无法删除凭据"),
+        _ => bail!(i18n::t("系统未授权或无法删除凭据")),
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = id;
-        bail!("此平台尚不支持系统凭据库")
+        bail!(i18n::t("此平台尚不支持系统凭据库"))
     }
 }
 
@@ -78,7 +78,7 @@ pub fn commit(
             profile,
             value,
         } => {
-            let p = book.get(profile).context("会话已删除")?;
+            let p = book.get(profile).context(i18n::t("会话已删除"))?;
             let id = ProfileId::new_v4();
             network.vault.insert(
                 id,
@@ -95,18 +95,18 @@ pub fn commit(
                 Ok(())
             });
             if created && result.is_err() {
-                delete(id).context("清除未关联凭据失败，请检查系统凭据库")?;
+                delete(id).context(i18n::t("清除未关联凭据失败，请检查系统凭据库"))?;
             }
             result
         }
         Update::Replace { id, value } => {
-            ensure!(network.vault.contains_key(&id), "凭据引用已移除");
+            ensure!(network.vault.contains_key(&id), i18n::t("凭据引用已移除"));
             book.guarded_commit(directory, Change::Network(Box::new(network)), || {
                 save(id, value)
             })
         }
         Update::Remove(id) => {
-            ensure!(network.vault.contains_key(&id), "凭据引用已移除");
+            ensure!(network.vault.contains_key(&id), i18n::t("凭据引用已移除"));
             network.forget(id);
             book.guarded_commit(directory, Change::Network(Box::new(network)), || delete(id))
         }

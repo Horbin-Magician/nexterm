@@ -52,7 +52,7 @@ impl Settings for Favorites {
                 && self.paths.values().all(|v| v.len() <= 100
                     && v.iter()
                         .all(|s| !s.is_empty() && !s.contains(char::is_control))),
-            "文件设置无效"
+            i18n::t("文件设置无效")
         );
         Ok(())
     }
@@ -329,23 +329,29 @@ impl Manager {
         let generation = t.generation;
         let Some(session) = t.session.as_ref().filter(|_| t.phase == Phase::Live) else {
             self.reload.clear();
-            self.fail("SSH 已断开。草稿仅保存在当前窗格，请复制后再关闭。", cx);
+            self.fail(
+                i18n::t("SSH 已断开。草稿仅保存在当前窗格，请复制后再关闭。"),
+                cx,
+            );
             return;
         };
         let copying = matches!(request, Request::Copy(_));
         let (label, mutation) = match &request {
-            Request::List(_) => ("读取目录", false),
-            Request::Search { .. } => ("搜索", false),
-            Request::Scan { .. } => ("扫描", false),
-            Request::Copy(_) => ("批量传输", true),
-            Request::Read(_) => ("读取文本", false),
-            Request::Save { .. } => ("保存文本", true),
-            _ => ("应用更改", true),
+            Request::List(_) => (i18n::t("读取目录"), false),
+            Request::Search { .. } => (i18n::t("搜索"), false),
+            Request::Scan { .. } => (i18n::t("扫描"), false),
+            Request::Copy(_) => (i18n::t("批量传输"), true),
+            Request::Read(_) => (i18n::t("读取文本"), false),
+            Request::Save { .. } => (i18n::t("保存文本"), true),
+            _ => (i18n::t("应用更改"), true),
         };
         if self.epoch != generation && mutation {
             self.dialog = None;
 
-            self.fail("连接已更换，请刷新目录并重新确认。草稿仍可复制。", cx);
+            self.fail(
+                i18n::t("连接已更换，请刷新目录并重新确认。草稿仍可复制。"),
+                cx,
+            );
             return;
         }
         let side = if let Request::List(path) | Request::Search { root: path, .. } = &request {
@@ -418,15 +424,15 @@ impl Manager {
                     m.dialog = None;
                     m.fail(
                         if mutation {
-                            "连接已更换，操作结果待核对。请勿直接重试。"
+                            i18n::t("连接已更换，操作结果待核对。请勿直接重试。")
                         } else {
-                            "连接已更换，请刷新"
+                            i18n::t("连接已更换，请刷新")
                         },
                         cx,
                     );
                 } else {
                     match result
-                        .context("文件通道已关闭，请核对操作结果")
+                        .context(i18n::t("文件通道已关闭，请核对操作结果"))
                         .and_then(|r| r)
                     {
                         Ok(response) => {
@@ -511,8 +517,8 @@ impl Manager {
                 if let Some(draft) = &mut self.draft {
                     draft.document = document;
                     self.status = Some(draft.document.backup().map_or_else(
-                        || "已另存，当前编辑目标已更新".to_owned(),
-                        |p| format!("已保存。原件保留在 {p}"),
+                        || i18n::t("已另存，当前编辑目标已更新").to_owned(),
+                        |p| i18n::fmt!("已保存。原件保留在 {p}", "Saved. Original kept at {p}"),
                     ));
                 } else {
                     let input = Field::multiline(cx, 4, document.text());

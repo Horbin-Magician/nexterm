@@ -35,23 +35,23 @@ impl Policy {
     pub fn validate(&self) -> Result<()> {
         ensure!(
             self.timeout.is_none_or(|v| (1..=300).contains(&v)),
-            "连接超时应为 1–300 秒"
+            i18n::t("连接超时应为 1–300 秒")
         );
         ensure!(
             self.keepalive.is_none_or(|v| v <= 3600),
-            "心跳间隔应为 0–3600 秒，0 为关闭"
+            i18n::t("心跳间隔应为 0–3600 秒，0 为关闭")
         );
         ensure!(
             self.max_misses.is_none_or(|v| (1..=20).contains(&v)),
-            "心跳失联阈值应为 1–20 次"
+            i18n::t("心跳失联阈值应为 1–20 次")
         );
         ensure!(
             self.retries.is_none_or(|v| v <= 10),
-            "自动重试应为 0–10 次，0 为关闭"
+            i18n::t("自动重试应为 0–10 次，0 为关闭")
         );
         ensure!(
             self.backoff.is_none_or(|v| (1..=300).contains(&v)),
-            "初始退避应为 1–300 秒"
+            i18n::t("初始退避应为 1–300 秒")
         );
         Ok(())
     }
@@ -100,7 +100,7 @@ pub struct Proxy {
 }
 impl Proxy {
     fn validate(&self) -> Result<()> {
-        crate::validate_target(&self.host, self.port, "proxy").context("代理地址无效")
+        crate::validate_target(&self.host, self.port, "proxy").context(i18n::t("代理地址无效"))
     }
     pub fn address(&self) -> String {
         format!(
@@ -197,10 +197,10 @@ impl Network {
     }
     pub fn bind(&mut self, p: &Profile, id: Option<ProfileId>) -> Result<()> {
         if let Some(id) = id {
-            ensure!(!self.pending(p.id), "请先核对并保存导入的会话");
+            ensure!(!self.pending(p.id), i18n::t("请先核对并保存导入的会话"));
             ensure!(
                 p.auth.accepts_secret() && self.vault.get(&id).is_some_and(|v| v.method == p.auth),
-                "凭据与认证方式不兼容"
+                i18n::t("凭据与认证方式不兼容")
             );
             self.bindings.insert(
                 p.id,
@@ -240,18 +240,21 @@ impl Network {
         for (id, item) in &self.imports {
             ensure!(
                 index.contains_key(id) && (!item.pending || !self.bindings.contains_key(id)),
-                "导入会话仍需要重新绑定凭据"
+                i18n::t("导入会话仍需要重新绑定凭据")
             );
         }
         for (group, policy) in &self.groups {
             ensure!(
                 !group.trim().is_empty() && !group.contains(char::is_control),
-                "分组名称无效"
+                i18n::t("分组名称无效")
             );
             policy.validate()?;
         }
         for (id, policy) in &self.sessions {
-            ensure!(index.contains_key(id), "网络设置引用了不存在的会话");
+            ensure!(
+                index.contains_key(id),
+                i18n::t("网络设置引用了不存在的会话")
+            );
             policy.validate()?;
         }
         for (id, item) in &self.vault {
@@ -261,25 +264,25 @@ impl Network {
                     && !item.label.trim().is_empty()
                     && item.label.chars().count() <= 80
                     && !item.label.contains(char::is_control),
-                "系统凭据引用无效"
+                i18n::t("系统凭据引用无效")
             );
         }
         for (id, b) in &self.bindings {
             ensure!(
                 index.get(id).is_some_and(|p| b.matches(p))
                     && self.vault.get(&b.id).is_some_and(|v| v.method == b.method),
-                "凭据授权目标已改变，请重新关联"
+                i18n::t("凭据授权目标已改变，请重新关联")
             );
         }
         for (id, link) in &self.links {
             ensure!(
                 link.jump.is_none() || link.proxy.is_none(),
-                "请在最外层跳板上配置代理"
+                i18n::t("请在最外层跳板上配置代理")
             );
             if let Some(proxy) = &link.proxy {
                 proxy.validate()?;
             }
-            self.chain(index.get(id).context("会话已移除")?, |key| {
+            self.chain(index.get(id).context(i18n::t("会话已移除"))?, |key| {
                 index.get(&key).copied()
             })?;
         }
@@ -299,13 +302,16 @@ impl Network {
                 .parse::<std::net::IpAddr>()
                 .map(|ip| ip.to_string())
                 .unwrap_or_else(|_| p.host.trim_end_matches('.').to_ascii_lowercase());
-            ensure!(seen.insert((host, p.port)), "跳板路径出现循环或重复主机");
-            ensure!(profiles.len() < 9, "最多使用 8 级跳板");
+            ensure!(
+                seen.insert((host, p.port)),
+                i18n::t("跳板路径出现循环或重复主机")
+            );
+            ensure!(profiles.len() < 9, i18n::t("最多使用 8 级跳板"));
             profiles.push(p);
             let Some(jump) = self.links.get(&p.id).and_then(|l| l.jump) else {
                 break;
             };
-            p = lookup(jump).context("跳板会话不存在或仍被引用，请先检查跳板设置")?;
+            p = lookup(jump).context(i18n::t("跳板会话不存在或仍被引用，请先检查跳板设置"))?;
         }
         profiles.reverse();
         Ok(profiles)
@@ -313,7 +319,11 @@ impl Network {
     pub fn plan(&self, book: &ProfileBook, profile: &Profile) -> Result<Plan> {
         let chain = self.chain(profile, |id| book.get(id))?;
         if let Some(p) = chain.iter().find(|p| self.pending(p.id)) {
-            bail!("请先核对并保存导入的会话「{}」，重新指定认证方式", p.name);
+            bail!(i18n::fmt!(
+                "请先核对并保存导入的会话「{}」，重新指定认证方式",
+                "Review imported session “{}”, set authentication and save first",
+                p.name
+            ));
         }
         let proxy = self.links.get(&chain[0].id).and_then(|l| l.proxy.clone());
         let hops = chain
@@ -356,7 +366,7 @@ impl Plan {
     pub fn route(&self, secret: Zeroizing<String>, trust: Trust, ask: bool) -> Result<Route> {
         ensure!(
             self.hops.len() == 1 || matches!(trust, Trust::KnownHosts(_)),
-            "跳板和目标需要独立的主机验证"
+            i18n::t("跳板和目标需要独立的主机验证")
         );
         let mut secret = Some(secret);
         let mut hops = Vec::new();
@@ -378,7 +388,7 @@ impl Plan {
             let prompt = (!last || ask) && value.is_empty() && h.profile.auth.accepts_secret();
             let scope = if h.imported {
                 let Trust::KnownHosts(path) = &trust else {
-                    bail!("导入主机需要显式信任");
+                    bail!(i18n::t("导入主机需要显式信任"));
                 };
                 Trust::Imported(path.clone(), h.profile.id)
             } else {
@@ -407,10 +417,10 @@ pub(crate) struct Grant {
 impl Grant {
     fn current(&self, c: &Connection) -> Result<()> {
         let (Trust::KnownHosts(hosts) | Trust::Imported(hosts, _)) = &c.trust else {
-            anyhow::bail!("需要本机凭据关联")
+            anyhow::bail!(i18n::t("需要本机凭据关联"))
         };
-        let book = ProfileBook::load(hosts.parent().context("找不到用户配置目录")?)?;
-        let p = book.get(self.profile).context("原会话已被删除")?;
+        let book = ProfileBook::load(hosts.parent().context(i18n::t("找不到用户配置目录"))?)?;
+        let p = book.get(self.profile).context(i18n::t("原会话已被删除"))?;
         let method = match &c.auth {
             crate::Auth::Password(_) => p.auth == Method::Password,
             crate::Auth::Key { path, .. } => {
@@ -424,7 +434,7 @@ impl Grant {
                 && p.port == c.port
                 && p.user == c.user
                 && book.network.reference(p) == Some(self.id),
-            "凭据关联已变化，请当次输入"
+            i18n::t("凭据关联已变化，请当次输入")
         );
         Ok(())
     }
@@ -467,7 +477,7 @@ impl Route {
     pub fn validate(&self) -> Result<()> {
         ensure!(
             (1..=9).contains(&self.hops.len()),
-            "SSH 路径需要 1–9 个节点"
+            i18n::t("SSH 路径需要 1–9 个节点")
         );
         let mut seen = HashSet::new();
         for h in &self.hops {
@@ -475,7 +485,7 @@ impl Route {
             h.policy.validate()?;
             ensure!(
                 seen.insert((h.connection.host.to_ascii_lowercase(), h.connection.port)),
-                "连接路径有重复主机"
+                i18n::t("连接路径有重复主机")
             );
         }
         if let Some(proxy) = &self.proxy {

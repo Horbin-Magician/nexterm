@@ -71,13 +71,13 @@ pub fn preview() -> Preview {
 
 /// Only export the exact snapshot that the user has just reviewed.
 pub fn export(snapshot: &Preview, path: &Path) -> Result<()> {
-    ensure!(path.is_absolute(), "请选择完整的诊断文件路径");
-    let parent = path.parent().context("请选择诊断文件位置")?;
+    ensure!(path.is_absolute(), i18n::t("请选择完整的诊断文件路径"));
+    let parent = path.parent().context(i18n::t("请选择诊断文件位置"))?;
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
     file.write_all(snapshot.text().as_bytes())?;
     file.as_file().sync_all()?;
     file.persist_noclobber(path)
-        .context("无法保存诊断报告，请选择不存在的新文件")?;
+        .context(i18n::t("无法保存诊断报告，请选择不存在的新文件"))?;
     Ok(())
 }
 

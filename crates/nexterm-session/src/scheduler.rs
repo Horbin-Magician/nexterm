@@ -38,7 +38,7 @@ impl TransferPool {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
     pub fn set_limit(&self, limit: usize) -> Result<()> {
-        ensure!((1..=16).contains(&limit), "同时传输数应为 1–16");
+        ensure!((1..=16).contains(&limit), i18n::t("同时传输数应为 1–16"));
         self.lock().limit = limit;
         self.changed.notify_waiters();
         Ok(())

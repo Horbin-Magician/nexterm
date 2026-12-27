@@ -26,9 +26,9 @@ impl Tab {
         });
         let action = self.entry_action(kind);
         let tip = match action {
-            Some(EntryKind::Folder) => format!("打开 {name}"),
-            Some(EntryKind::File) => format!("下载 {name}"),
-            _ => format!("仅查看详情  {name}"),
+            Some(EntryKind::Folder) => i18n::fmt!("打开 {name}", "Open {name}"),
+            Some(EntryKind::File) => i18n::fmt!("下载 {name}", "Download {name}"),
+            _ => i18n::fmt!("仅查看详情  {name}", "Details only  {name}"),
         };
         row()
             .id(("entry", index))
@@ -78,11 +78,11 @@ impl Tab {
     ) -> Stateful<Div> {
         let enabled = self.tool_enabled(tool);
         let reason = if !self.browse_available() {
-            "远程目录暂不可用"
+            i18n::t("远程目录暂不可用")
         } else if tool == Tool::Parent {
-            "已在根目录"
+            i18n::t("已在根目录")
         } else {
-            "没有可访问的历史记录"
+            i18n::t("没有可访问的历史记录")
         };
         Button::icon(id, glyph)
             .focused(self.files.tool_focused(tool))
@@ -98,15 +98,27 @@ impl Tab {
             .h(px(32.))
             .gap(px(4.))
             .flex_shrink_0()
-            .child(self.nav_button("history-back", "back", "后退", Tool::Back, cx))
-            .child(self.nav_button("history-forward", "arrow", "前进", Tool::Forward, cx))
-            .child(self.nav_button("directory-up", "parent", "上一级", Tool::Parent, cx))
+            .child(self.nav_button("history-back", "back", i18n::t("后退"), Tool::Back, cx))
+            .child(self.nav_button(
+                "history-forward",
+                "arrow",
+                i18n::t("前进"),
+                Tool::Forward,
+                cx,
+            ))
+            .child(self.nav_button(
+                "directory-up",
+                "parent",
+                i18n::t("上一级"),
+                Tool::Parent,
+                cx,
+            ))
             .child(status::divider().mx(px(4.)))
-            .child(self.nav_button("directory-home", "home", "主目录", Tool::Home, cx))
+            .child(self.nav_button("directory-home", "home", i18n::t("主目录"), Tool::Home, cx))
             .child(self.nav_button(
                 "directory-refresh",
                 "refresh",
-                "刷新目录",
+                i18n::t("刷新目录"),
                 Tool::Refresh,
                 cx,
             ))
@@ -114,12 +126,19 @@ impl Tab {
             .child(
                 Button::icon("manage-files", "folder")
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(crate::tab::TabEvent::Manage)))
-                    .tooltip(hint(format!(
+                    .tooltip(hint(i18n::fmt!(
                         "双栏文件管理  {}",
+                        "File manager  {}",
                         crate::workspace::bindings::label("files", cx)
                     ))),
             )
-            .child(self.nav_button("edit-path", "edit", shortcut::EDIT_PATH, Tool::EditPath, cx))
+            .child(self.nav_button(
+                "edit-path",
+                "edit",
+                i18n::t(shortcut::EDIT_PATH),
+                Tool::EditPath,
+                cx,
+            ))
     }
 
     fn address_bar(&self, cx: &mut Context<Self>) -> Div {
@@ -135,13 +154,13 @@ impl Tab {
                         .child(
                             Button::icon("submit-path", "check")
                                 .build()
-                                .tooltip(hint("前往  Enter"))
+                                .tooltip(hint(i18n::t("前往  Enter")))
                                 .on_click(cx.listener(|ui, _, w, cx| ui.submit_file_edit(w, cx))),
                         )
                         .child(
                             Button::icon("cancel-path", "close")
                                 .build()
-                                .tooltip(hint("取消  Esc"))
+                                .tooltip(hint(i18n::t("取消  Esc")))
                                 .on_click(cx.listener(|ui, _, w, cx| ui.close_editor(w, cx))),
                         ),
                 )
@@ -168,10 +187,12 @@ impl Tab {
         let available = self.tool_enabled(Tool::Directory);
         let info = Button::icon("current-directory", "info")
             .focused(self.files.tool_focused(Tool::Directory))
-            .disabled_when(!available, "尚未读取目录")
+            .disabled_when(!available, i18n::t("尚未读取目录"))
             .on_click(self.tool_click(Tool::Directory, cx))
             .map(smoke_target!(Button("current-directory")))
-            .when(available, |s| s.tooltip(hint("查看或复制当前目录路径")));
+            .when(available, |s| {
+                s.tooltip(hint(i18n::t("查看或复制当前目录路径")))
+            });
         if path == "." {
             return bar
                 .child(
@@ -179,7 +200,7 @@ impl Tab {
                         .flex_1()
                         .pl(px(7.))
                         .text_color(rgb(MUTED))
-                        .child("主目录"),
+                        .child(i18n::t("主目录")),
                 )
                 .child(info);
         }
@@ -236,7 +257,10 @@ impl Tab {
 
     fn file_error(&self, message: &str, cx: &mut Context<Self>) -> Stateful<Div> {
         let retry = self.files.history.failed.as_ref();
-        let summary = retry.map_or_else(|| message.to_owned(), |r| format!("无法读取  {}", r.path));
+        let summary = retry.map_or_else(
+            || message.to_owned(),
+            |r| i18n::fmt!("无法读取  {}", "Cannot read  {}", r.path),
+        );
         let tip = if retry.is_some() {
             format!("{summary}\n{message}")
         } else {
@@ -268,17 +292,23 @@ impl Tab {
                     .truncate()
                     .text_size(px(metrics::META))
                     .text_color(rgb(RED))
-                    .tooltip(hint(format!("{tip} · 点击查看详情")))
+                    .tooltip(hint(i18n::fmt!(
+                        "{tip} · 点击查看详情",
+                        "{tip} · Click for details"
+                    )))
                     .child(summary),
             )
             .when_some(retry, |s, route| {
                 s.child(
                     Button::icon("retry-browse", "refresh")
                         .focused(self.files.tool_focused(Tool::RetryBrowse))
-                        .disabled_when(!self.tool_enabled(Tool::RetryBrowse), "远程目录暂不可用")
+                        .disabled_when(
+                            !self.tool_enabled(Tool::RetryBrowse),
+                            i18n::t("远程目录暂不可用"),
+                        )
                         .on_click(self.tool_click(Tool::RetryBrowse, cx))
                         .when(self.tool_enabled(Tool::RetryBrowse), |s| {
-                            s.tooltip(hint(format!("重试 {}", route.path)))
+                            s.tooltip(hint(i18n::fmt!("重试 {}", "Retry {}", route.path)))
                         }),
                 )
             })
@@ -286,7 +316,7 @@ impl Tab {
                 Button::icon("dismiss-file-error", "close")
                     .focused(self.files.tool_focused(Tool::DismissError))
                     .on_click(self.tool_click(Tool::DismissError, cx))
-                    .tooltip(hint("关闭目录错误")),
+                    .tooltip(hint(i18n::t("关闭目录错误"))),
             )
     }
 
@@ -301,9 +331,9 @@ impl Tab {
         let upload = Button::new(
             "upload",
             if self.files.busy() {
-                "加入队列"
+                i18n::t("加入队列")
             } else {
-                "上传"
+                i18n::t("上传")
             },
         )
         .glyph("upload")
@@ -312,22 +342,25 @@ impl Tab {
         .disabled_when(
             !available,
             if self.files.needs_decision() {
-                "请先处理前一项任务"
+                i18n::t("请先处理前一项任务")
             } else if self.files.editor.is_some() {
-                "请先完成当前编辑"
+                i18n::t("请先完成当前编辑")
             } else if !self.files.has_capacity() {
-                "此标签的等待队列已满"
+                i18n::t("此标签的等待队列已满")
             } else {
-                "当前目录不可用，无法上传"
+                i18n::t("当前目录不可用，无法上传")
             },
         )
         .on_click(self.tool_click(Tool::Upload, cx));
         let count_label = if loading {
-            "正在读取…".into()
+            i18n::t("正在读取…").into()
         } else if skipped > 0 {
-            format!("{count} 项 · 已跳过 {skipped} 项")
+            i18n::fmt!(
+                "{count} 项 · 已跳过 {skipped} 项",
+                "{count} items · {skipped} skipped"
+            )
         } else {
-            format!("{count} 项")
+            i18n::fmt!("{count} 项", "{count} items")
         };
         let list = div().px(px(6.)).flex_1().min_h_0().overflow_hidden();
         let list = if count > 0 {
@@ -356,13 +389,13 @@ impl Tab {
                     .text_color(rgb(MUTED))
                     .child(icon("folder", MUTED, 22.))
                     .child(if loading {
-                        "读取中…"
+                        i18n::t("读取中…")
                     } else if self.files.error.is_some() {
-                        "无法读取目录"
+                        i18n::t("无法读取目录")
                     } else if dir.is_some() {
-                        "此目录为空"
+                        i18n::t("此目录为空")
                     } else {
-                        "暂无文件列表"
+                        i18n::t("暂无文件列表")
                     }),
             )
         };
@@ -387,7 +420,7 @@ impl Tab {
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_size(px(metrics::TITLE))
-                            .child("远程文件"),
+                            .child(i18n::t("远程文件")),
                     )
                     .child(
                         div()
@@ -396,19 +429,19 @@ impl Tab {
                             .text_color(rgb(MUTED))
                             .truncate()
                             .child(if offline {
-                                "断开前的目录".into()
+                                i18n::t("断开前的目录").into()
                             } else if waiting > 0 {
-                                format!("排队 {waiting}")
+                                i18n::fmt!("排队 {waiting}", "Queued {waiting}")
                             } else {
                                 "SFTP".into()
                             }),
                     )
                     .when(!offline,|s|s
-                        .child(Button::new("checked-transfers","续传").compact().ghost()
+                        .child(Button::new("checked-transfers",i18n::t("续传")).compact().ghost()
                             .selected(self.files.checked).focused(self.files.tool_focused(Tool::Checked))
-                            .disabled_when(!self.tool_enabled(Tool::Checked),"请等待当前任务结束")
+                            .disabled_when(!self.tool_enabled(Tool::Checked),i18n::t("请等待当前任务结束"))
                             .on_click(self.tool_click(Tool::Checked,cx))
-                            .when(self.tool_enabled(Tool::Checked),|s|s.tooltip(hint("启用后新任务支持暂停和断线续传。将额外读取文件以校验内容。"))))
+                            .when(self.tool_enabled(Tool::Checked),|s|s.tooltip(hint(i18n::t("启用后新任务支持暂停和断线续传。将额外读取文件以校验内容。")))))
                         .child(upload)),
             )
             .when(!offline, |s| s.child(self.toolbar(cx)))
@@ -422,7 +455,7 @@ impl Tab {
                     .flex_shrink_0()
                     .text_color(rgb(MUTED))
                     .text_size(px(metrics::META))
-                    .child(div().flex_1().child("名称"))
+                    .child(div().flex_1().child(i18n::t("名称")))
                     .child(count_label),
             )
             .when_some(self.files.error.as_ref(), |s, error| {

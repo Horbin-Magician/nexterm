@@ -60,7 +60,10 @@ fn save(options: Options, handle: &Handle, cx: &mut App) {
     let old = state.options.clone();
     let job = handle.spawn_blocking(move || old.save(&dir, options));
     cx.spawn(async move |cx| {
-        let result = job.await.context("更新设置任务中断").and_then(|r| r);
+        let result = job
+            .await
+            .context(i18n::t("更新设置任务中断"))
+            .and_then(|r| r);
         cx.update(|cx| {
             let state = cx.global_mut::<Hub>();
             state.saving = false;
@@ -91,7 +94,7 @@ fn check(handle: &Handle, cx: &mut App) {
     }
     let task = handle.spawn(updates::check());
     cx.spawn(async move |cx| {
-        let result = task.await.context("更新检查中断").and_then(|r| r);
+        let result = task.await.context(i18n::t("更新检查中断")).and_then(|r| r);
         cx.update(|cx| {
             let state = cx.global_mut::<Hub>();
             state.checking = false;
@@ -140,7 +143,10 @@ fn download(dir: PathBuf, handle: &Handle, cx: &mut App) {
                 }
             });
         }
-        let result = task.await.context("更新下载任务中断").and_then(|r| r);
+        let result = task
+            .await
+            .context(i18n::t("更新下载任务中断"))
+            .and_then(|r| r);
         cx.update(|cx| {
             let state = cx.global_mut::<Hub>();
             state.active = None;
@@ -167,7 +173,7 @@ impl Workspace {
                     Err(err) => hub.unavailable = Some(err.to_string()),
                 }
             } else {
-                hub.unavailable = Some("无法保存更新偏好".into());
+                hub.unavailable = Some(i18n::t("无法保存更新偏好").into());
             }
             let due = !crate::launch::safe_mode() && hub.options.data.due(now());
             cx.set_global(hub);
@@ -213,10 +219,13 @@ impl Workspace {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("选择下载目录".into()),
+            prompt: Some(i18n::t("选择下载目录").into()),
         });
         cx.spawn_in(w, async move |ui, cx| {
-            let result = select.await.context("无法选择目录").and_then(|r| r);
+            let result = select
+                .await
+                .context(i18n::t("无法选择目录"))
+                .and_then(|r| r);
             let _ = ui.update_in(cx, |d, _, cx| {
                 if !matches!(&d.tool,Some(Tool::Updates(e)) if e.directory==field) {
                     return;
@@ -272,7 +281,7 @@ impl Workspace {
             Ok::<_, anyhow::Error>(())
         });
         cx.spawn_in(w, async move |ui, cx| {
-            let result = job.await.context("安装前检查中断").and_then(|r| r);
+            let result = job.await.context(i18n::t("安装前检查中断")).and_then(|r| r);
             let _ = ui.update_in(cx, |d, _, cx| {
                 d.tool_busy = false;
                 let valid = d.can_install(cx)
@@ -285,7 +294,7 @@ impl Workspace {
                     e.review = None;
                     match result {
                         Ok(()) if valid => cx.open_with_system(package.path()),
-                        Ok(()) => d.tool_error = Some("窗口状态已变化，请重新确认".into()),
+                        Ok(()) => d.tool_error = Some(i18n::t("窗口状态已变化，请重新确认").into()),
                         Err(err) => {
                             d.tool_error = Some(err.to_string());
                             cx.global_mut::<Hub>().package = None;

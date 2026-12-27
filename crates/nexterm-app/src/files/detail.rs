@@ -145,9 +145,9 @@ impl Tab {
             self.copy_local(
                 paths,
                 if d.kind == Detail::Connection {
-                    "已复制连接地址"
+                    i18n::t("已复制连接地址")
                 } else {
-                    "已复制路径"
+                    i18n::t("已复制路径")
                 },
                 cx,
             );
@@ -217,33 +217,45 @@ impl Tab {
                         div()
                             .text_size(px(metrics::META))
                             .text_color(rgb(SUBTLE))
-                            .child(shortcut::TERMINAL),
+                            .child(i18n::t(shortcut::TERMINAL)),
                     );
-                ("连接详情", "复制地址", true)
+                (i18n::t("连接详情"), i18n::t("复制地址"), true)
             }
             Detail::Directory(_) | Detail::FailedDirectory(_) => {
                 let failed = matches!(d.kind, Detail::FailedDirectory(_));
                 let path = self.files.directory_path(d.kind);
                 if let Some(dir) = &self.files.directory {
-                    details = details.child(div().child(format!("当前目录  {}", dir.path)));
+                    details = details.child(div().child(i18n::fmt!(
+                        "当前目录  {}",
+                        "Current folder  {}",
+                        dir.path
+                    )));
                 }
                 if let Some(route) = &self.files.history.failed {
-                    details = details.child(div().child(format!("请求目录  {}", route.path)));
+                    details = details.child(div().child(i18n::fmt!(
+                        "请求目录  {}",
+                        "Requested folder  {}",
+                        route.path
+                    )));
                 }
                 details = details.when_some(self.files.error.clone(), |s, error| {
                     s.child(div().text_color(rgb(RED)).child(error))
                 });
                 if failed {
-                    ("读取目录失败", "复制请求路径", path.is_some())
+                    (
+                        i18n::t("读取目录失败"),
+                        i18n::t("复制请求路径"),
+                        path.is_some(),
+                    )
                 } else {
-                    ("远程目录", "复制当前路径", path.is_some())
+                    (i18n::t("远程目录"), i18n::t("复制当前路径"), path.is_some())
                 }
             }
             Detail::Entry(id, index) => {
                 let path = self.files.entry_path(id, index);
                 let enabled = path.is_some();
                 details = details.children(path.map(|path| div().font_family(MONO).child(path)));
-                ("远程条目", "复制路径", enabled)
+                (i18n::t("远程条目"), i18n::t("复制路径"), enabled)
             }
             Detail::Transfer(id) | Detail::Abandon(id) => {
                 if let Some(row) = self.files.rows().find(|r| r.id == id) {
@@ -254,18 +266,18 @@ impl Tab {
                     if d.kind == Detail::Abandon(id) {
                         (
                             if row.stage == super::Stage::Done(Status::Paused) {
-                                "放弃续传？"
+                                i18n::t("放弃续传？")
                             } else {
-                                "放弃核对记录？"
+                                i18n::t("放弃核对记录？")
                             },
-                            "放弃记录",
+                            i18n::t("放弃记录"),
                             self.files.unresolved(id) && self.browse_available(),
                         )
                     } else {
-                        (state.title, "复制路径", true)
+                        (state.title, i18n::t("复制路径"), true)
                     }
                 } else {
-                    ("任务状态已更新", "复制路径", false)
+                    (i18n::t("任务状态已更新"), i18n::t("复制路径"), false)
                 }
             }
         };
@@ -277,22 +289,22 @@ impl Tab {
         };
         let actions = decision::actions()
             .child(
-                Button::new("close-details", "返回")
+                Button::new("close-details", i18n::t("返回"))
                     .focused(d.focus.selected(false))
                     .on_click(cx.listener(|ui, _, w, cx| ui.answer_detail(false, w, cx))),
             )
             .child(
                 primary
                     .focused(d.focus.selected(true))
-                    .disabled_when(!enabled, "状态已改变，请返回重新查看")
+                    .disabled_when(!enabled, i18n::t("状态已改变，请返回重新查看"))
                     .on_click(cx.listener(|ui, _, w, cx| ui.answer_detail(true, w, cx))),
             );
         decision::overlay(CLOSE_SCRIM).child(
             decision::panel("detail-title", 520., if discard { "alert" } else if d.kind == Detail::Connection { "server" } else { "file" }, if discard { AMBER } else { SUBTLE }, title)
                 .when(discard, |s| s.child(div().flex_shrink_0().text_color(rgb(AMBER)).child(
-                    if self.files.checkpoint.is_some(){"将移除本次续传记录。已确认归属的本地临时文件会被清理，远端临时文件需要手动核对。"}else{"尚未确认目标是否已写入。放弃后将移除本条核对记录并继续排队任务，不会删除文件或重试。"})))
+                    if self.files.checkpoint.is_some(){i18n::t("将移除本次续传记录。已确认归属的本地临时文件会被清理，远端临时文件需要手动核对。")}else{i18n::t("尚未确认目标是否已写入。放弃后将移除本条核对记录并继续排队任务，不会删除文件或重试。")})))
                 .child(details)
-                .when(!enabled, |s| s.child(div().text_color(rgb(AMBER)).child("状态已变化，请返回重新核对。")))
+                .when(!enabled, |s| s.child(div().text_color(rgb(AMBER)).child(i18n::t("状态已变化，请返回重新核对。"))))
                 .child(decision::help()).child(actions))
     }
 }

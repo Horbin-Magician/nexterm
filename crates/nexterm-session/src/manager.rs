@@ -66,11 +66,11 @@ pub enum Outcome {
 impl Outcome {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Success => "完成",
-            Self::Skipped => "跳过",
-            Self::Failed => "失败",
-            Self::Cancelled => "已取消",
-            Self::Unconfirmed => "请核对",
+            Self::Success => i18n::t("完成"),
+            Self::Skipped => i18n::t("跳过"),
+            Self::Failed => i18n::t("失败"),
+            Self::Cancelled => i18n::t("已取消"),
+            Self::Unconfirmed => i18n::t("请核对"),
         }
     }
 }
@@ -123,9 +123,9 @@ impl Session {
     pub fn manage(&self, action: Action) -> Result<Job> {
         ensure!(
             !self.local && !self.stop.is_cancelled(),
-            "请先连接 SSH 会话"
+            i18n::t("请先连接 SSH 会话")
         );
-        let peer = self.peer.get().context("尚未验证主机")?.clone();
+        let peer = self.peer.get().context(i18n::t("尚未验证主机"))?.clone();
         let cancel = self.stop.child_token();
         let (answer, result) = oneshot::channel();
         let (progress, updates) = watch::channel(Progress::default());
@@ -137,7 +137,7 @@ impl Session {
                 progress,
                 answer,
             })
-            .map_err(|_| anyhow::anyhow!("文件管理队列已满或已关闭"))?;
+            .map_err(|_| anyhow::anyhow!(i18n::t("文件管理队列已满或已关闭")))?;
         Ok(Job {
             cancel,
             progress: updates,
@@ -213,7 +213,7 @@ impl Work<'_> {
             Delete(items) => {
                 ensure!(
                     !items.is_empty() && items.len() <= MAX_NODES,
-                    "选择数量无效"
+                    i18n::t("选择数量无效")
                 );
                 let mut records = Vec::with_capacity(items.len());
                 for item in items {

@@ -21,10 +21,10 @@ impl Scope {
     }
     fn title(self) -> &'static str {
         match self {
-            Self::Window => "窗口",
-            Self::Terminal => "终端",
-            Self::Search => "查找",
-            Self::Form => "会话表单",
+            Self::Window => i18n::t("窗口"),
+            Self::Terminal => i18n::t("终端"),
+            Self::Search => i18n::t("查找"),
+            Self::Form => i18n::t("会话表单"),
         }
     }
 }
@@ -69,13 +69,27 @@ impl Keys {
             if !(key.len() == 1 && key.as_bytes()[0].is_ascii_lowercase()
                 || (1..=12).any(|n| key == format!("f{n}")))
             {
-                return Some((i, format!("{} 需填写 A–Z 或 F1–F12", b.1)));
+                return Some((
+                    i,
+                    i18n::fmt!(
+                        "{} 需填写 A–Z 或 F1–F12",
+                        "{} requires A–Z or F1–F12",
+                        i18n::t(b.1)
+                    ),
+                ));
             }
             if matches!(
                 key,
                 "a" | "c" | "f" | "k" | "l" | "r" | "s" | "t" | "v" | "w" | "q"
             ) {
-                return Some((i, format!("{} 与保留操作冲突", key.to_ascii_uppercase())));
+                return Some((
+                    i,
+                    i18n::fmt!(
+                        "{} 与保留操作冲突",
+                        "{} conflicts with a reserved action",
+                        key.to_ascii_uppercase()
+                    ),
+                ));
             }
             if let Some(j) = ALL[..i]
                 .iter()
@@ -86,10 +100,11 @@ impl Keys {
                 let edited = if saved.get(b) == key { j } else { i };
                 return Some((
                     edited,
-                    format!(
+                    i18n::fmt!(
                         "{} 和 {} 同时使用了 {}",
-                        ALL[j].1,
-                        b.1,
+                        "{} and {} both use {}",
+                        i18n::t(ALL[j].1),
+                        i18n::t(b.1),
                         key.to_ascii_uppercase()
                     ),
                 ));
@@ -103,7 +118,7 @@ impl Settings for Keys {
     fn validate(&self) -> Result<()> {
         ensure!(
             self.keys.keys().all(|name| ALL.iter().any(|b| b.0 == name)),
-            "存在未知快捷键动作"
+            i18n::t("存在未知快捷键动作")
         );
         if let Some((_, msg)) = self.issue(self) {
             anyhow::bail!(msg);
@@ -150,7 +165,7 @@ impl Workspace {
             warning: None,
         };
         if crate::launch::safe_mode() {
-            state.warning = Some("安全启动期间已恢复默认快捷键".into());
+            state.warning = Some(i18n::t("安全启动期间已恢复默认快捷键").into());
         } else if let Some(dir) = Self::config_directory() {
             match Store::load(&dir) {
                 Ok(store) => state.store = store,
@@ -206,7 +221,7 @@ impl Workspace {
             return;
         }
         let Some(dir) = self.directory.as_deref() else {
-            self.tool_error = Some("找不到配置目录".into());
+            self.tool_error = Some(i18n::t("找不到配置目录").into());
             cx.notify();
             return;
         };
@@ -226,63 +241,65 @@ impl Workspace {
         }
     }
     pub(super) fn bindings_view(&self, e: &Editor, cx: &Context<Self>) -> Div {
-        decision::panel("bindings-title", 586., "settings", ACCENT, "自定义快捷键")
-            .child(
-                div()
-                    .text_color(rgb(SUBTLE))
-                    .child("填写字母或 F1–F12，留空取消快捷键。查找框仍支持 F3 和 Shift+F3。"),
-            )
-            .child(
-                decision::body("binding-keys").children(ALL.iter().zip(e.fields.iter()).map(
-                    |(b, f)| {
-                        row()
-                            .id(b.0)
-                            .gap_2()
-                            .child(div().w(px(78.)).text_color(rgb(MUTED)).child(b.2.title()))
-                            .child(div().flex_1().child(b.1))
-                            .child(div().text_color(rgb(SUBTLE)).child(modifiers()))
-                            .child(div().w(px(98.)).child(f.clone()))
-                            .child(
-                                Button::icon("reset-binding", "refresh")
-                                    .on_click(cx.listener({
-                                        let f = f.clone();
-                                        move |_, _, _, cx| {
-                                            f.update(cx, |v, cx| {
-                                                v.set(&b.3.to_ascii_uppercase(), cx)
-                                            })
-                                        }
-                                    }))
-                                    .tooltip(hint("恢复默认值")),
-                            )
-                    },
-                )),
-            )
-            .child(
-                decision::actions()
-                    .child(
-                        Button::new("reset-all-bindings", "还原全部")
-                            .ghost()
-                            .on_click(cx.listener(|d, _, _, cx| {
-                                if let Some(Tool::Bindings(e)) = &d.tool {
-                                    for (b, f) in ALL.iter().zip(&e.fields) {
-                                        f.update(cx, |f, cx| f.set(&b.3.to_ascii_uppercase(), cx));
+        decision::panel(
+            "bindings-title",
+            586.,
+            "settings",
+            ACCENT,
+            i18n::t("自定义快捷键"),
+        )
+        .child(div().text_color(rgb(SUBTLE)).child(i18n::t(
+            "填写字母或 F1–F12，留空取消快捷键。查找框仍支持 F3 和 Shift+F3。",
+        )))
+        .child(
+            decision::body("binding-keys").children(ALL.iter().zip(e.fields.iter()).map(
+                |(b, f)| {
+                    row()
+                        .id(b.0)
+                        .gap_2()
+                        .child(div().w(px(78.)).text_color(rgb(MUTED)).child(b.2.title()))
+                        .child(div().flex_1().child(i18n::t(b.1)))
+                        .child(div().text_color(rgb(SUBTLE)).child(modifiers()))
+                        .child(div().w(px(98.)).child(f.clone()))
+                        .child(
+                            Button::icon("reset-binding", "refresh")
+                                .on_click(cx.listener({
+                                    let f = f.clone();
+                                    move |_, _, _, cx| {
+                                        f.update(cx, |v, cx| v.set(&b.3.to_ascii_uppercase(), cx))
                                     }
-                                    d.tool_error = None;
-                                    cx.notify();
+                                }))
+                                .tooltip(hint(i18n::t("恢复默认值"))),
+                        )
+                },
+            )),
+        )
+        .child(
+            decision::actions()
+                .child(
+                    Button::new("reset-all-bindings", i18n::t("还原全部"))
+                        .ghost()
+                        .on_click(cx.listener(|d, _, _, cx| {
+                            if let Some(Tool::Bindings(e)) = &d.tool {
+                                for (b, f) in ALL.iter().zip(&e.fields) {
+                                    f.update(cx, |f, cx| f.set(&b.3.to_ascii_uppercase(), cx));
                                 }
-                            })),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        Button::new("cancel-bindings", "取消")
-                            .on_click(cx.listener(|d, _, w, cx| d.close_tool(w, cx))),
-                    )
-                    .child(
-                        Button::new("save-bindings", "应用")
-                            .primary(true)
-                            .on_click(cx.listener(|d, _, w, cx| d.save_bindings(w, cx))),
-                    ),
-            )
+                                d.tool_error = None;
+                                cx.notify();
+                            }
+                        })),
+                )
+                .child(div().flex_1())
+                .child(
+                    Button::new("cancel-bindings", i18n::t("取消"))
+                        .on_click(cx.listener(|d, _, w, cx| d.close_tool(w, cx))),
+                )
+                .child(
+                    Button::new("save-bindings", i18n::t("应用"))
+                        .primary(true)
+                        .on_click(cx.listener(|d, _, w, cx| d.save_bindings(w, cx))),
+                ),
+        )
     }
     pub(super) fn run_binding(
         &mut self,

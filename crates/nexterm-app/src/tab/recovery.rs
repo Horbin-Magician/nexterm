@@ -70,7 +70,7 @@ impl Tab {
         self.retry_count = 0;
         self.phase = Phase::Closed;
         self.end = End::Disconnected;
-        self.message = Some("已停止重连".into());
+        self.message = Some(i18n::t("已停止重连").into());
         cx.notify();
     }
 }

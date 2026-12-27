@@ -44,17 +44,18 @@ impl Tab {
                 .unwrap_or(0);
             return center
                 .child(icon("server", AMBER, 22.))
-                .child(format!(
+                .child(i18n::fmt!(
                     "网络中断，{delay} 秒后进行第 {} / {max} 次重连",
+                    "Connection lost. Retry {} of {max} in {delay} s",
                     self.retry_count
                 ))
                 .child(
                     div()
                         .text_color(rgb(SUBTLE))
-                        .child("重新校验主机，不重新发送命令或传输队列"),
+                        .child(i18n::t("重新校验主机，不重新发送命令或传输队列")),
                 )
                 .child(
-                    Button::new("stop-retry", "停止重试")
+                    Button::new("stop-retry", i18n::t("停止重试"))
                         .on_click(cx.listener(|ui, _, _, cx| ui.stop_retry(cx))),
                 );
         }
@@ -70,9 +71,9 @@ impl Tab {
                 .text_color(rgb(SUBTLE))
                 .child(icon("lock", ACCENT, 22.))
                 .child(if self.local.is_some() {
-                    "正在启动本地终端…"
+                    i18n::t("正在启动本地终端…")
                 } else {
-                    "正在建立 SSH 连接…"
+                    i18n::t("正在建立 SSH 连接…")
                 });
         };
         let generation = self.generation;
@@ -92,11 +93,11 @@ impl Tab {
                     .rounded(px(4.))
                     .bg(rgb(BG))
                     .flex_shrink_0()
-                    .child(
-                        div()
-                            .text_color(rgb(SUBTLE))
-                            .child(format!("{}  主机密钥指纹", key.algorithm)),
-                    )
+                    .child(div().text_color(rgb(SUBTLE)).child(i18n::fmt!(
+                        "{}  主机密钥指纹",
+                        "{}  host key fingerprint",
+                        key.algorithm
+                    )))
                     .child(
                         div()
                             .font_family(MONO)
@@ -105,12 +106,12 @@ impl Tab {
                             .child(key.fingerprint.clone()),
                     ),
             )
-            .child(div().text_color(rgb(SUBTLE)).child(
+            .child(div().text_color(rgb(SUBTLE)).child(i18n::t(
                 "请通过可信渠道核对完整指纹。确认后，Nexterm 会保存此主机的公钥，再提交登录凭据。",
-            ));
+            )));
         let actions = decision::actions()
             .child(
-                Button::new("reject-key", "取消")
+                Button::new("reject-key", i18n::t("取消"))
                     .glyph("close")
                     .focused(key.focus.selected(false))
                     .on_click(cx.listener(move |ui, _, _, cx| {
@@ -120,7 +121,7 @@ impl Tab {
                     })),
             )
             .child(
-                Button::new("trust-key", "信任并连接")
+                Button::new("trust-key", i18n::t("信任并连接"))
                     .glyph("check")
                     .primary(true)
                     .focused(key.focus.selected(true))
@@ -136,7 +137,7 @@ impl Tab {
                 514.,
                 "lock",
                 ACCENT,
-                "首次连接，请核对主机指纹",
+                i18n::t("首次连接，请核对主机指纹"),
             )
             .child(details)
             .child(decision::help())

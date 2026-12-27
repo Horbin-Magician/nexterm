@@ -34,8 +34,9 @@ impl Workspace {
             "panel",
         )
         .on_click(cx.listener(|ui, _, w, cx| ui.open_layout_tools(w, cx)))
-        .tooltip(hint(format!(
+        .tooltip(hint(i18n::fmt!(
             "分屏与工作空间  {}",
+            "Splits and workspaces  {}",
             crate::workspace::bindings::label("layout", cx)
         )))
     }
@@ -92,7 +93,8 @@ impl Workspace {
             Some(width.parse::<u16>().unwrap_or_default())
         };
         if title.len() > 128 || width.is_some_and(|v| !(240..=960).contains(&v)) {
-            self.tool_error = Some("标题上限 128 字节，文件面板宽度范围为 240–960 px".into());
+            self.tool_error =
+                Some(i18n::t("标题上限 128 字节，文件面板宽度范围为 240–960 px").into());
             cx.notify();
             return;
         }
@@ -151,7 +153,7 @@ impl Workspace {
         cx.spawn_in(w, async move |view, cx| {
             let result = job
                 .await
-                .unwrap_or_else(|_| Err(anyhow::anyhow!("布局保存中断")));
+                .unwrap_or_else(|_| Err(anyhow::anyhow!(i18n::t("布局保存中断"))));
             let _ = view.update_in(cx, |ui, w, cx| {
                 ui.tool_busy = false;
                 match result {
@@ -176,7 +178,7 @@ impl Workspace {
         let name = e.name.read(cx).text().trim();
         let mut data = self.layouts.data.clone();
         if name.is_empty() || data.named.contains_key(name) {
-            self.tool_error = Some("请填写未使用的名称，已有工作空间将保留".into());
+            self.tool_error = Some(i18n::t("请填写未使用的名称，已有工作空间将保留").into());
             cx.notify();
             return;
         }
@@ -193,7 +195,7 @@ impl Workspace {
         let action = |id, label, kind, enabled| {
             Button::new(id, label)
                 .compact()
-                .disabled_when(!enabled, "请先打开对应的窗格")
+                .disabled_when(!enabled, i18n::t("请先打开对应的窗格"))
                 .on_click(cx.listener(move |ui, _, w, cx| ui.layout_action(kind, w, cx)))
         };
         let mut body = decision::body("layout-items")
@@ -210,7 +212,7 @@ impl Workspace {
                     .child(icon("terminal", ACCENT, 16.))
                     .child(format!("#{}", t.id.0))
                     .child(div().flex_1().truncate().child(if missing {
-                        "原配置已移除，请选择替代项".to_owned()
+                        i18n::t("原配置已移除，请选择替代项").to_owned()
                     } else {
                         endpoint::full(&t.target.profile)
                     })),
@@ -252,29 +254,49 @@ impl Workspace {
                         .gap(px(6.))
                         .flex_wrap()
                         .flex_shrink_0()
-                        .child(action("split-x", "左右分屏", Action::Across, !missing))
-                        .child(action("split-y", "上下分屏", Action::Down, !missing))
+                        .child(action(
+                            "split-x",
+                            i18n::t("左右分屏"),
+                            Action::Across,
+                            !missing,
+                        ))
+                        .child(action(
+                            "split-y",
+                            i18n::t("上下分屏"),
+                            Action::Down,
+                            !missing,
+                        ))
                         .child(action(
                             "duplicate-tab",
-                            "复制会话",
+                            i18n::t("复制会话"),
                             Action::Duplicate,
                             !missing,
                         ))
-                        .child(action("detach-tab", "移到新窗口", Action::Move, true)),
+                        .child(action(
+                            "detach-tab",
+                            i18n::t("移到新窗口"),
+                            Action::Move,
+                            true,
+                        )),
                 )
                 .when(multiple, |s| {
                     s.child(
                         row()
                             .gap(px(6.))
                             .flex_shrink_0()
-                            .child(action("pane-prev", "上一窗格", Action::Previous, true))
-                            .child(action("pane-next", "下一窗格", Action::Next, true))
+                            .child(action(
+                                "pane-prev",
+                                i18n::t("上一窗格"),
+                                Action::Previous,
+                                true,
+                            ))
+                            .child(action("pane-next", i18n::t("下一窗格"), Action::Next, true))
                             .child(action(
                                 "pane-zoom",
                                 if g.is_some_and(|g| g.zoomed) {
-                                    "还原布局"
+                                    i18n::t("还原布局")
                                 } else {
-                                    "最大化窗格"
+                                    i18n::t("最大化窗格")
                                 },
                                 Action::Zoom,
                                 true,
@@ -285,16 +307,17 @@ impl Workspace {
                     row()
                         .gap(px(10.))
                         .flex_shrink_0()
-                        .child(form::labeled("标签标题", &e.title, false, w, cx).flex_1())
+                        .child(form::labeled(i18n::t("标签标题"), &e.title, false, w, cx).flex_1())
                         .child(
-                            form::labeled("文件面板宽度 · px", &e.width, false, w, cx).w(px(154.)),
+                            form::labeled(i18n::t("文件面板宽度 · px"), &e.width, false, w, cx)
+                                .w(px(154.)),
                         ),
                 )
                 .child(
                     row()
                         .gap(px(10.))
                         .flex_shrink_0()
-                        .child("编号颜色")
+                        .child(i18n::t("编号颜色"))
                         .children(
                             [
                                 None,
@@ -333,7 +356,7 @@ impl Workspace {
                         )
                         .child(div().flex_1())
                         .child(
-                            Button::new("apply-tab", "应用标签设置")
+                            Button::new("apply-tab", i18n::t("应用标签设置"))
                                 .compact()
                                 .on_click(cx.listener(|ui, _, w, cx| ui.edit_group(w, cx))),
                         ),
@@ -345,7 +368,7 @@ impl Workspace {
                         .flex_shrink_0()
                         .child(div().flex_1().child(e.name.clone()))
                         .child(
-                            Button::new("save-workspace", "保存布局")
+                            Button::new("save-workspace", i18n::t("保存布局"))
                                 .primary(true)
                                 .on_click(cx.listener(|ui, _, w, cx| ui.save_workspace(w, cx))),
                         ),
@@ -359,9 +382,9 @@ impl Workspace {
                     Button::new(
                         "restore-layout",
                         if data.restore_on_start {
-                            "启动时恢复主窗口 ✓"
+                            i18n::t("启动时恢复主窗口 ✓")
                         } else {
-                            "启动时恢复主窗口"
+                            i18n::t("启动时恢复主窗口")
                         },
                     )
                     .selected(data.restore_on_start)
@@ -377,7 +400,12 @@ impl Workspace {
                         ui.persist_layouts(data, w, cx);
                     })),
                 )
-                .child(action("new-window", "新建窗口", Action::Window, true)),
+                .child(action(
+                    "new-window",
+                    i18n::t("新建窗口"),
+                    Action::Window,
+                    true,
+                )),
         );
         for (i, (name, layout)) in data.named.iter().enumerate() {
             let key = name.clone();
@@ -386,22 +414,25 @@ impl Workspace {
                 row()
                     .gap(px(8.))
                     .flex_shrink_0()
-                    .child(div().flex_1().truncate().child(format!(
+                    .child(div().flex_1().truncate().child(i18n::fmt!(
                         "{}  ·  {} 个标签",
+                        "{}  ·  {} tabs",
                         name,
                         layout.groups.len()
                     )))
-                    .child(Button::new("open-layout", "打开").queue(i as u64).on_click(
-                        cx.listener(move |ui, _, w, cx| {
-                            if ui.tool_busy {
-                                return;
-                            }
-                            ui.close_tool(w, cx);
-                            ui.restore_layout(open.clone(), w, cx);
-                        }),
-                    ))
                     .child(
-                        Button::new("remove-layout", "移除")
+                        Button::new("open-layout", i18n::t("打开"))
+                            .queue(i as u64)
+                            .on_click(cx.listener(move |ui, _, w, cx| {
+                                if ui.tool_busy {
+                                    return;
+                                }
+                                ui.close_tool(w, cx);
+                                ui.restore_layout(open.clone(), w, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("remove-layout", i18n::t("移除"))
                             .queue(i as u64)
                             .danger()
                             .on_click(cx.listener(move |ui, _, w, cx| {
@@ -412,19 +443,27 @@ impl Workspace {
                     ),
             );
         }
-        decision::panel("layout-title", 550., "panel", ACCENT, "分屏与工作空间")
-            .child(body)
-            .child(
-                div()
-                    .text_size(px(metrics::META))
-                    .text_color(rgb(SUBTLE))
-                    .child("分屏时独立登录。恢复布局只打开离线窗格，不重放命令或传输。"),
-            )
-            .child(
-                decision::actions().child(
-                    Button::new("layout-done", "关闭")
-                        .on_click(cx.listener(|ui, _, w, cx| ui.close_tool(w, cx))),
-                ),
-            )
+        decision::panel(
+            "layout-title",
+            550.,
+            "panel",
+            ACCENT,
+            i18n::t("分屏与工作空间"),
+        )
+        .child(body)
+        .child(
+            div()
+                .text_size(px(metrics::META))
+                .text_color(rgb(SUBTLE))
+                .child(i18n::t(
+                    "分屏时独立登录。恢复布局只打开离线窗格，不重放命令或传输。",
+                )),
+        )
+        .child(
+            decision::actions().child(
+                Button::new("layout-done", i18n::t("关闭"))
+                    .on_click(cx.listener(|ui, _, w, cx| ui.close_tool(w, cx))),
+            ),
+        )
     }
 }

@@ -41,8 +41,10 @@ async fn prepare(auth: Auth) -> Result<Credential> {
                 crate::profile::check_key_file(&path)?;
                 match keys::load_secret_key(&path, passphrase.as_ref().map(|p| p.as_str())) {
                     Ok(key) => Ok(Credential::Key(Arc::new(key))),
-                    Err(keys::Error::KeyIsEncrypted) => bail!("此私钥已加密，请输入私钥口令"),
-                    Err(_) => bail!("无法读取私钥，请检查路径、格式和口令"),
+                    Err(keys::Error::KeyIsEncrypted) => {
+                        bail!(i18n::t("此私钥已加密，请输入私钥口令"))
+                    }
+                    Err(_) => bail!(i18n::t("无法读取私钥，请检查路径、格式和口令")),
                 }
             })
             .await?
@@ -57,7 +59,7 @@ pub(super) struct Interrupted;
 impl std::error::Error for Interrupted {}
 impl std::fmt::Display for Interrupted {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("网络连接中断")
+        f.write_str(i18n::t("网络连接中断"))
     }
 }
 pub fn retryable(error: &anyhow::Error) -> bool {
@@ -107,17 +109,17 @@ async fn prompt_secret(
             host: config.host.clone(),
             port: config.port,
             user: config.user.clone(),
-            name: "仅用于本次认证".into(),
+            name: i18n::t("仅用于本次认证").into(),
             instructions: if missing {
-                "暂时无法使用系统凭据，请当次输入。".into()
+                i18n::t("暂时无法使用系统凭据，请当次输入。").into()
             } else {
                 String::new()
             },
             prompts: vec![crate::Prompt {
                 text: if matches!(config.auth, Auth::Key { .. }) {
-                    "私钥口令"
+                    i18n::t("私钥口令")
                 } else {
-                    "SSH 密码"
+                    i18n::t("SSH 密码")
                 }
                 .into(),
                 echo: false,
@@ -125,14 +127,14 @@ async fn prompt_secret(
             reply,
         }))
         .await
-        .map_err(|_| anyhow::anyhow!("窗口已关闭"))?;
+        .map_err(|_| anyhow::anyhow!(i18n::t("窗口已关闭")))?;
     let mut answers = timeout(Duration::from_secs(120), rx)
         .await
-        .context("等待凭据超时")?
-        .context("用户已取消认证")?;
+        .context(i18n::t("等待凭据超时"))?
+        .context(i18n::t("用户已取消认证"))?;
     ensure!(
         answers.len() == 1 && !answers[0].is_empty(),
-        "请填写密码或口令"
+        i18n::t("请填写密码或口令")
     );
     Ok(answers.remove(0))
 }
@@ -155,7 +157,7 @@ async fn resolve(
             match keys::load_secret_key(&path, None) {
                 Ok(k) => Ok(Some(k)),
                 Err(keys::Error::KeyIsEncrypted) => Ok(None),
-                Err(_) => bail!("无法读取私钥，请检查文件格式"),
+                Err(_) => bail!(i18n::t("无法读取私钥，请检查文件格式")),
             }
         })
         .await??
@@ -181,7 +183,7 @@ async fn resolve(
     match &mut config.auth {
         Auth::Key { passphrase, .. } => *passphrase = Some(secret),
         Auth::Password(password) => *password = secret,
-        _ => bail!("当前认证方式不能使用凭据"),
+        _ => bail!(i18n::t("当前认证方式不能使用凭据")),
     }
     prepare(config.auth).await
 }
@@ -242,10 +244,10 @@ async fn login(
             parent.channel_open_direct_tcpip(&config.host, config.port.into(), "127.0.0.1", 0),
         )
         .await
-        .context("等待跳板转发超时")
+        .context(i18n::t("等待跳板转发超时"))
         .context(Interrupted)?
         .map_err(|e| transport_error(e.into()))
-        .context("跳板拒绝转发或目标不可达")?;
+        .context(i18n::t("跳板拒绝转发或目标不可达"))?;
         Box::new(channel.into_stream())
     } else {
         Box::new(
@@ -254,7 +256,7 @@ async fn login(
                 crate::proxy::connect(&config.host, config.port, proxy),
             )
             .await
-            .context("连接超时")
+            .context(i18n::t("连接超时"))
             .context(Interrupted)?
             .map_err(transport_error)?,
         )
@@ -263,8 +265,8 @@ async fn login(
     tokio::pin!(handshake);
     let mut client = tokio::select! {
         result=&mut handshake=>result.map_err(transport_error)?,
-        _=wait=>timeout(Duration::from_secs(120),&mut handshake).await.context("等待主机确认超时")?.map_err(transport_error)?,
-        _=tokio::time::sleep(limit)=>return Err(anyhow::anyhow!("SSH 握手超时").context(Interrupted)),
+        _=wait=>timeout(Duration::from_secs(120),&mut handshake).await.context(i18n::t("等待主机确认超时"))?.map_err(transport_error)?,
+        _=tokio::time::sleep(limit)=>return Err(anyhow::anyhow!(i18n::t("SSH 握手超时")).context(Interrupted)),
     };
     let user = config.user.clone();
     let host = config.host.clone();
@@ -280,7 +282,7 @@ async fn login(
                 crate::challenge::agent(&mut client, &user, agent),
             )
             .await
-            .context("等待 SSH Agent 超时")??;
+            .context(i18n::t("等待 SSH Agent 超时"))??;
             return Ok(client);
         }
         Credential::Interactive => {
@@ -290,7 +292,7 @@ async fn login(
         Credential::Password(password) => {
             timeout(limit, client.authenticate_password(user, password.as_str()))
                 .await
-                .context("SSH 密码认证超时")??
+                .context(i18n::t("SSH 密码认证超时"))??
         }
         Credential::Key(key) => {
             // Only RSA needs this extension. Passing None for an RSA key
@@ -299,7 +301,7 @@ async fn login(
                 Some(
                     timeout(limit, client.best_supported_rsa_hash())
                         .await
-                        .context("SSH 签名算法协商超时")??
+                        .context(i18n::t("SSH 签名算法协商超时"))??
                         .flatten()
                         .unwrap_or(keys::HashAlg::Sha256),
                 )
@@ -309,10 +311,13 @@ async fn login(
             let key = PrivateKeyWithHashAlg::new(key, hash);
             timeout(limit, client.authenticate_publickey(user, key))
                 .await
-                .context("SSH 私钥认证超时")??
+                .context(i18n::t("SSH 私钥认证超时"))??
         }
     };
-    ensure!(auth.success(), "SSH 认证失败，请检查用户名及认证方式");
+    ensure!(
+        auth.success(),
+        i18n::t("SSH 认证失败，请检查用户名及认证方式")
+    );
     Ok(client)
 }
 
@@ -323,12 +328,20 @@ pub(super) async fn acknowledged(channel: &mut Shell, what: &str) -> Result<Vec<
     loop {
         match channel.wait().await {
             Some(ChannelMsg::Success) => return Ok(prefix),
-            Some(ChannelMsg::Failure | ChannelMsg::OpenFailure(_)) => bail!("服务器拒绝 {what}"),
+            Some(ChannelMsg::Failure | ChannelMsg::OpenFailure(_)) => {
+                bail!(i18n::fmt!("服务器拒绝 {what}", "Server denied {what}"))
+            }
             Some(ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. }) => {
-                ensure!(prefix.len() + data.len() <= 1024 * 1024, "通道启动数据过大");
+                ensure!(
+                    prefix.len() + data.len() <= 1024 * 1024,
+                    i18n::t("通道启动数据过大")
+                );
                 prefix.extend_from_slice(&data);
             }
-            Some(ChannelMsg::Eof | ChannelMsg::Close) | None => bail!("{what} 通道提前关闭"),
+            Some(ChannelMsg::Eof | ChannelMsg::Close) | None => bail!(i18n::fmt!(
+                "{what} 通道提前关闭",
+                "{what} channel closed early"
+            )),
             _ => {}
         }
     }
@@ -370,7 +383,10 @@ pub(super) async fn connect(
             route.proxy.as_ref(),
             events.clone(),
             stop.clone(),
-            path.peers.get(index).context("缺失路径验证信息")?.clone(),
+            path.peers
+                .get(index)
+                .context(i18n::t("缺失路径验证信息"))?
+                .clone(),
             if index + 1 == count {
                 path.forwarded.clone()
             } else {
@@ -423,17 +439,17 @@ pub(super) async fn run(route: Route, mut worker: Worker) -> Result<()> {
         let size = *worker.size.borrow_and_update();
         let (channel, prefix) = timeout(
             OPEN_TIMEOUT,
-            open_shell(clients.last().context("路径为空")?, size),
+            open_shell(clients.last().context(i18n::t("路径为空"))?, size),
         )
         .await
-        .context("打开 Shell 超时")??;
+        .context(i18n::t("打开 Shell 超时"))??;
         Ok::<_, anyhow::Error>((clients, channel, prefix, size))
     };
     let (mut clients, channel, prefix, size) = tokio::select! {
         value = init => value?,
         _ = stop.cancelled() => return Ok(()),
     };
-    let client = Arc::new(clients.pop().context("路径为空")?);
+    let client = Arc::new(clients.pop().context(i18n::t("路径为空"))?);
     let lifetime = worker.stop.child_token();
     worker.operations.attach(&client, lifetime.clone());
     let result = drive(&client, worker, channel, prefix, size).await;
@@ -470,7 +486,7 @@ async fn drive(
         .events
         .send(Event::Ready)
         .await
-        .map_err(|_| anyhow::anyhow!("窗口已关闭"))?;
+        .map_err(|_| anyhow::anyhow!(i18n::t("窗口已关闭")))?;
     let io = TerminalIo {
         integration: worker.integration,
         encoding: worker.terminal.encoding,

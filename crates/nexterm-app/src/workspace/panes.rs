@@ -145,7 +145,7 @@ impl Workspace {
                 || w.viewport_size().height < px(min_h + metrics::TABS)
             {
                 source.update(cx, |t, cx| {
-                    t.terminal_notice("分屏空间不足，请扩大窗口或减少窗格", cx)
+                    t.terminal_notice(i18n::t("分屏空间不足，请扩大窗口或减少窗格"), cx)
                 });
                 return;
             }

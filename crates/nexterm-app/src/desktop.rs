@@ -30,11 +30,21 @@ pub(crate) fn available(cx: &App) -> bool {
 
 fn menu() -> anyhow::Result<Menu> {
     Ok(Menu::with_items(&[
-        &MenuItem::with_id("show", "显示 Nexterm", true, None),
-        &MenuItem::with_id("hide", "隐藏窗口，保持连接", true, None),
+        &MenuItem::with_id("show", i18n::t("显示 Nexterm"), true, None),
+        &MenuItem::with_id("hide", i18n::t("隐藏窗口，保持连接"), true, None),
         &PredefinedMenuItem::separator(),
-        &MenuItem::with_id("quit", "退出 Nexterm", true, None),
+        &MenuItem::with_id("quit", i18n::t("退出 Nexterm"), true, None),
     ])?)
+}
+
+pub(crate) fn refresh_menu(cx: &App) {
+    if let Some(tray) = cx
+        .try_global::<Desktop>()
+        .and_then(|desktop| desktop.icon.as_ref())
+        && let Ok(menu) = menu()
+    {
+        tray.set_menu(Some(Box::new(menu)));
+    }
 }
 
 fn create() -> anyhow::Result<TrayIcon> {

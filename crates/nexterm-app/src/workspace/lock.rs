@@ -161,7 +161,7 @@ impl Workspace {
             .filter(|n| *n <= 1440);
         if first.chars().count() < 6 || first != confirm || minutes.is_none() {
             self.tool_error =
-                Some("口令至少 6 个字符且两次一致。空闲时间应为 0–1440 分钟。".into());
+                Some(i18n::t("口令至少 6 个字符且两次一致。空闲时间应为 0–1440 分钟。").into());
             form.first.read(cx).clone_focus().focus(w, cx);
             cx.notify();
             return;
@@ -178,7 +178,7 @@ impl Workspace {
                 let state = cx.global_mut::<Guard>();
                 state.checking = false;
                 if state.verifier.is_some() {
-                    ui.tool_error = Some("另一窗口已设置应用锁".into());
+                    ui.tool_error = Some(i18n::t("另一窗口已设置应用锁").into());
                     cx.notify();
                     return;
                 }
@@ -191,7 +191,7 @@ impl Workspace {
                     state.locked = true;
                     ui.refresh_guard(w, cx);
                 } else {
-                    ui.tool_error = Some("无法设置本次锁定口令".into());
+                    ui.tool_error = Some(i18n::t("无法设置本次锁定口令").into());
                     cx.notify();
                 }
             });
@@ -200,15 +200,15 @@ impl Workspace {
         cx.notify();
     }
     pub(super) fn setup_guard(&self, form: &Setup, w: &Window, cx: &Context<Self>) -> Div {
-        decision::panel("guard-title",470.,"lock",ACCENT,"锁定所有窗口")
+        decision::panel("guard-title",470.,"lock",ACCENT,i18n::t("锁定所有窗口"))
             .child(decision::body("lock-fields")
-                .child(div().text_color(rgb(SUBTLE)).child("此口令只用于本次运行，退出后失效。锁定期间连接和文件传输继续，所有窗口隐藏内容。"))
-                .child(form::labeled("解锁口令",&form.first,false,w,cx))
-                .child(form::labeled("确认口令",&form.confirm,false,w,cx))
-                .child(form::labeled("空闲自动锁定（分钟，0 仅手动）",&form.minutes,false,w,cx)))
+                .child(div().text_color(rgb(SUBTLE)).child(i18n::t("此口令只用于本次运行，退出后失效。锁定期间连接和文件传输继续，所有窗口隐藏内容。")))
+                .child(form::labeled(i18n::t("解锁口令"),&form.first,false,w,cx))
+                .child(form::labeled(i18n::t("确认口令"),&form.confirm,false,w,cx))
+                .child(form::labeled(i18n::t("空闲自动锁定（分钟，0 仅手动）"),&form.minutes,false,w,cx)))
             .child(decision::actions()
-                .child(Button::new("guard-cancel","取消").on_click(cx.listener(|ui,_,w,cx|ui.close_tool(w,cx))))
-                .child(Button::new("guard-start","设置并锁定").primary(true).on_click(cx.listener(|ui,_,w,cx|ui.start_guard(w,cx)))))
+                .child(Button::new("guard-cancel",i18n::t("取消")).on_click(cx.listener(|ui,_,w,cx|ui.close_tool(w,cx))))
+                .child(Button::new("guard-start",i18n::t("设置并锁定")).primary(true).on_click(cx.listener(|ui,_,w,cx|ui.start_guard(w,cx)))))
     }
     fn try_unlock(&mut self, disable: bool, w: &mut Window, cx: &mut Context<Self>) {
         let state = cx.global::<Guard>();
@@ -216,7 +216,7 @@ impl Workspace {
             return;
         }
         if Instant::now() < state.not_before {
-            self.unlock_message = Some("请稍候再试".into());
+            self.unlock_message = Some(i18n::t("请稍候再试").into());
             cx.notify();
             return;
         }
@@ -248,7 +248,10 @@ impl Workspace {
                     state.attempts = state.attempts.saturating_add(1);
                     let delay = (1u64 << state.attempts.min(5)) / 2;
                     state.not_before = Instant::now() + Duration::from_secs(delay);
-                    ui.unlock_message = Some(format!("口令不正确，请在 {delay} 秒后重试"));
+                    ui.unlock_message = Some(i18n::fmt!(
+                        "口令不正确，请在 {delay} 秒后重试",
+                        "Incorrect passphrase. Try again in {delay} s."
+                    ));
                     ui.unlock.read(cx).clone_focus().focus(w, cx);
                     cx.notify();
                 }
@@ -279,29 +282,37 @@ impl Workspace {
                 }
             }))
             .child(
-                decision::panel("locked", 430., "lock", ACCENT, "Nexterm 已锁定")
+                decision::panel("locked", 430., "lock", ACCENT, i18n::t("Nexterm 已锁定"))
                     .child(div().text_color(rgb(SUBTLE)).child(if state.checking {
-                        "正在验证口令…"
+                        i18n::t("正在验证口令…")
                     } else {
-                        "连接保持运行，输入本次锁定口令以继续。"
+                        i18n::t("连接保持运行，输入本次锁定口令以继续。")
                     }))
-                    .child(form::labeled("解锁口令", &self.unlock, false, w, cx))
+                    .child(form::labeled(
+                        i18n::t("解锁口令"),
+                        &self.unlock,
+                        false,
+                        w,
+                        cx,
+                    ))
                     .when_some(self.unlock_message.clone(), |s, err| {
                         s.child(form::error(err))
                     })
                     .child(
                         decision::actions()
                             .child(
-                                Button::new("guard-disable", "解锁并停用应用锁")
+                                Button::new("guard-disable", i18n::t("解锁并停用应用锁"))
                                     .ghost()
                                     .on_click(
                                         cx.listener(|ui, _, w, cx| ui.try_unlock(true, w, cx)),
                                     ),
                             )
                             .child(
-                                Button::new("guard-stop", "解锁").primary(true).on_click(
-                                    cx.listener(|ui, _, w, cx| ui.try_unlock(false, w, cx)),
-                                ),
+                                Button::new("guard-stop", i18n::t("解锁"))
+                                    .primary(true)
+                                    .on_click(
+                                        cx.listener(|ui, _, w, cx| ui.try_unlock(false, w, cx)),
+                                    ),
                             ),
                     ),
             )

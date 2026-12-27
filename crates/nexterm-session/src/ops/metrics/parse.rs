@@ -110,7 +110,7 @@ pub(super) fn snapshot(
     let instant = Instant::now();
     let text = String::from_utf8_lossy(input);
     let mut rows = text.lines().skip_while(|v| *v != "NEXTERM/1");
-    rows.next().ok_or("采集数据无效")?;
+    rows.next().ok_or(i18n::t("采集数据无效"))?;
     let mut complete = false;
     let (mut mem, mut available, mut swap, mut swap_free) = (None, None, None, None);
     let mut basis = Counters::default();
@@ -186,7 +186,7 @@ pub(super) fn snapshot(
         }
     }
     if !complete {
-        return Err("采集未完成");
+        return Err(i18n::t("采集未完成"));
     }
     if have_net {
         basis.net = net;

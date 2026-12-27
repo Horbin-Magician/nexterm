@@ -287,7 +287,7 @@ impl Workspace {
                 let missing = item.is_none();
                 let profile = item.cloned().unwrap_or_else(|| Profile {
                     id: pane.profile,
-                    name: "缺失的会话".into(),
+                    name: i18n::t("缺失的会话").into(),
                     group: String::new(),
                     host: String::new(),
                     port: 22,
@@ -308,7 +308,7 @@ impl Workspace {
                     t.files.hidden = pane.files_hidden;
                     t.files_width = pane.files_width;
                     if missing {
-                        t.message = Some("配置缺失，请从工作空间重新选择会话".into());
+                        t.message = Some(i18n::t("配置缺失，请从工作空间重新选择会话").into());
                     }
                     t.id
                 })
@@ -382,7 +382,7 @@ impl Workspace {
                                 // Never retry through a stale snapshot or replace
                                 // settings written by a concurrent instance.
                                 d.layout_error =
-                                    Some("无法自动保存布局，请重新加载后检查配置".into());
+                                    Some(i18n::t("无法自动保存布局，请重新加载后检查配置").into());
                                 nexterm_session::recovery::record(
                                     nexterm_session::recovery::Code::LayoutUnavailable,
                                 );
@@ -415,7 +415,7 @@ impl Workspace {
         data.last = Some(layout);
         self.runtime.spawn_blocking(move || {
             if original.save(&directory, data).is_err() {
-                eprintln!("工作空间未保存，原文件保持不变");
+                eprintln!("{}", i18n::t("工作空间未保存，原文件保持不变"));
             }
         });
     }

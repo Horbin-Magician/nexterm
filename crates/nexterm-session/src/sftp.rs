@@ -37,13 +37,13 @@ pub struct Directory {
 pub fn remote_child(parent: &str, name: &str) -> Result<String> {
     ensure!(
         parent.starts_with('/') && !parent.contains(char::is_control),
-        "远程目录无效"
+        i18n::t("远程目录无效")
     );
     ensure!(
         !matches!(name, "" | "." | "..")
             && !name.contains(['/', '\\'])
             && !name.contains(char::is_control),
-        "无效的远程文件名"
+        i18n::t("无效的远程文件名")
     );
     Ok(format!("{}/{name}", parent.trim_end_matches('/')))
 }
@@ -52,13 +52,13 @@ async fn open(client: &ssh::Client) -> Result<SftpSession> {
     let mut channel = client
         .channel_open_session()
         .await
-        .context("服务器未允许第二个会话通道")?;
+        .context(i18n::t("服务器未允许第二个会话通道"))?;
     channel.request_subsystem(true, "sftp").await?;
     let prefix = ssh::acknowledged(&mut channel, "SFTP").await?;
-    ensure!(prefix.is_empty(), "SFTP 握手前收到意外数据");
+    ensure!(prefix.is_empty(), i18n::t("SFTP 握手前收到意外数据"));
     SftpSession::new(channel.into_stream())
         .await
-        .context("无法初始化 SFTP")
+        .context(i18n::t("无法初始化 SFTP"))
 }
 
 async fn list(sftp: &SftpSession, id: u64, path: &str) -> Result<Directory> {
@@ -66,10 +66,10 @@ async fn list(sftp: &SftpSession, id: u64, path: &str) -> Result<Directory> {
         .canonicalize(path)
         .await?
         .into_string()
-        .map_err(|_| anyhow::anyhow!("远程目录名不是 UTF-8"))?;
+        .map_err(|_| anyhow::anyhow!(i18n::t("远程目录名不是 UTF-8")))?;
     ensure!(
         path.starts_with('/') && !path.contains(char::is_control),
-        "服务器返回了无效目录"
+        i18n::t("服务器返回了无效目录")
     );
     let mut entries = Vec::new();
     let mut skipped = 0;
@@ -119,7 +119,7 @@ impl Channel<'_> {
         let session = Arc::new(
             timeout(Duration::from_secs(15), open(self.client))
                 .await
-                .context("SFTP 连接超时")??,
+                .context(i18n::t("SFTP 连接超时"))??,
         );
         *slot = Some(session.clone());
         Ok(session)
@@ -141,7 +141,9 @@ impl Channel<'_> {
             ticket.check()?;
             if let Operation::List(path) = operation {
                 return Ok(Event::Directory(
-                    list(sftp, id, &path).await.context("读取目录失败")?,
+                    list(sftp, id, &path)
+                        .await
+                        .context(i18n::t("读取目录失败"))?,
                 ));
             }
             let mut progress = transfer::Progress {
@@ -195,7 +197,10 @@ impl Channel<'_> {
                         slot.take();
                     }
                     if kind != FailureKind::Unconfirmed {
-                        message = format!("SFTP 通道已中断，请刷新目录核对。{message}");
+                        message = i18n::fmt!(
+                            "SFTP 通道已中断，请刷新目录核对。{message}",
+                            "SFTP interrupted. Refresh and check. {message}"
+                        );
                     }
                 }
                 Event::FileError(FileFailure {

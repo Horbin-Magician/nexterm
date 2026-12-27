@@ -40,13 +40,13 @@ fn read(path: &Path) -> Result<Option<String>> {
     match fs::symlink_metadata(path) {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(err.into()),
-        Ok(meta) => ensure!(meta.is_file(), "配置路径必须是普通文件"),
+        Ok(meta) => ensure!(meta.is_file(), i18n::t("配置路径必须是普通文件")),
     }
     let mut raw = String::new();
     File::open(path)?
         .take(MAX_BYTES + 1)
         .read_to_string(&mut raw)?;
-    ensure!(raw.len() as u64 <= MAX_BYTES, "配置文件超过 4 MiB");
+    ensure!(raw.len() as u64 <= MAX_BYTES, i18n::t("配置文件超过 4 MiB"));
     Ok(Some(raw))
 }
 
@@ -60,9 +60,17 @@ impl<T: Settings> Store<T> {
         let Some(raw) = read(&dir.join(T::FILE))? else {
             return Ok(Self::default());
         };
-        let doc: Document<T> = toml::from_str(&raw)
-            .map_err(|_| anyhow::anyhow!("{} 格式无效，已保留原件", T::FILE))?;
-        ensure!(doc.schema_version == 1, "{} 版本不受支持", T::FILE);
+        let doc: Document<T> = toml::from_str(&raw).map_err(|_| {
+            anyhow::anyhow!(i18n::fmt!(
+                "{} 格式无效，已保留原件",
+                "Invalid {} format. Original preserved.",
+                T::FILE
+            ))
+        })?;
+        ensure!(
+            doc.schema_version == 1,
+            i18n::fmt!("{} 版本不受支持", "Unsupported {} version", T::FILE)
+        );
         doc.settings.validate()?;
         Ok(Self {
             data: doc.settings,
@@ -76,8 +84,8 @@ impl<T: Settings> Store<T> {
             schema_version: 1,
             settings: &data,
         })
-        .context("无法写入设置")?;
-        ensure!(raw.len() as u64 <= MAX_BYTES, "配置文件超过 4 MiB");
+        .context(i18n::t("无法写入设置"))?;
+        ensure!(raw.len() as u64 <= MAX_BYTES, i18n::t("配置文件超过 4 MiB"));
         fs::create_dir_all(dir)?;
         let lock = OpenOptions::new()
             .read(true)
@@ -85,17 +93,21 @@ impl<T: Settings> Store<T> {
             .create(true)
             .truncate(false)
             .open(dir.join(format!("{}.lock", T::FILE)))?;
-        lock.try_lock().context("另一窗口正在保存设置")?;
+        lock.try_lock().context(i18n::t("另一窗口正在保存设置"))?;
         let mut temp = tempfile::NamedTempFile::new_in(dir)?;
         temp.write_all(raw.as_bytes())?;
         temp.as_file().sync_all()?;
         let path = dir.join(T::FILE);
         ensure!(
             read(&path)?.as_deref() == self.raw.as_deref(),
-            "{} 已被其他窗口修改，请刷新后重试",
-            T::FILE
+            i18n::fmt!(
+                "{} 已被其他窗口修改，请刷新后重试",
+                "{} changed in another window. Refresh and retry.",
+                T::FILE
+            )
         );
-        temp.persist(path).context("保存失败，原设置已保留")?;
+        temp.persist(path)
+            .context(i18n::t("保存失败，原设置已保留"))?;
         Ok(Self {
             data,
             raw: Some(raw.into()),
@@ -148,28 +160,28 @@ impl Appearance {
         for name in [&self.font, &self.fallback].into_iter().flatten() {
             ensure!(
                 name.len() <= 256 && !name.contains(char::is_control),
-                "字体名称无效"
+                i18n::t("字体名称无效")
             );
         }
         ensure!(
             (10..=40).contains(&self.size.unwrap_or(15)),
-            "字号范围为 10–40 px"
+            i18n::t("字号范围为 10–40 px")
         );
         ensure!(
             (100..=220).contains(&self.height.unwrap_or(145)),
-            "行高范围为 100–220%"
+            i18n::t("行高范围为 100–220%")
         );
         ensure!(
             (-1..=10).contains(&self.spacing.unwrap_or(0)),
-            "字距范围为 −1–10 px"
+            i18n::t("字距范围为 −1–10 px")
         );
         ensure!(
             self.history.unwrap_or(DEFAULT_HISTORY) <= MAX_HISTORY,
-            "历史上限为 100000 行"
+            i18n::t("历史上限为 100000 行")
         );
         ensure!(
             self.foreground.unwrap_or(0) <= 0xffffff && self.background.unwrap_or(0) <= 0xffffff,
-            "请输入六位十六进制颜色"
+            i18n::t("请输入六位十六进制颜色")
         );
         if let Some(words) = &self.keywords {
             ensure!(
@@ -177,7 +189,7 @@ impl Appearance {
                     && words.iter().all(|s| !s.trim().is_empty()
                         && s.len() <= 128
                         && !s.contains(char::is_control)),
-                "最多 24 个高亮词，每项 1–128 字节"
+                i18n::t("最多 24 个高亮词，每项 1–128 字节")
             );
         }
         Ok(())
@@ -217,12 +229,12 @@ impl Settings for Preferences {
         for (path, style) in &self.groups {
             ensure!(
                 !path.is_empty() && !path.contains(char::is_control),
-                "分组名称无效"
+                i18n::t("分组名称无效")
             );
             style.validate()?;
         }
         for (id, style) in &self.sessions {
-            ensure!(id.parse::<uuid::Uuid>().is_ok(), "会话标识无效");
+            ensure!(id.parse::<uuid::Uuid>().is_ok(), i18n::t("会话标识无效"));
             style.validate()?;
         }
         Ok(())

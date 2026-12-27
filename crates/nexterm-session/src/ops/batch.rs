@@ -30,29 +30,32 @@ impl Review {
     pub fn validate(&self) -> Result<()> {
         ensure!(
             (1..=64).contains(&self.targets.len()),
-            "一次可选择 1–64 台在线主机"
+            i18n::t("一次可选择 1–64 台在线主机")
         );
-        ensure!((1..=16).contains(&self.parallel), "并发数需在 1–16 之间");
+        ensure!(
+            (1..=16).contains(&self.parallel),
+            i18n::t("并发数需在 1–16 之间")
+        );
         ensure!(
             (1..=86_400).contains(&self.seconds),
-            "超时需在 1–86400 秒之间"
+            i18n::t("超时需在 1–86400 秒之间")
         );
         ensure!(
             !self.command.trim().is_empty()
                 && self.command.len() <= 64 * 1024
                 && printable(self.command.as_bytes()) == *self.command,
-            "请输入不含控制序列的命令，最长 64 KiB"
+            i18n::t("请输入不含控制序列的命令，最长 64 KiB")
         );
         for (i, t) in self.targets.iter().enumerate() {
             ensure!(
                 !t.profile.is_nil() && t.connection.live(),
-                "连接已变化，请重新选择在线主机"
+                i18n::t("连接已变化，请重新选择在线主机")
             );
             ensure!(
                 !self.targets[..i]
                     .iter()
                     .any(|a| a.connection.same_connection(&t.connection) || a.profile == t.profile),
-                "同一会话配置只能选择一次"
+                i18n::t("同一会话配置只能选择一次")
             );
         }
         Ok(())
@@ -69,7 +72,7 @@ impl Review {
         self.validate()?;
         ensure!(
             !self.production() || production_confirmed,
-            "需要单独确认生产主机清单"
+            i18n::t("需要单独确认生产主机清单")
         );
         let job = Uuid::new_v4();
         let stop = CancellationToken::new();
@@ -85,7 +88,7 @@ impl Review {
                 record: Record::begin(job, t.profile, Action::Batch),
                 state: State::Queued,
                 code: None,
-                note: "排队中",
+                note: i18n::t("排队中"),
                 elapsed: Duration::ZERO,
                 output: Arc::default(),
                 truncated: false,
@@ -187,10 +190,13 @@ async fn execute(
     let records = tx.borrow().records();
     if let Err(err) = audit::write(&dir, records, true).await {
         tx.send_modify(|s| {
-            s.warning = Some(format!("无法写入审计，已阻止发送。{err}"));
+            s.warning = Some(i18n::fmt!(
+                "无法写入审计，已阻止发送。{err}",
+                "Audit write failed. Send blocked. {err}"
+            ));
             s.done = true;
             for t in &mut s.tasks {
-                t.finish(Outcome::Failure, "审计失败，未发送");
+                t.finish(Outcome::Failure, i18n::t("审计失败，未发送"));
             }
         });
         return;
@@ -209,12 +215,14 @@ async fn execute(
             && let Some(((i, t), stop)) = pending.pop_front()
         {
             if stop.is_cancelled() || cancel_remaining {
-                tx.send_modify(|s| s.tasks[i].finish(Outcome::Cancelled, "排队取消，未发送"));
+                tx.send_modify(|s| {
+                    s.tasks[i].finish(Outcome::Cancelled, i18n::t("排队取消，未发送"))
+                });
                 continue;
             }
             tx.send_modify(|s| {
                 s.tasks[i].state = State::Running;
-                s.tasks[i].note = "等待独立通道返回退出状态";
+                s.tasks[i].note = i18n::t("等待独立通道返回退出状态");
             });
             let command = command.clone();
             let limit = Duration::from_secs(review.seconds.into());
@@ -251,7 +259,7 @@ async fn execute(
     tx.send_modify(|s| {
         for t in &mut s.tasks {
             if t.state == State::Running {
-                t.finish(Outcome::Unknown, "执行任务中断，请核对远端");
+                t.finish(Outcome::Unknown, i18n::t("执行任务中断，请核对远端"));
             }
         }
     });
@@ -259,7 +267,10 @@ async fn execute(
     let err = audit::write(&dir, records, false).await.err();
     tx.send_modify(|s| {
         if let Some(err) = err {
-            s.warning = Some(format!("审计更新失败，结果已保留在本窗口。{err}"));
+            s.warning = Some(i18n::fmt!(
+                "审计更新失败，结果已保留在本窗口。{err}",
+                "Audit update failed. Result retained in this window. {err}"
+            ));
         }
         s.done = true;
     });

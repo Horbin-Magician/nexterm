@@ -62,23 +62,25 @@ impl Profile {
     // Only a newly restored, blocked entry may lack a key path.
     fn validate_bound(&self, pending: bool) -> Result<()> {
         validate_target(&self.host, self.port, &self.user)?;
-        ensure!(!self.id.is_nil(), "会话标识无效");
-        ensure!(!self.name.trim().is_empty(), "请输入会话名称");
+        ensure!(!self.id.is_nil(), i18n::t("会话标识无效"));
+        ensure!(!self.name.trim().is_empty(), i18n::t("请输入会话名称"));
         ensure!(
             !self.name.contains(char::is_control) && !self.group.contains(char::is_control),
-            "名称和分组不能包含控制字符"
+            i18n::t("名称和分组不能包含控制字符")
         );
         match (self.auth, &self.key_path) {
             (Method::Password | Method::Interactive | Method::Agent, None) => {}
-            (Method::Interactive | Method::Agent, Some(_)) => bail!("此认证方式无需私钥路径"),
-            (Method::Password, Some(_)) => bail!("密码会话不能保存私钥路径"),
+            (Method::Interactive | Method::Agent, Some(_)) => {
+                bail!(i18n::t("此认证方式无需私钥路径"))
+            }
+            (Method::Password, Some(_)) => bail!(i18n::t("密码会话不能保存私钥路径")),
             (Method::Key, None) if pending => {}
-            (Method::Key, None) => bail!("请选择 OpenSSH 私钥文件"),
+            (Method::Key, None) => bail!(i18n::t("请选择 OpenSSH 私钥文件")),
             (Method::Key, Some(path)) => {
                 ensure!(
                     path.is_absolute()
                         && path.to_str().is_some_and(|s| !s.contains(char::is_control)),
-                    "私钥需要使用有效的 UTF-8 绝对路径"
+                    i18n::t("私钥需要使用有效的 UTF-8 绝对路径")
                 );
             }
         }
@@ -94,7 +96,7 @@ impl Profile {
             Method::Agent => Auth::Agent(None),
             Method::Interactive => Auth::Interactive,
             Method::Key => Auth::Key {
-                path: self.key_path.clone().context("请选择私钥文件")?,
+                path: self.key_path.clone().context(i18n::t("请选择私钥文件"))?,
                 passphrase: (!secret.is_empty()).then_some(secret),
             },
         };
@@ -122,9 +124,12 @@ impl Profile {
 }
 
 pub(crate) fn check_key_file(path: &Path) -> Result<()> {
-    let meta = fs::metadata(path).context("无法读取私钥文件，请重新选择")?;
-    ensure!(meta.is_file() && meta.len() > 0, "请选择非空的私钥文件");
-    File::open(path).context("无法打开私钥文件，请检查权限")?;
+    let meta = fs::metadata(path).context(i18n::t("无法读取私钥文件，请重新选择"))?;
+    ensure!(
+        meta.is_file() && meta.len() > 0,
+        i18n::t("请选择非空的私钥文件")
+    );
+    File::open(path).context(i18n::t("无法打开私钥文件，请检查权限"))?;
     Ok(())
 }
 
@@ -150,14 +155,14 @@ impl Details {
     fn validate(&self) -> Result<()> {
         ensure!(
             self.notes.len() <= 2048 && !self.notes.contains(char::is_control),
-            "备注限 2048 字节且不可包含控制字符"
+            i18n::t("备注限 2048 字节且不可包含控制字符")
         );
         ensure!(
             self.tags.len() <= 32
                 && self.tags.iter().all(|s| !s.trim().is_empty()
                     && s.len() <= 96
                     && !s.contains(char::is_control)),
-            "最多 32 个标签，每个标签上限 96 字节"
+            i18n::t("最多 32 个标签，每个标签上限 96 字节")
         );
         Ok(())
     }
@@ -212,28 +217,40 @@ impl ProfileBook {
         let header: Header = toml::from_str(&raw).map_err(parse_error)?;
         ensure!(
             (1..=SCHEMA).contains(&header.schema_version),
-            "不支持 profiles.toml 版本 {}。请使用匹配的版本打开",
-            header.schema_version
+            i18n::fmt!(
+                "不支持 profiles.toml 版本 {}。请使用匹配的版本打开",
+                "Unsupported profiles.toml version {}. Use a compatible version.",
+                header.schema_version
+            )
         );
         let data: Data = toml::from_str(&raw).map_err(parse_error)?;
         let mut seen = HashSet::new();
         for (index, profile) in data.profiles.iter().enumerate() {
             profile
                 .validate_bound(data.network.pending(profile.id))
-                .with_context(|| format!("profiles.toml 中的第 {} 项无效", index + 1))?;
-            ensure!(seen.insert(profile.id), "profiles.toml 含重复的会话标识");
+                .with_context(|| {
+                    i18n::fmt!(
+                        "profiles.toml 中的第 {} 项无效",
+                        "Invalid entry {} in profiles.toml",
+                        index + 1
+                    )
+                })?;
+            ensure!(
+                seen.insert(profile.id),
+                i18n::t("profiles.toml 含重复的会话标识")
+            );
         }
         ensure!(
             data.schema_version >= 2 || (data.details.is_empty() && data.network.is_empty()),
-            "扩展设置需要新版会话格式"
+            i18n::t("扩展设置需要新版会话格式")
         );
         ensure!(
             header.schema_version >= 3 || data.network.imports.is_empty(),
-            "导入状态需要新版会话格式"
+            i18n::t("导入状态需要新版会话格式")
         );
         data.network.validate(&data.profiles)?;
         for (id, info) in &data.details {
-            ensure!(seen.contains(id), "扩展设置引用了不存在的会话");
+            ensure!(seen.contains(id), i18n::t("扩展设置引用了不存在的会话"));
             info.validate()?;
         }
         Ok(Self {
@@ -301,7 +318,10 @@ impl ProfileBook {
             Change::Network(network) => self.network = *network,
             Change::Import(profile) => {
                 profile.validate()?;
-                ensure!(self.get(profile.id).is_none(), "导入标识冲突，请重新预览");
+                ensure!(
+                    self.get(profile.id).is_none(),
+                    i18n::t("导入标识冲突，请重新预览")
+                );
                 self.profiles.push(profile);
             }
             Change::Save(profile) => {
@@ -324,13 +344,16 @@ impl ProfileBook {
                 }
             }
             Change::Delete(id) => {
-                ensure!(self.get(id).is_some(), "找不到要删除的会话，请刷新列表");
+                ensure!(
+                    self.get(id).is_some(),
+                    i18n::t("找不到要删除的会话，请刷新列表")
+                );
                 self.network.remove(id);
                 self.profiles.retain(|p| p.id != id);
                 self.details.remove(&id);
             }
             Change::Details(id, details) => {
-                ensure!(self.get(id).is_some(), "会话已移除");
+                ensure!(self.get(id).is_some(), i18n::t("会话已移除"));
                 details.validate()?;
                 if details == Details::default() {
                     self.details.remove(&id);
@@ -341,11 +364,11 @@ impl ProfileBook {
             Change::Move { id, group, before } => {
                 ensure!(
                     group.len() <= 512 && !group.contains(char::is_control),
-                    "分组无效"
+                    i18n::t("分组无效")
                 );
                 ensure!(
                     id != before.unwrap_or_default() && self.get(id).is_some(),
-                    "拖动已失效"
+                    i18n::t("拖动已失效")
                 );
                 let mut peers: Vec<_> = self
                     .filtered("")
@@ -357,7 +380,7 @@ impl ProfileBook {
                     peers
                         .iter()
                         .position(|p| *p == other)
-                        .context("目标已移动，请刷新列表")?
+                        .context(i18n::t("目标已移动，请刷新列表"))?
                 } else {
                     peers.len()
                 };
@@ -367,7 +390,7 @@ impl ProfileBook {
                 }
                 self.profiles.iter_mut().find(|p| p.id == id).unwrap().group = group;
             }
-            Change::Batch(_) => bail!("不可嵌套批量修改"),
+            Change::Batch(_) => bail!(i18n::t("不可嵌套批量修改")),
         }
         Ok(())
     }
@@ -426,7 +449,7 @@ impl ProfileBook {
             profiles: next.profiles,
             details: next.details,
         };
-        let raw = toml::to_string_pretty(&data).context("无法编码会话配置")?;
+        let raw = toml::to_string_pretty(&data).context(i18n::t("无法编码会话配置"))?;
         self.replace(directory, &raw, data.schema_version, action, backup)?;
         Ok(Self {
             network: data.network,
@@ -445,24 +468,28 @@ impl ProfileBook {
         action: impl FnOnce() -> Result<()>,
         backup: Option<&str>,
     ) -> Result<()> {
-        ensure!(raw.len() as u64 <= MAX_BYTES, "会话配置超过 4 MiB");
-        fs::create_dir_all(directory).context("无法创建 Nexterm 配置目录")?;
+        ensure!(raw.len() as u64 <= MAX_BYTES, i18n::t("会话配置超过 4 MiB"));
+        fs::create_dir_all(directory).context(i18n::t("无法创建 Nexterm 配置目录"))?;
         let lock = OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
             .open(directory.join("profiles.lock"))
-            .context("无法打开会话配置锁")?;
-        lock.try_lock().context("另一个窗口正在保存，请稍后重试")?;
+            .context(i18n::t("无法打开会话配置锁"))?;
+        lock.try_lock()
+            .context(i18n::t("另一个窗口正在保存，请稍后重试"))?;
 
         let path = directory.join(FILENAME);
-        let mut temp = NamedTempFile::new_in(directory).context("无法创建临时配置文件")?;
-        temp.write_all(raw.as_bytes()).context("写入临时配置失败")?;
-        temp.as_file().sync_all().context("刷新临时配置失败")?;
+        let mut temp = NamedTempFile::new_in(directory).context(i18n::t("无法创建临时配置文件"))?;
+        temp.write_all(raw.as_bytes())
+            .context(i18n::t("写入临时配置失败"))?;
+        temp.as_file()
+            .sync_all()
+            .context(i18n::t("刷新临时配置失败"))?;
         ensure!(
             read_file(&path)?.as_deref() == self.original.as_deref(),
-            "会话配置已被其他程序修改，请刷新列表后重试"
+            i18n::t("会话配置已被其他程序修改，请刷新列表后重试")
         );
         if (self.version < version || backup.is_some())
             && let Some(previous) = &self.original
@@ -475,35 +502,37 @@ impl ProfileBook {
                 format!("profiles.v{}-{}.bak", self.version, ProfileId::new_v4())
             });
             copy.persist_noclobber(directory.join(name))
-                .context("旧版配置备份失败，已取消升级")?;
+                .context(i18n::t("旧版配置备份失败，已取消升级"))?;
         }
         action()?;
-        temp.persist(path).context("保存失败，原会话配置已保留")?;
+        temp.persist(path)
+            .context(i18n::t("保存失败，原会话配置已保留"))?;
         Ok(())
     }
 }
 
 fn parse_error(err: toml::de::Error) -> anyhow::Error {
     match err.span() {
-        Some(span) => anyhow::anyhow!(
+        Some(span) => anyhow::anyhow!(i18n::fmt!(
             "profiles.toml 格式异常（字节 {} 附近），请检查后刷新",
+            "Malformed profiles.toml near byte {}. Check and refresh.",
             span.start + 1
-        ),
-        None => anyhow::anyhow!("profiles.toml 格式异常，请检查后刷新"),
+        )),
+        None => anyhow::anyhow!(i18n::t("profiles.toml 格式异常，请检查后刷新")),
     }
 }
 
 fn read_file(path: &Path) -> Result<Option<String>> {
     match fs::symlink_metadata(path) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e).context("无法检查 profiles.toml"),
-        Ok(meta) => ensure!(meta.is_file(), "profiles.toml 必须是普通文件"),
+        Err(e) => return Err(e).context(i18n::t("无法检查 profiles.toml")),
+        Ok(meta) => ensure!(meta.is_file(), i18n::t("profiles.toml 必须是普通文件")),
     }
-    let file = File::open(path).context("无法打开 profiles.toml")?;
+    let file = File::open(path).context(i18n::t("无法打开 profiles.toml"))?;
     let mut raw = String::new();
     file.take(MAX_BYTES + 1)
         .read_to_string(&mut raw)
-        .context("无法读取 UTF-8 会话配置")?;
-    ensure!(raw.len() as u64 <= MAX_BYTES, "会话配置超过 4 MiB");
+        .context(i18n::t("无法读取 UTF-8 会话配置"))?;
+    ensure!(raw.len() as u64 <= MAX_BYTES, i18n::t("会话配置超过 4 MiB"));
     Ok(Some(raw))
 }

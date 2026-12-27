@@ -135,61 +135,67 @@ impl Explorer {
 
     pub(super) fn resolve_label(&self) -> &'static str {
         match &self.report {
-            Some(r) if r.status == Status::Paused => "放弃续传",
-            Some(r) if r.status == Status::Review && self.observed_target().is_none() => "放弃任务",
-            Some(r) if r.status == Status::Review || r.cleanup.is_some() => "已核对",
-            _ => "跳过",
+            Some(r) if r.status == Status::Paused => i18n::t("放弃续传"),
+            Some(r) if r.status == Status::Review && self.observed_target().is_none() => {
+                i18n::t("放弃任务")
+            }
+            Some(r) if r.status == Status::Review || r.cleanup.is_some() => i18n::t("已核对"),
+            _ => i18n::t("跳过"),
         }
     }
 
     pub(crate) fn tool_hint(&self) -> Option<String> {
         let target = self.controls.as_ref()?.current;
         let label = match target.tool {
-            Endpoint => "连接详情",
-            Toggle if self.hidden => "显示文件",
-            Toggle => "收起文件",
-            Reconnect => "重连",
-            Disconnect => "断开",
-            Upload if self.busy() => "加入队列",
-            Upload => "上传",
-            Checked => "可续传模式",
-            Back => "后退",
-            Forward => "前进",
-            Parent => "上一级",
-            Home => "主目录",
-            Refresh => "刷新",
-            EditPath => "编辑路径",
-            Directory => "目录详情",
-            BrowseError => "错误详情",
-            RetryBrowse => "重试目录",
-            DismissError => "关闭错误",
+            Endpoint => i18n::t("连接详情"),
+            Toggle if self.hidden => i18n::t("显示文件"),
+            Toggle => i18n::t("收起文件"),
+            Reconnect => i18n::t("重连"),
+            Disconnect => i18n::t("断开"),
+            Upload if self.busy() => i18n::t("加入队列"),
+            Upload => i18n::t("上传"),
+            Checked => i18n::t("可续传模式"),
+            Back => i18n::t("后退"),
+            Forward => i18n::t("前进"),
+            Parent => i18n::t("上一级"),
+            Home => i18n::t("主目录"),
+            Refresh => i18n::t("刷新"),
+            EditPath => i18n::t("编辑路径"),
+            Directory => i18n::t("目录详情"),
+            BrowseError => i18n::t("错误详情"),
+            RetryBrowse => i18n::t("重试目录"),
+            DismissError => i18n::t("关闭错误"),
             Entry(_) => {
                 let action = match target.entry_action {
-                    Some(EntryKind::Folder) => "Enter 打开    → 详情",
-                    Some(EntryKind::File) => "Enter 下载    → 详情",
-                    _ => "Enter 查看详情",
+                    Some(EntryKind::Folder) => i18n::t("Enter 打开    → 详情"),
+                    Some(EntryKind::File) => i18n::t("Enter 下载    → 详情"),
+                    _ => i18n::t("Enter 查看详情"),
                 };
-                return Some(format!(
-                    "↑ ↓ 选择条目    {action}    Tab 切组    Esc 返回终端"
+                return Some(i18n::fmt!(
+                    "↑ ↓ 选择条目    {action}    Tab 切组    Esc 返回终端",
+                    "↑ ↓ Select    {action}    Tab Next group    Esc Terminal"
                 ));
             }
-            Inspect => "传输详情",
-            Pause => "暂停",
-            Resume => "校验并续传",
-            Cancel => "取消传输",
-            Dismiss => "关闭提示",
-            CopyDestination => "复制目标",
-            CopyCleanup => "复制临时路径",
-            Locate if self.report.as_ref().is_some_and(|r| r.needs_decision()) => "刷新核对",
-            Locate => "查看目录",
+            Inspect => i18n::t("传输详情"),
+            Pause => i18n::t("暂停"),
+            Resume => i18n::t("校验并续传"),
+            Cancel => i18n::t("取消传输"),
+            Dismiss => i18n::t("关闭提示"),
+            CopyDestination => i18n::t("复制目标"),
+            CopyCleanup => i18n::t("复制临时路径"),
+            Locate if self.report.as_ref().is_some_and(|r| r.needs_decision()) => {
+                i18n::t("刷新核对")
+            }
+            Locate => i18n::t("查看目录"),
             Resolve => self.resolve_label(),
-            Rename => "另存为",
-            KeepBoth => "保留两份",
-            Retry => "重试",
-            Reveal => "在文件夹中显示",
+            Rename => i18n::t("另存为"),
+            KeepBoth => i18n::t("保留两份"),
+            Retry => i18n::t("重试"),
+            Reveal => i18n::t("在文件夹中显示"),
         };
-        Some(format!(
-            "{label}    ← → 选择    Tab 切组    空格 执行    Esc 返回终端"
+        Some(i18n::fmt!(
+            "{label}    ← → 选择    Tab 切组    空格 执行    Esc 返回终端",
+            "{label}    ← → Select    Tab Next group    Space Activate    Esc Terminal"
         ))
     }
 }
@@ -631,7 +637,7 @@ impl Tab {
                         r.cleanup.clone()
                     };
                     if let Some(path) = value {
-                        self.copy_local(path, "已复制路径", cx);
+                        self.copy_local(path, i18n::t("已复制路径"), cx);
                     }
                 }
             }

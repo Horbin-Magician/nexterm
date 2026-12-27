@@ -63,26 +63,26 @@ impl Job {
 
     pub fn speed(&self) -> String {
         if self.ticket.pausing() {
-            return "正在确认暂停偏移…".into();
+            return i18n::t("正在确认暂停偏移…").into();
         }
         if self.ticket.resumable() && self.bytes == self.offset {
-            return "正在核对文件…".into();
+            return i18n::t("正在核对文件…").into();
         }
         let elapsed = self.started.elapsed().as_secs_f64();
         if self.last_progress.elapsed().as_secs() >= 3 {
-            return "正在等待文件读写…".into();
+            return i18n::t("正在等待文件读写…").into();
         }
         if elapsed < 0.25 || self.bytes == 0 || self.total.is_none() {
-            return "正在计算速度…".into();
+            return i18n::t("正在计算速度…").into();
         }
         let rate = self.bytes.saturating_sub(self.offset) as f64 / elapsed;
         let seconds =
             (self.total.unwrap_or_default().saturating_sub(self.bytes) as f64 / rate).ceil() as u64;
         let eta = match seconds {
-            0 => "正在校验".into(),
-            1..60 => format!("约 {seconds} 秒"),
-            60..3600 => format!("约 {} 分钟", seconds.div_ceil(60)),
-            _ => format!("约 {} 小时", seconds.div_ceil(3600)),
+            0 => i18n::t("正在校验").into(),
+            1..60 => i18n::fmt!("约 {seconds} 秒", "About {seconds} s"),
+            60..3600 => i18n::fmt!("约 {} 分钟", "About {} min", seconds.div_ceil(60)),
+            _ => i18n::fmt!("约 {} 小时", "About {} h", seconds.div_ceil(3600)),
         };
         format!("{}/s   ·   {eta}", readable(rate.round() as u64))
     }
@@ -160,7 +160,7 @@ pub(crate) fn name(op: &Operation) -> &str {
         Operation::Download { local, .. } => local
             .file_name()
             .and_then(|s| s.to_str())
-            .unwrap_or("下载文件"),
+            .unwrap_or(i18n::t("下载文件")),
         Operation::List(path) => path,
     }
 }
@@ -174,7 +174,7 @@ pub(crate) fn destination(op: &Operation) -> String {
 }
 
 pub(super) fn renamed(op: &Operation, filename: &str) -> Result<Operation> {
-    ensure!(name(op) != filename, "请输入一个不同的文件名");
+    ensure!(name(op) != filename, i18n::t("请输入一个不同的文件名"));
     Ok(match op {
         Operation::Upload { local, .. } => Operation::Upload {
             local: local.clone(),
@@ -187,7 +187,7 @@ pub(super) fn renamed(op: &Operation, filename: &str) -> Result<Operation> {
                 local: local.with_file_name(filename),
             }
         }
-        Operation::List(_) => bail!("请选择一个文件"),
+        Operation::List(_) => bail!(i18n::t("请选择一个文件")),
     })
 }
 

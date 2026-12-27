@@ -7,12 +7,13 @@ fn text_panel(text: String) -> Div {
     block().font_family(MONO).child(text)
 }
 fn limit(n: usize, s: u32, stop: bool) -> Div {
-    muted(format!(
+    muted(i18n::fmt!(
         "并发 {n} 台   ·   每台限时 {s} 秒   ·   {}",
+        "{n} concurrent hosts   ·   {s} s per host   ·   {}",
         if stop {
-            "失败后停止排队项"
+            i18n::t("失败后停止排队项")
         } else {
-            "失败后继续"
+            i18n::t("失败后继续")
         }
     ))
 }
@@ -27,7 +28,7 @@ impl Workspace {
             .map(|id| self.ops_host(*id, cx))
             .collect::<Option<Vec<_>>>()
         else {
-            return self.ops_error("部分连接已离线，请更新目标清单", cx);
+            return self.ops_error(i18n::t("部分连接已离线，请更新目标清单"), cx);
         };
         let review = batch::Review {
             targets: hosts.iter().map(|h| h.target.clone()).collect(),
@@ -52,7 +53,7 @@ impl Workspace {
             return;
         }
         let Some(dir) = self.directory.clone() else {
-            return self.ops_error("找不到配置目录", cx);
+            return self.ops_error(i18n::t("找不到配置目录"), cx);
         };
         let Some(e) = self.ops_mut() else {
             return;
@@ -70,7 +71,7 @@ impl Workspace {
             .iter()
             .all(|h| self.ops_host(h.id, cx).is_some_and(|now| h.same(&now)))
         {
-            return self.ops_error("连接或环境标记已变更，未提交，请重新预览", cx);
+            return self.ops_error(i18n::t("连接或环境标记已变更，未提交，请重新预览"), cx);
         }
         let command = review.command.clone();
         let (parallel, seconds, stop_on_failure) =
@@ -128,7 +129,7 @@ impl Workspace {
                 return;
             };
             if !self.ops_host(h.id, cx).is_some_and(|now| h.same(&now)) {
-                return self.ops_error("原连接已关闭或变化，请新建批次并重新选择主机", cx);
+                return self.ops_error(i18n::t("原连接已关闭或变化，请新建批次并重新选择主机"), cx);
             }
         }
         let Some(job) = self.ops.job.take() else {
@@ -144,8 +145,10 @@ impl Workspace {
                     .update(cx, |f, cx| f.set(&job.seconds.to_string(), cx));
                 e.stop_early = job.stop_on_failure;
                 e.body.update(cx, |f, cx| f.set(&job.command, cx));
-                e.note =
-                    Some("已将单个目标放入草稿，请核对原任务结果。非幂等操作可能重复执行。".into());
+                e.note = Some(
+                    i18n::t("已将单个目标放入草稿，请核对原任务结果。非幂等操作可能重复执行。")
+                        .into(),
+                );
             } else {
                 e.body.update(cx, |f, cx| f.set("", cx));
             }
@@ -158,11 +161,11 @@ impl Workspace {
         if let Step::ReviewBatch(hosts, review, production) = &e.step {
             let highlighted = *production;
             let title = if highlighted {
-                "确认在生产主机执行"
+                i18n::t("确认在生产主机执行")
             } else if review.production() {
-                "核对生产清单"
+                i18n::t("核对生产清单")
             } else {
-                "提交执行"
+                i18n::t("提交执行")
             };
             return col()
                 .flex_1()
@@ -176,10 +179,14 @@ impl Workspace {
                     })
                     .flex_1()
                     .when(highlighted, |s| {
-                        s.child(risk("本次执行涉及生产环境。再次确认以下生产主机。"))
-                            .child(block().children(
+                        s.child(risk(i18n::t(
+                            "本次执行涉及生产环境。再次确认以下生产主机。",
+                        )))
+                        .child(
+                            block().children(
                                 hosts.iter().filter(|h| h.target.production).map(host_row),
-                            ))
+                            ),
+                        )
                     })
                     .child(limit(
                         review.parallel,
@@ -187,11 +194,15 @@ impl Workspace {
                         review.stop_on_failure,
                     ))
                     .child(text_panel(review.command.to_string()))
-                    .child(muted(format!("本批次全部 {} 个目标", hosts.len())))
+                    .child(muted(i18n::fmt!(
+                        "本批次全部 {} 个目标",
+                        "All {} targets in this batch",
+                        hosts.len()
+                    )))
                     .child(all_hosts(hosts))
-                    .child(risk(
+                    .child(risk(i18n::t(
                         "超时或请求停止不代表远程进程已退出。请核对结果，避免重复操作。",
-                    )),
+                    ))),
                 )
                 .child(
                     row().child(
@@ -213,27 +224,27 @@ impl Workspace {
             .iter()
             .any(|id| !online.iter().any(|h| h.id == *id));
         col().gap_2().flex_1().min_h_0()
-            .child(muted("每台主机使用独立 SSH 通道。无终端输入，不继承交互 Shell 目录或临时变量。请勿填写凭据。"))
+            .child(muted(i18n::t("每台主机使用独立 SSH 通道。无终端输入，不继承交互 Shell 目录或临时变量。请勿填写凭据。")))
             .child(row().gap_2().flex_wrap()
-                .child(muted("并发")).child(div().w(px(62.)).child(e.parallel.clone()))
-                .child(muted("超时（秒）")).child(div().w(px(80.)).child(e.deadline.clone()))
-                .child(btn("batch-policy",if e.stop_early{"失败后停止排队项"}else{"失败后继续"})
+                .child(muted(i18n::t("并发"))).child(div().w(px(62.)).child(e.parallel.clone()))
+                .child(muted(i18n::t("超时（秒）"))).child(div().w(px(80.)).child(e.deadline.clone()))
+                .child(btn("batch-policy",if e.stop_early{i18n::t("失败后停止排队项")}else{i18n::t("失败后继续")})
                     .selected(e.stop_early).on_click(cx.listener(|d,_,_,cx|{
                         if let Some(e)=d.ops_mut(){e.stop_early = !e.stop_early;cx.notify();}
                     }))))
             .child(div().h(px(95.)).min_h(px(58.)).child(e.body.clone()))
             .child(row().gap_2().flex_shrink_0()
-                .child(muted(format!("已选择 {} 个在线目标",e.selection.len())))
-                .child(btn("batch-reset","清空选择").ghost().on_click(cx.listener(|d,_,_,cx|{
+                .child(muted(i18n::fmt!("已选择 {} 个在线目标", "{} online targets selected",e.selection.len())))
+                .child(btn("batch-reset",i18n::t("清空选择")).ghost().on_click(cx.listener(|d,_,_,cx|{
                     if let Some(e)=d.ops_mut(){e.selection.clear();d.tool_error=None;cx.notify();}
                 })))
                 .child(div().flex_1())
-                .child(btn("batch-preview","预览执行").primary(true)
-                    .disabled_when(stale||e.selection.is_empty(),"请先选择在线主机")
+                .child(btn("batch-preview",i18n::t("预览执行")).primary(true)
+                    .disabled_when(stale||e.selection.is_empty(),i18n::t("请先选择在线主机"))
                     .on_click(cx.listener(|d,_,w,cx|d.review_batch(w,cx)))))
-            .when(stale,|s|s.child(risk("部分目标已失效，请清空后重新选择。")))
+            .when(stale,|s|s.child(risk(i18n::t("部分目标已失效，请清空后重新选择。"))))
             .child(decision::body("batch-target-list").flex_1()
-                .when(online.is_empty(),|s|s.child(muted("本窗口没有在线 SSH 会话")))
+                .when(online.is_empty(),|s|s.child(muted(i18n::t("本窗口没有在线 SSH 会话"))))
                 .children(online.iter().map(|h|{
                     let id=h.id;
                     let checked=e.selection.contains(&id);
@@ -259,9 +270,16 @@ impl Workspace {
                 .min_h_0()
                 .flex_1()
                 .child(host_row(&job.hosts[index]))
-                .child(muted(format!("任务  {}    ·    {}", t.record.task, t.note)))
+                .child(muted(i18n::fmt!(
+                    "任务  {}    ·    {}",
+                    "Task  {}    ·    {}",
+                    t.record.task,
+                    t.note
+                )))
                 .when(t.truncated, |v| {
-                    v.child(risk("输出已截断，仅显示标准输出和标准错误各前 32 KiB。"))
+                    v.child(risk(i18n::t(
+                        "输出已截断，仅显示标准输出和标准错误各前 32 KiB。",
+                    )))
                 })
                 .child(
                     decision::body("batch-details")
@@ -270,7 +288,7 @@ impl Workspace {
                 )
                 .when(s.done, |v| {
                     v.child(row().child(
-                        btn("batch-retry", "单台重试…").on_click(
+                        btn("batch-retry", i18n::t("单台重试…")).on_click(
                             cx.listener(move |d, _, w, cx| d.reset_job(Some(index), w, cx)),
                         ),
                     ))
@@ -297,10 +315,10 @@ impl Workspace {
                     .gap_2()
                     .child(muted(summary).flex_1())
                     .child(if s.done {
-                        btn("batch-new", "清除结果并新建")
+                        btn("batch-new", i18n::t("清除结果并新建"))
                             .on_click(cx.listener(|d, _, w, cx| d.reset_job(None, w, cx)))
                     } else {
-                        btn("batch-stop", "请求全部停止")
+                        btn("batch-stop", i18n::t("请求全部停止"))
                             .danger()
                             .on_click(cx.listener(|d, _, _, cx| {
                                 if let Some(j) = &d.ops.job {
@@ -310,7 +328,7 @@ impl Workspace {
                             }))
                     }),
             )
-            .child(muted(format!("批次  {}", s.job)))
+            .child(muted(i18n::fmt!("批次  {}", "Batch  {}", s.job)))
             .child(limit(job.parallel, job.seconds, job.stop_on_failure))
             .when_some(s.warning.clone(), |v, n| v.child(risk(n)))
             .child(decision::body("batch-progress").flex_1().children(
@@ -318,9 +336,9 @@ impl Workspace {
                     let stopping = job.control.stopping(i);
                     let (label, color) = match t.state {
                         Phase::Complete(outcome) => (outcome.label(), outcome_color(outcome)),
-                        _ if stopping => ("请求停止中", AMBER),
-                        Phase::Queued => ("排队中", MUTED),
-                        Phase::Running => ("执行中", INFO),
+                        _ if stopping => (i18n::t("请求停止中"), AMBER),
+                        Phase::Queued => (i18n::t("排队中"), MUTED),
+                        Phase::Running => (i18n::t("执行中"), INFO),
                     };
                     block()
                         .id(("result", i))
@@ -330,7 +348,7 @@ impl Workspace {
                                 .child(div().text_color(rgb(color)).child(label))
                                 .child(host_row(&job.hosts[i]).flex_1())
                                 .child(if matches!(t.state, Phase::Complete(_)) {
-                                    btn("batch-details", "查看结果").on_click(cx.listener(
+                                    btn("batch-details", i18n::t("查看结果")).on_click(cx.listener(
                                         move |d, _, _, cx| {
                                             if let Some(e) = d.ops_mut() {
                                                 e.step = Step::Details(i);
@@ -339,8 +357,8 @@ impl Workspace {
                                         },
                                     ))
                                 } else {
-                                    btn("batch-stop-one", "请求停止")
-                                        .disabled_when(stopping, "已请求停止")
+                                    btn("batch-stop-one", i18n::t("请求停止"))
+                                        .disabled_when(stopping, i18n::t("已请求停止"))
                                         .on_click(cx.listener(move |d, _, _, cx| {
                                             if let Some(job) = &d.ops.job {
                                                 job.control.cancel_one(i);

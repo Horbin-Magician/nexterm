@@ -34,7 +34,7 @@ impl Snippet {
                 && [&self.name, &self.group]
                     .iter()
                     .all(|v| v.len() <= 192 && !v.contains(char::is_control)),
-            "命令片段需要名称，名称及分组最长 192 字节"
+            i18n::t("命令片段需要名称，名称及分组最长 192 字节")
         );
         Template::parse(&self.body)?;
         Ok(())
@@ -65,21 +65,27 @@ impl Launch {
         for line in self.environment.lines().filter(|s| !s.trim().is_empty()) {
             let (key, value) = line
                 .split_once('=')
-                .context("环境变量每行使用 NAME=value 格式")?;
+                .context(i18n::t("环境变量每行使用 NAME=value 格式"))?;
             ensure!(
                 identifier(key) && names.insert(key),
-                "无效或重复的环境变量名"
+                i18n::t("无效或重复的环境变量名")
             );
             actions.push(format!("export {key}={}", quote(value)?));
         }
         if !self.command.trim().is_empty() {
             let parsed = Template::parse(&self.command)?;
-            ensure!(parsed.parameters.is_empty(), "登录动作不能包含未填参数");
+            ensure!(
+                parsed.parameters.is_empty(),
+                i18n::t("登录动作不能包含未填参数")
+            );
             actions.push(self.command.clone());
         }
-        ensure!(!actions.is_empty(), "请填写启动目录、环境变量或登录命令");
+        ensure!(
+            !actions.is_empty(),
+            i18n::t("请填写启动目录、环境变量或登录命令")
+        );
         let result = actions.join(" && ");
-        ensure!(result.len() <= LIMIT, "登录动作过长");
+        ensure!(result.len() <= LIMIT, i18n::t("登录动作过长"));
         Ok(result)
     }
 }
@@ -104,13 +110,16 @@ impl Settings for Library {
     const FILE: &'static str = "commands.toml";
     fn validate(&self) -> Result<()> {
         let mut ids = HashSet::new();
-        ensure!(self.snippets.len() <= 2048, "最多保存 2048 条命令片段");
+        ensure!(
+            self.snippets.len() <= 2048,
+            i18n::t("最多保存 2048 条命令片段")
+        );
         for s in &self.snippets {
-            ensure!(ids.insert(s.id), "命令片段标识重复");
+            ensure!(ids.insert(s.id), i18n::t("命令片段标识重复"));
             s.validate()?;
         }
         for (id, start) in &self.startup {
-            ensure!(*id == start.profile.id, "启动配置目标不匹配");
+            ensure!(*id == start.profile.id, i18n::t("启动配置目标不匹配"));
             start.profile.validate()?;
             start.render()?;
         }
@@ -130,18 +139,21 @@ impl Parameter {
         let spec = s.strip_prefix('!').unwrap_or(s);
         let (name, default) = match spec.split_once('=') {
             Some((name, value)) => {
-                ensure!(!secret, "敏感参数不能保存默认值");
+                ensure!(!secret, i18n::t("敏感参数不能保存默认值"));
                 ensure!(
                     value.len() <= 4096
                         && !value.contains(['{', '}'])
                         && !value.contains(char::is_control),
-                    "参数默认值无效"
+                    i18n::t("参数默认值无效")
                 );
                 (name, Some(value.to_owned()))
             }
             None => (spec, None),
         };
-        ensure!(identifier(name), "参数名仅支持字母、下划线和非开头的数字");
+        ensure!(
+            identifier(name),
+            i18n::t("参数名仅支持字母、下划线和非开头的数字")
+        );
         Ok(Self {
             name: name.to_owned(),
             default,
@@ -163,12 +175,12 @@ impl Template {
     pub fn parse(s: &str) -> Result<Self> {
         ensure!(
             !s.trim().is_empty() && s.len() <= LIMIT,
-            "请输入 1–65536 字节的命令"
+            i18n::t("请输入 1–65536 字节的命令")
         );
         ensure!(
             !s.chars()
                 .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\t')),
-            "命令含不支持的控制字符"
+            i18n::t("命令含不支持的控制字符")
         );
         let mut quote = None;
         let mut parameters = Vec::<Parameter>::new();
@@ -184,20 +196,20 @@ impl Template {
             } else if ch == '\\' && quote != Some('\'') {
                 escaped = true;
             } else if rest.starts_with("{{") {
-                ensure!(quote.is_none(), "参数占位符外不能添加引号");
-                let end = rest.find("}}").context("参数缺少闭合双花括号")?;
+                ensure!(quote.is_none(), i18n::t("参数占位符外不能添加引号"));
+                let end = rest.find("}}").context(i18n::t("参数缺少闭合双花括号"))?;
                 let end_at = cursor + end + 2;
                 ensure!(
                     (cursor == 0 || s[..cursor].ends_with(char::is_whitespace))
                         && (end_at == s.len() || s[end_at..].starts_with(char::is_whitespace)),
-                    "参数必须独占一个单词，两侧用空格分隔"
+                    i18n::t("参数必须独占一个单词，两侧用空格分隔")
                 );
                 let arg = Parameter::parse(&rest[2..end])?;
                 let index = if let Some(i) = parameters.iter().position(|v| v.name == arg.name) {
-                    ensure!(parameters[i] == arg, "同名参数定义不一致");
+                    ensure!(parameters[i] == arg, i18n::t("同名参数定义不一致"));
                     i
                 } else {
-                    ensure!(parameters.len() < 32, "每个模板最多 32 个参数");
+                    ensure!(parameters.len() < 32, i18n::t("每个模板最多 32 个参数"));
                     parameters.push(arg);
                     parameters.len() - 1
                 };
@@ -212,11 +224,11 @@ impl Template {
             }
             cursor += ch.len_utf8();
         }
-        ensure!(quote.is_none() && !escaped, "命令引号或转义未闭合");
+        ensure!(quote.is_none() && !escaped, i18n::t("命令引号或转义未闭合"));
         if !parameters.is_empty() {
             ensure!(
                 !s.contains("<<") && !s.contains('`') && !s.contains("$("),
-                "模板不支持 here 文档或命令替换"
+                i18n::t("模板不支持 here 文档或命令替换")
             );
         }
         Ok(Self {
@@ -226,8 +238,14 @@ impl Template {
         })
     }
     pub fn expand(&self, values: &[Zeroizing<String>], posix: bool) -> Result<Expansion> {
-        ensure!(self.parameters.len() == values.len(), "参数数量不正确");
-        ensure!(posix || values.is_empty(), "参数模板仅支持 Bash 和 zsh");
+        ensure!(
+            self.parameters.len() == values.len(),
+            i18n::t("参数数量不正确")
+        );
+        ensure!(
+            posix || values.is_empty(),
+            i18n::t("参数模板仅支持 Bash 和 zsh")
+        );
         let mut command = Zeroizing::new(String::new());
         let mut preview = String::new();
         let mut sensitive = false;
@@ -237,7 +255,7 @@ impl Template {
             let value = if value.is_empty() {
                 p.default
                     .as_deref()
-                    .with_context(|| format!("请填写 {}", p.name))?
+                    .with_context(|| i18n::fmt!("请填写 {}", "Enter {}", p.name))?
             } else {
                 value.as_str()
             };
@@ -251,11 +269,11 @@ impl Template {
                 &word
             });
             sensitive |= p.secret;
-            ensure!(command.len() <= LIMIT, "替换后命令过长");
+            ensure!(command.len() <= LIMIT, i18n::t("替换后命令过长"));
         }
         command.push_str(&self.suffix);
         preview.push_str(&self.suffix);
-        ensure!(command.len() <= LIMIT, "替换后命令过长");
+        ensure!(command.len() <= LIMIT, i18n::t("替换后命令过长"));
         Ok(Expansion {
             command,
             preview,

@@ -19,7 +19,7 @@ impl Settings for Recent {
     fn validate(&self) -> Result<()> {
         anyhow::ensure!(
             self.ids.len() <= 32 && self.ids.iter().all(|id| !id.is_nil()),
-            "最近会话记录无效"
+            i18n::t("最近会话记录无效")
         );
         Ok(())
     }
@@ -52,7 +52,9 @@ impl Workspace {
         cx.spawn(async move |ui, cx| {
             if !matches!(task.await, Ok(Ok(()))) {
                 let _ = ui.update(cx, |ui, cx| {
-                    ui.profiles.error = Some(Issue::general("最近会话未写入磁盘，请检查配置目录"));
+                    ui.profiles.error = Some(Issue::general(i18n::t(
+                        "最近会话未写入磁盘，请检查配置目录",
+                    )));
                     cx.notify();
                 });
             }

@@ -22,12 +22,12 @@ impl Asset {
                     && s.bytes()
                         .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
             })
-            .context("缺少 GitHub 提供的 SHA-256 校验值")
+            .context(i18n::t("缺少 GitHub 提供的 SHA-256 校验值"))
     }
     pub fn verify(&self, bytes: &[u8]) -> Result<()> {
         ensure!(
             bytes.len() as u64 == self.size && hex(&Sha256::digest(bytes)) == self.sha()?,
-            "发布清单校验失败"
+            i18n::t("发布清单校验失败")
         );
         Ok(())
     }
@@ -63,7 +63,7 @@ pub(super) fn platform() -> Result<(&'static str, &'static str)> {
     } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         Ok(("macos-arm64", "dmg"))
     } else {
-        bail!("当前平台没有可用的安装包")
+        bail!(i18n::t("当前平台没有可用的安装包"))
     }
 }
 
@@ -103,20 +103,26 @@ impl Release {
         self.manifest.verify(data)?;
         let mut seen = BTreeMap::new();
         for line in std::str::from_utf8(checksums)
-            .context("校验文件不是 UTF-8")?
+            .context(i18n::t("校验文件不是 UTF-8"))?
             .lines()
         {
-            let (sha, file) = line.split_once("  ").context("无法读取校验文件")?;
-            ensure!(seen.insert(file, sha).is_none(), "校验文件有重复条目");
+            let (sha, file) = line.split_once("  ").context(i18n::t("无法读取校验文件"))?;
+            ensure!(
+                seen.insert(file, sha).is_none(),
+                i18n::t("校验文件有重复条目")
+            );
         }
         for asset in [&self.installer, &self.manifest] {
             ensure!(
                 seen.get(asset.name.as_str()).copied() == Some(asset.sha()?),
-                "校验清单与 GitHub 的摘要不符"
+                i18n::t("校验清单与 GitHub 的摘要不符")
             );
         }
-        let m: Manifest = serde_json::from_slice(data).context("平台清单无效")?;
-        let entry = m.files.get(self.filename()).context("找不到安装包记录")?;
+        let m: Manifest = serde_json::from_slice(data).context(i18n::t("平台清单无效"))?;
+        let entry = m
+            .files
+            .get(self.filename())
+            .context(i18n::t("找不到安装包记录"))?;
         ensure!(
             m.name == "Nexterm"
                 && m.version == self.version()
@@ -125,7 +131,7 @@ impl Release {
                 && m.commit.bytes().all(|b| b.is_ascii_hexdigit())
                 && entry.size == self.size()
                 && entry.sha256 == self.sha256(),
-            "安装包与版本记录不符"
+            i18n::t("安装包与版本记录不符")
         );
         Ok(())
     }
@@ -133,10 +139,10 @@ impl Release {
 
 pub(super) fn parse(data: &[u8]) -> Result<Release> {
     let meta: Metadata =
-        serde_json::from_slice(data).map_err(|_| anyhow::anyhow!("无法解析发布信息"))?;
+        serde_json::from_slice(data).map_err(|_| anyhow::anyhow!(i18n::t("无法解析发布信息")))?;
     let tag = &meta.tag_name;
-    let version =
-        Version::parse(tag.strip_prefix('v').context("发布标签无效")?).context("版本号无效")?;
+    let version = Version::parse(tag.strip_prefix('v').context(i18n::t("发布标签无效"))?)
+        .context(i18n::t("版本号无效"))?;
     ensure!(
         !meta.draft
             && !meta.prerelease
@@ -146,19 +152,19 @@ pub(super) fn parse(data: &[u8]) -> Result<Release> {
             && version.minor < 256
             && version.patch <= 65535
             && meta.html_url == format!("{RELEASES}/tag/{tag}"),
-        "受信任的稳定版本信息不完整"
+        i18n::t("受信任的稳定版本信息不完整")
     );
     let (target, ext) = platform()?;
     let base = format!("Nexterm-{version}-{target}");
     let get = |name: &str, limit: u64| -> Result<Asset> {
         let mut assets = meta.assets.iter().filter(|a| a.name == name);
-        let a = assets.next().context("发布缺少当前平台的文件")?;
+        let a = assets.next().context(i18n::t("发布缺少当前平台的文件"))?;
         ensure!(
             assets.next().is_none()
                 && a.state == "uploaded"
                 && (1..=limit).contains(&a.size)
                 && a.browser_download_url == format!("{RELEASES}/download/{tag}/{name}"),
-            "已拒绝不完整或来源异常的发布文件"
+            i18n::t("已拒绝不完整或来源异常的发布文件")
         );
         a.sha()?;
         Ok(a.clone())

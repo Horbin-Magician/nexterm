@@ -38,11 +38,11 @@ impl StagedFile {
 
     pub(super) fn reopen(&self) -> Result<fs::File> {
         let path = self.path();
-        anyhow::ensure!(self.owns(path), "本地临时文件已被替换");
+        anyhow::ensure!(self.owns(path), i18n::t("本地临时文件已被替换"));
         let file = fs::OpenOptions::new().read(true).write(true).open(path)?;
         anyhow::ensure!(
             Handle::from_file(file.try_clone()?)? == self.original,
-            "临时文件在打开时发生变化"
+            i18n::t("临时文件在打开时发生变化")
         );
         Ok(file)
     }
@@ -68,9 +68,9 @@ impl StagedFile {
         let path = self.path.take().unwrap();
         if !self.owns(&path) {
             return (
-                Err(anyhow::anyhow!(
+                Err(anyhow::anyhow!(i18n::t(
                     "无法确认本地临时文件归属，已停止提交和清理"
-                )),
+                ))),
                 Some(path.display().to_string()),
             );
         }
@@ -90,7 +90,7 @@ impl StagedFile {
                     {
                         anyhow::Error::new(FailureKind::Conflict)
                     } else {
-                        anyhow::Error::new(e.error).context("本地另存失败")
+                        anyhow::Error::new(e.error).context(i18n::t("本地另存失败"))
                     };
                     (error, e.path)
                 }

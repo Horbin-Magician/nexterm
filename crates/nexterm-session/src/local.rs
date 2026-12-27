@@ -116,13 +116,13 @@ impl LocalShell {
         let exe = &self.program.path;
         ensure!(
             exe.is_absolute() && exe.is_file(),
-            "程序不可用，请重新选择可执行文件的绝对路径"
+            i18n::t("程序不可用，请重新选择可执行文件的绝对路径")
         );
         #[cfg(windows)]
         ensure!(
             exe.extension()
                 .is_some_and(|e| e.eq_ignore_ascii_case("exe")),
-            "请选择 .exe 程序"
+            i18n::t("请选择 .exe 程序")
         );
         let mut cmd = CommandBuilder::new(exe.as_os_str());
         if self.clean_start {
@@ -142,7 +142,7 @@ impl LocalShell {
         if let Some(distro) = &self.program.distribution {
             ensure!(
                 LocalProgram::available().contains(&self.program),
-                "此 WSL 发行版不可用，请重新选择"
+                i18n::t("此 WSL 发行版不可用，请重新选择")
             );
             cmd.arg("--distribution");
             cmd.arg(distro);
@@ -150,7 +150,7 @@ impl LocalShell {
         if let Some(cwd) = &self.directory {
             ensure!(
                 cwd.is_absolute() && cwd.is_dir(),
-                "启动目录不可用，请选择本机的绝对目录"
+                i18n::t("启动目录不可用，请选择本机的绝对目录")
             );
             cmd.cwd(cwd);
         } else if let Some(dir) =
@@ -216,14 +216,14 @@ fn launch(shell: LocalShell, size: Size) -> Result<Running> {
     let cmd = shell.command()?;
     let pair = portable_pty::native_pty_system()
         .openpty(dimensions(size))
-        .context("无法创建本地伪终端")?;
+        .context(i18n::t("无法创建本地伪终端"))?;
     let master = pair.master;
     let mut reader = master.try_clone_reader()?;
     let mut writer = master.take_writer()?;
     let process = Process(
         pair.slave
             .spawn_command(cmd)
-            .context("本地 Shell 启动失败，请检查程序和启动目录")?,
+            .context(i18n::t("本地 Shell 启动失败，请检查程序和启动目录"))?,
     );
     drop(pair.slave);
     let (input, mut commands) = mpsc::channel(16);
@@ -296,7 +296,7 @@ pub(super) async fn run(shell: LocalShell, mut worker: Worker) -> Result<()> {
         .events
         .send(Event::Ready)
         .await
-        .map_err(|_| anyhow::anyhow!("窗口已关闭"))?;
+        .map_err(|_| anyhow::anyhow!(i18n::t("窗口已关闭")))?;
     let io = TerminalIo {
         integration: worker.integration,
         encoding: crate::Encoding::Utf8,
@@ -325,7 +325,7 @@ pub(super) async fn run(shell: LocalShell, mut worker: Worker) -> Result<()> {
                 // Release the master so that the reader reaches EOF even
                 // on Windows, where the app owns the pseudo console.
                 let _=input.try_send(Command::Exit);
-                timeout(Duration::from_secs(2),&mut session).await.context("本地终端等待输出超时")?
+                timeout(Duration::from_secs(2),&mut session).await.context(i18n::t("本地终端等待输出超时"))?
             },
         }
     };
@@ -343,7 +343,7 @@ pub(super) async fn run(shell: LocalShell, mut worker: Worker) -> Result<()> {
         Ok::<_, anyhow::Error>(())
     })
     .await
-    .context("本地终端清理超时")??;
+    .context(i18n::t("本地终端清理超时"))??;
     let _ = worker
         .events
         .send(Event::Scrollback(Box::new(terminal.into_scrollback())))
@@ -355,7 +355,10 @@ pub(super) async fn run(shell: LocalShell, mut worker: Worker) -> Result<()> {
         return Ok(());
     }
     if let Err(error) = result {
-        bail!("本地终端已停止 · {error}")
+        bail!(i18n::fmt!(
+            "本地终端已停止 · {error}",
+            "Local terminal stopped · {error}"
+        ))
     }
     Ok(())
 }

@@ -35,7 +35,7 @@ impl Workspace {
                 .ghost()
                 .selected(selected)
                 .focused(selected && auth_focus.is_focused(w))
-                .disabled_when(p.busy, "正在处理会话，请稍候")
+                .disabled_when(p.busy, i18n::t("正在处理会话，请稍候"))
                 .on_click(cx.listener(move |d, _, _, cx| d.profiles.change_method(method, cx)))
                 .flex_1()
         };
@@ -52,27 +52,37 @@ impl Workspace {
                 0,
                 row()
                     .gap(px(12.))
-                    .child(field("会话名称", &e.name, Slot::Name).flex_1())
-                    .child(field("分组", &e.group, Slot::Group).w(relative(0.35))),
+                    .child(field(i18n::t("会话名称"), &e.name, Slot::Name).flex_1())
+                    .child(field(i18n::t("分组"), &e.group, Slot::Group).w(relative(0.35))),
             ))
             .child(line(
                 1,
                 row()
                     .gap(px(12.))
-                    .child(field("主机", &e.host, Slot::Host).flex_1())
-                    .child(field("端口", &e.port, Slot::Port).w(px(100.))),
+                    .child(field(i18n::t("主机"), &e.host, Slot::Host).flex_1())
+                    .child(field(i18n::t("端口"), &e.port, Slot::Port).w(px(100.))),
             ))
-            .child(line(2, field("用户名", &e.user, Slot::User)))
+            .child(line(2, field(i18n::t("用户名"), &e.user, Slot::User)))
             .child(
                 row()
                     .flex_shrink_0()
                     .track_focus(auth_focus)
                     .rounded(px(metrics::CONTROL_RADIUS))
                     .bg(rgb(PANEL))
-                    .child(auth(Method::Password, "auth-password", "密码", "lock"))
-                    .child(auth(Method::Key, "auth-key", "私钥", "key"))
+                    .child(auth(
+                        Method::Password,
+                        "auth-password",
+                        i18n::t("密码"),
+                        "lock",
+                    ))
+                    .child(auth(Method::Key, "auth-key", i18n::t("私钥"), "key"))
                     .child(auth(Method::Agent, "auth-agent", "Agent", "key"))
-                    .child(auth(Method::Interactive, "auth-mfa", "交互", "lock")),
+                    .child(auth(
+                        Method::Interactive,
+                        "auth-mfa",
+                        i18n::t("交互"),
+                        "lock",
+                    )),
             )
             .when(use_key, |s| s.child(line(4, self.key_picker(w, cx))))
             .when(e.method.accepts_secret(), |s| {
@@ -80,11 +90,11 @@ impl Workspace {
                     Slot::Secret.row(use_key),
                     field(
                         if credential.is_some() {
-                            "留空使用系统凭据，输入仅用于本次"
+                            i18n::t("留空使用系统凭据，输入仅用于本次")
                         } else if use_key {
-                            "私钥口令（可选）"
+                            i18n::t("私钥口令（可选）")
                         } else {
-                            "密码"
+                            i18n::t("密码")
                         },
                         &e.secret,
                         Slot::Secret,
@@ -92,20 +102,20 @@ impl Workspace {
                 ))
             })
             .when_some(credential, |s, item| {
-                s.child(
-                    div()
-                        .text_color(rgb(SUBTLE))
-                        .child(format!("系统凭据  ·  {}", item.label)),
-                )
+                s.child(div().text_color(rgb(SUBTLE)).child(i18n::fmt!(
+                    "系统凭据  ·  {}",
+                    "System credential  ·  {}",
+                    item.label
+                )))
             })
             .when(!e.method.accepts_secret(), |s| {
                 s.child(
                     div()
                         .text_color(rgb(SUBTLE))
                         .child(if e.method == Method::Agent {
-                            "使用本机 SSH Agent。请先添加密钥，连接时按系统提示授权。"
+                            i18n::t("使用本机 SSH Agent。请先添加密钥，连接时按系统提示授权。")
                         } else {
-                            "核对主机后，根据服务器提示逐轮输入密码或验证码。"
+                            i18n::t("核对主机后，根据服务器提示逐轮输入密码或验证码。")
                         }),
                 )
             });
@@ -126,15 +136,15 @@ impl Workspace {
         let existing = p.book.get(p.editor.id).is_some();
         let dirty = p.modified(cx);
         let (state, color) = if p.busy {
-            ("处理中…", MUTED)
+            (i18n::t("处理中…"), MUTED)
         } else if p.book.network.pending(p.editor.id) {
-            ("导入待核对", AMBER)
+            (i18n::t("导入待核对"), AMBER)
         } else if dirty && p.editor.external {
-            ("外部链接 · 请核对", AMBER)
+            (i18n::t("外部链接 · 请核对"), AMBER)
         } else if dirty {
-            ("未保存", AMBER)
+            (i18n::t("未保存"), AMBER)
         } else if existing {
-            ("已保存", SUCCESS)
+            (i18n::t("已保存"), SUCCESS)
         } else if let Some(notice) = p.notice.as_deref() {
             (notice, SUCCESS)
         } else {
@@ -152,9 +162,9 @@ impl Workspace {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(metrics::PAGE_TITLE))
                     .child(if existing {
-                        "会话设置"
+                        i18n::t("会话设置")
                     } else {
-                        "新建会话"
+                        i18n::t("新建会话")
                     }),
             )
             .child(
@@ -168,7 +178,7 @@ impl Workspace {
             .child(
                 Button::icon("advanced-connection", "settings")
                     .on_click(cx.listener(|ui, _, w, cx| ui.open_network(w, cx)))
-                    .tooltip(hint("连接与安全 · 跳板、凭据与导入")),
+                    .tooltip(hint(i18n::t("连接与安全 · 跳板、凭据与导入"))),
             )
             .when(existing, |s| {
                 s.child(
@@ -176,26 +186,26 @@ impl Workspace {
                         .gap(px(8.))
                         .track_focus(handle)
                         .child(
-                            Button::new("duplicate-profile", "创建副本")
+                            Button::new("duplicate-profile", i18n::t("创建副本"))
                                 .glyph("copy")
                                 .compact()
                                 .ghost()
                                 .focused(focus && !p.controls.delete)
-                                .disabled_when(p.busy, "正在处理会话，请稍候")
+                                .disabled_when(p.busy, i18n::t("正在处理会话，请稍候"))
                                 .on_click(cx.listener(|d, _, w, cx| {
                                     d.navigate(Navigation::Duplicate, w, cx)
                                 })),
                         )
                         .child(
-                            Button::new("remove-profile", "删除")
+                            Button::new("remove-profile", i18n::t("删除"))
                                 .glyph("trash")
                                 .compact()
                                 .danger()
                                 .focused(focus && p.controls.delete)
-                                .disabled_when(p.busy, "正在处理会话，请稍候")
+                                .disabled_when(p.busy, i18n::t("正在处理会话，请稍候"))
                                 .disabled_when(
                                     p.load_error.is_some(),
-                                    "修复并重新载入配置后才能删除",
+                                    i18n::t("修复并重新载入配置后才能删除"),
                                 )
                                 .on_click(
                                     cx.listener(|d, _, w, cx| {
@@ -213,7 +223,7 @@ impl Workspace {
         let name = file
             .and_then(|path| path.file_name())
             .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "选择 OpenSSH 私钥文件".into());
+            .unwrap_or_else(|| i18n::t("选择 OpenSSH 私钥文件").into());
         let focus = p.controls.handle(Area::Identity);
         let focused = focus.is_focused(w);
         let path = file.map(|f| f.display().to_string());
@@ -242,9 +252,9 @@ impl Workspace {
                             .text_size(px(metrics::META))
                             .text_color(rgb(SUBTLE))
                             .child(if file.is_some() {
-                                "更换…"
+                                i18n::t("更换…")
                             } else {
-                                "浏览…"
+                                i18n::t("浏览…")
                             }),
                     )
                     .when(focused, |s| {
@@ -292,13 +302,13 @@ impl Workspace {
                     .text_color(rgb(SUBTLE))
                     .child(icon("lock", MUTED, metrics::SMALL_ICON))
                     .child(if p.book.network.pending(p.editor.id) {
-                        "核对目标和认证方式后保存。首次连接须核验主机指纹。"
+                        i18n::t("核对目标和认证方式后保存。首次连接须核验主机指纹。")
                     } else if !p.editor.method.accepts_secret() {
-                        "不会保存认证回答或转发本机 Agent。"
+                        i18n::t("不会保存认证回答或转发本机 Agent。")
                     } else if p.editor.method == Method::Key {
-                        "私钥口令仅用于本次连接，保存配置只记录文件路径。"
+                        i18n::t("私钥口令仅用于本次连接，保存配置只记录文件路径。")
                     } else {
-                        "密码仅用于本次连接，保存配置不会保存密码。"
+                        i18n::t("密码仅用于本次连接，保存配置不会保存密码。")
                     }),
             )
             .child(
@@ -310,29 +320,32 @@ impl Workspace {
                     .border_color(rgb(RULE))
                     .justify_end()
                     .child(
-                        Button::new("save-profile", "保存")
+                        Button::new("save-profile", i18n::t("保存"))
                             .glyph("save")
                             .focused(focused && !p.controls.connect)
-                            .disabled_when(p.busy, "正在处理会话，请稍候")
-                            .disabled_when(p.load_error.is_some(), "会话列表读取失败，已停用保存")
+                            .disabled_when(p.busy, i18n::t("正在处理会话，请稍候"))
+                            .disabled_when(
+                                p.load_error.is_some(),
+                                i18n::t("会话列表读取失败，已停用保存"),
+                            )
                             .on_click(cx.listener(|d, _, w, cx| d.save_profile(w, cx))),
                     )
                     .child(
                         Button::new(
                             "connect",
                             if self.tabs.is_empty() {
-                                "连接"
+                                i18n::t("连接")
                             } else {
-                                "在新标签中连接"
+                                i18n::t("在新标签中连接")
                             },
                         )
                         .glyph("arrow")
                         .primary(true)
                         .focused(focused && p.controls.connect)
-                        .disabled_when(p.busy, "正在处理会话，请稍候")
+                        .disabled_when(p.busy, i18n::t("正在处理会话，请稍候"))
                         .disabled_when(
                             p.book.network.pending(p.editor.id),
-                            "核对导入的会话后请先保存",
+                            i18n::t("核对导入的会话后请先保存"),
                         )
                         .on_click(cx.listener(|d, _, w, cx| d.submit(w, cx))),
                     ),

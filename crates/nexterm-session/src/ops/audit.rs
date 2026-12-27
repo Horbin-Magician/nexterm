@@ -18,8 +18,8 @@ pub enum Action {
 impl Action {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Batch => "批量执行",
-            Self::Terminate => "请求终止",
+            Self::Batch => i18n::t("批量执行"),
+            Self::Terminate => i18n::t("请求终止"),
         }
     }
 }
@@ -80,12 +80,12 @@ pub struct Journal {
 impl Settings for Journal {
     const FILE: &'static str = "audit.toml";
     fn validate(&self) -> Result<()> {
-        ensure!(self.records.len() <= CAPACITY, "审计记录过多");
+        ensure!(self.records.len() <= CAPACITY, i18n::t("审计记录过多"));
         let mut seen = std::collections::HashSet::new();
         for r in &self.records {
             ensure!(
                 !r.job.is_nil() && !r.target.is_nil() && !r.task.is_nil() && seen.insert(r.task),
-                "审计条目标识无效"
+                i18n::t("审计条目标识无效")
             );
         }
         Ok(())
@@ -119,7 +119,7 @@ pub(super) async fn write(dir: &Path, records: Vec<Record>, start: bool) -> Resu
         unreachable!()
     })
     .await
-    .context("审计任务中断")?
+    .context(i18n::t("审计任务中断"))?
 }
 
 #[cfg(test)]

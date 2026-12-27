@@ -50,9 +50,9 @@ impl Kind {
     }
     pub fn label(&self) -> &'static str {
         match self {
-            Self::Local(_) => "本地 -L",
-            Self::Remote(_) => "远程 -R",
-            Self::Dynamic => "动态 -D",
+            Self::Local(_) => i18n::t("本地 -L"),
+            Self::Remote(_) => i18n::t("远程 -R"),
+            Self::Dynamic => i18n::t("动态 -D"),
         }
     }
 }
@@ -71,9 +71,12 @@ impl Spec {
                 && self.name.len() <= 128
                 && crate::ops::printable(self.name.as_bytes()) == self.name
                 && !self.name.contains(char::is_control),
-            "隧道名称须在 1–128 字节内"
+            i18n::t("隧道名称须在 1–128 字节内")
         );
-        ensure!(!self.listen.ip().is_multicast(), "不能使用组播监听地址");
+        ensure!(
+            !self.listen.ip().is_multicast(),
+            i18n::t("不能使用组播监听地址")
+        );
         if let Kind::Local(d) | Kind::Remote(d) = &self.kind {
             crate::validate_target(&d.host, d.port, "destination")?;
         }
@@ -96,7 +99,7 @@ impl Spec {
         self.validate()?;
         ensure!(
             !self.exposed() || approved == Some(self.listen),
-            "扩大监听范围需要再次核对地址及端口"
+            i18n::t("扩大监听范围需要再次核对地址及端口")
         );
         let route = plan.route(Default::default(), trust.clone(), true)?;
         route.validate()?;
@@ -278,16 +281,16 @@ impl Service {
                 _=self.stop.cancelled()=>return Ok(()),
                 result=&mut connect=>break result?,
                 Some(event)=rx.recv()=>match event{
-                    Event::HostKey{..}=>bail!("主机尚未受信任，请先在 SSH 会话核验指纹"),
+                    Event::HostKey{..}=>bail!(i18n::t("主机尚未受信任，请先在 SSH 会话核验指纹")),
                     Event::Challenge(request) if manual=>{
-                        self.prompt.try_send(request).map_err(|_|anyhow::anyhow!("认证窗口已关闭"))?;
+                        self.prompt.try_send(request).map_err(|_|anyhow::anyhow!(i18n::t("认证窗口已关闭")))?;
                     },
-                    Event::Challenge(_)=>bail!("需要重新认证，已停止自动恢复"),
+                    Event::Challenge(_)=>bail!(i18n::t("需要重新认证，已停止自动恢复")),
                     _=>()
                 }
             }
         };
-        let client = Arc::new(clients.pop().context("缺少目标连接")?);
+        let client = Arc::new(clients.pop().context(i18n::t("缺少目标连接"))?);
         let result = tokio::select! {
             biased;
             _=self.stop.cancelled()=>Ok(()),

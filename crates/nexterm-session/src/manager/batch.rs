@@ -29,9 +29,9 @@ pub enum Transfer {
 impl Transfer {
     pub fn label(&self) -> &str {
         match self {
-            Self::File => "传输",
-            Self::Create => "新建目录",
-            Self::Merge => "合并目录",
+            Self::File => i18n::t("传输"),
+            Self::Create => i18n::t("新建目录"),
+            Self::Merge => i18n::t("合并目录"),
             Self::Skip(reason) | Self::Error(reason) => reason,
         }
     }
@@ -52,17 +52,17 @@ impl Work<'_> {
     pub(super) async fn scan(&self, selection: Vec<Item>, destination: Location) -> Result<Plan> {
         ensure!(
             !selection.is_empty() && selection.len() <= MAX_NODES,
-            "请选择 1–16384 项"
+            i18n::t("请选择 1–16384 项")
         );
         ensure!(
             selection
                 .iter()
                 .all(|item| item.path.remote() != destination.remote()),
-            "仅支持本地和远程间传输"
+            i18n::t("仅支持本地和远程间传输")
         );
         ensure!(
             self.directory(destination.clone()).await? == destination,
-            "目标目录已重定向，请刷新"
+            i18n::t("目标目录已重定向，请刷新")
         );
         let mut queue: VecDeque<_> = selection
             .into_iter()
@@ -74,15 +74,15 @@ impl Work<'_> {
         while let Some((source, dir, parent, depth, existing)) = queue.pop_front() {
             self.check()?;
             let id = steps.len();
-            ensure!(id < MAX_NODES, "每批最多扫描 16384 项，请缩小范围");
+            ensure!(id < MAX_NODES, i18n::t("每批最多扫描 16384 项，请缩小范围"));
             let mut target = dir.clone();
             let operation = async {
                 if source.kind == EntryKind::Other {
-                    return Ok(Transfer::Skip("跳过链接或特殊项".into()));
+                    return Ok(Transfer::Skip(i18n::t("跳过链接或特殊项").into()));
                 }
                 target = dir.child(source.path.name())?;
                 if !seen.insert(target.clone()) {
-                    return Ok(Transfer::Skip("批次内同名，跳过".into()));
+                    return Ok(Transfer::Skip(i18n::t("批次内同名，跳过").into()));
                 }
                 let present = if existing {
                     self.stat(&target).await?
@@ -92,26 +92,32 @@ impl Work<'_> {
                 if let Some(item) = &present
                     && (item.kind != EntryKind::Folder || source.kind != EntryKind::Folder)
                 {
-                    return Ok(Transfer::Skip("已有同名项，跳过".into()));
+                    return Ok(Transfer::Skip(i18n::t("已有同名项，跳过").into()));
                 }
                 if source.kind == EntryKind::File {
                     size = size
                         .checked_add(source.size.unwrap_or(0))
-                        .context("合计大小溢出")?;
+                        .context(i18n::t("合计大小溢出"))?;
                     return Ok(Transfer::File);
                 }
-                ensure!(depth < MAX_DEPTH, "目录超过 48 层");
+                ensure!(depth < MAX_DEPTH, i18n::t("目录超过 48 层"));
                 self.verify(&source).await?;
                 let children = self.list(source.path.clone()).await?;
-                ensure!(children.directory == source.path, "源目录重定向，已停止");
+                ensure!(
+                    children.directory == source.path,
+                    i18n::t("源目录重定向，已停止")
+                );
                 ensure!(
                     children.skipped == 0,
-                    "目录中有 {} 个无法读取的名称，未复制此目录",
-                    children.skipped
+                    i18n::fmt!(
+                        "目录中有 {} 个无法读取的名称，未复制此目录",
+                        "{} unreadable names. Directory skipped.",
+                        children.skipped
+                    )
                 );
                 ensure!(
                     queue.len() + id + 1 + children.items.len() <= MAX_NODES,
-                    "超过批次最大项数，未复制此目录"
+                    i18n::t("超过批次最大项数，未复制此目录")
                 );
                 let merge = present.is_some();
                 for child in children.items {
@@ -173,7 +179,7 @@ impl Work<'_> {
         };
         ticket.finish();
         let note = cleanup
-            .map(|p| format!("请核对临时文件 {p}"))
+            .map(|p| i18n::fmt!("请核对临时文件 {p}", "Check temporary file {p}"))
             .unwrap_or_default();
         match result {
             Ok(bytes) => Ok((bytes, note)),
@@ -193,7 +199,7 @@ impl Work<'_> {
                         .await?
                         .is_some_and(|m| m.kind == EntryKind::Folder)
                         && self.directory(step.target.clone()).await? == step.target,
-                    "合并目录已变化，请重新预览"
+                    i18n::t("合并目录已变化，请重新预览")
                 );
             }
             Transfer::File => {
@@ -206,7 +212,7 @@ impl Work<'_> {
                         remote: remote.clone(),
                         local: local.clone(),
                     },
-                    _ => bail!("传输方向错误"),
+                    _ => bail!(i18n::t("传输方向错误")),
                 };
                 return self.stream(operation, done).await;
             }
@@ -215,7 +221,10 @@ impl Work<'_> {
         Ok((0, step.operation.label().to_owned()))
     }
     pub(super) async fn copy(&self, plan: Plan) -> Result<Report> {
-        ensure!(plan.peer == self.peer, "连接身份已变化，请重新预览");
+        ensure!(
+            plan.peer == self.peer,
+            i18n::t("连接身份已变化，请重新预览")
+        );
         let mut records: Vec<Record> = Vec::with_capacity(plan.steps.len());
         let mut done = 0u64;
         self.progress.send_modify(|p| {
@@ -236,7 +245,7 @@ impl Work<'_> {
                 .parent
                 .is_some_and(|i| records[i].status != Outcome::Success)
             {
-                (Outcome::Skipped, "父目录未成功，已跳过".into())
+                (Outcome::Skipped, i18n::t("父目录未成功，已跳过").into())
             } else {
                 match &step.operation {
                     Transfer::Skip(note) => (Outcome::Skipped, note.clone()),

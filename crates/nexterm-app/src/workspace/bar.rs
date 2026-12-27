@@ -20,9 +20,9 @@ impl Tab {
             pending: self.files.outstanding(),
             percent: self.files.percent(),
             attention: if self.challenge.is_some() {
-                Some("等待交互认证")
+                Some(i18n::t("等待交互认证"))
             } else if self.pending_host.is_some() {
-                Some("等待核对主机指纹")
+                Some(i18n::t("等待核对主机指纹"))
             } else {
                 self.files
                     .attention_label()
@@ -346,9 +346,9 @@ impl Workspace {
                     .active(|s| s.bg(rgb(SELECTED)))
                     .child(icon("close", SUBTLE, 14.))
                     .tooltip(hint(if count > 1 {
-                        "关闭整个分屏标签"
+                        i18n::t("关闭整个分屏标签")
                     } else {
-                        shortcut::CLOSE_TAB
+                        i18n::t(shortcut::CLOSE_TAB)
                     }))
                     .on_click(cx.listener(move |ui, _, w, cx| {
                         cx.stop_propagation();
@@ -378,8 +378,8 @@ impl Workspace {
         } else {
             pending.to_string()
         };
-        let profiles_width = measure(w, "会话", metrics::BODY) + 44.;
-        let queue_width = measure(w, "传输队列", metrics::BODY)
+        let profiles_width = measure(w, i18n::t("会话"), metrics::BODY) + 44.;
+        let queue_width = measure(w, i18n::t("传输队列"), metrics::BODY)
             + 44.
             + if pending > 0 {
                 measure(w, &count, metrics::META) + 6.
@@ -403,7 +403,7 @@ impl Workspace {
                 (
                     "tab-prev",
                     "back",
-                    "上一组标签".to_owned(),
+                    i18n::t("上一组标签").to_owned(),
                     range.start.checked_sub(1).unwrap_or(self.groups.len() - 1),
                     0..range.start,
                 )
@@ -411,7 +411,7 @@ impl Workspace {
                 (
                     "tab-next",
                     "arrow",
-                    "下一组标签".to_owned(),
+                    i18n::t("下一组标签").to_owned(),
                     range.end % self.groups.len(),
                     range.end..self.groups.len(),
                 )
@@ -481,7 +481,7 @@ impl Workspace {
                 navigation(
                     "profiles",
                     "list",
-                    "会话",
+                    i18n::t("会话"),
                     profiles_width,
                     self.in_profiles(),
                 )
@@ -492,7 +492,7 @@ impl Workspace {
                     Button::icon("new-tab", "plus")
                         .build()
                         .map(smoke_target!(Button("new-tab")))
-                        .tooltip(hint(shortcut::NEW_TAB))
+                        .tooltip(hint(i18n::t(shortcut::NEW_TAB)))
                         .on_click(cx.listener(|ui, _, w, cx| ui.show_profiles(w, cx))),
                 ),
             )
@@ -503,15 +503,16 @@ impl Workspace {
                 navigation(
                     "transfer-queue",
                     "queue",
-                    "传输队列",
+                    i18n::t("传输队列"),
                     queue_width,
                     self.pane == Pane::Queue,
                 )
-                .tooltip(hint(format!(
+                .tooltip(hint(i18n::fmt!(
                     "传输队列  {}{}",
+                    "Transfer queue  {}{}",
                     super::bindings::label("queue", cx),
                     if attention {
-                        " · 有任务需要处理"
+                        i18n::t(" · 有任务需要处理")
                     } else {
                         ""
                     }

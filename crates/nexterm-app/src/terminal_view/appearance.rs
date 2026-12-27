@@ -217,20 +217,23 @@ impl Tab {
             return false;
         };
         let (text, action) = match &target {
-            Link::Web(url) => (url, Some("打开网页")),
+            Link::Web(url) => (url, Some(i18n::t("打开网页"))),
             Link::Address(ip) => (ip, None),
             Link::Remote(path) => (
                 path,
-                (self.phase == Phase::Live).then_some("在文件面板定位"),
+                (self.phase == Phase::Live).then_some(i18n::t("在文件面板定位")),
             ),
         };
-        let mut buttons = vec![PromptButton::cancel("取消"), PromptButton::new("复制")];
+        let mut buttons = vec![
+            PromptButton::cancel(i18n::t("取消")),
+            PromptButton::new(i18n::t("复制")),
+        ];
         if let Some(action) = action {
             buttons.push(PromptButton::new(action));
         }
         let answer = window.prompt(
             PromptLevel::Info,
-            "核对终端输出中的目标",
+            i18n::t("核对终端输出中的目标"),
             Some(text),
             &buttons,
             cx,
@@ -248,7 +251,7 @@ impl Tab {
                 }
                 match (choice, target) {
                     (Some(1), Link::Web(s) | Link::Address(s) | Link::Remote(s)) => {
-                        t.copy_local(s, "已复制目标", cx)
+                        t.copy_local(s, i18n::t("已复制目标"), cx)
                     }
                     (Some(2), Link::Web(s)) => cx.open_url(&s),
                     (Some(2), Link::Remote(path)) if t.phase == Phase::Live => {

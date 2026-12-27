@@ -86,10 +86,10 @@ impl Tab {
 
     fn put_clipboard(&mut self, value: Option<String>, cx: &mut Context<Self>) {
         let Some(text) = value.filter(|s| !s.is_empty()) else {
-            self.terminal_notice("请先选择要复制的文本", cx);
+            self.terminal_notice(i18n::t("请先选择要复制的文本"), cx);
             return;
         };
-        self.copy_local(text, "已复制选区", cx);
+        self.copy_local(text, i18n::t("已复制选区"), cx);
     }
 
     pub(crate) fn copy_local(
@@ -152,7 +152,7 @@ impl Tab {
             return;
         }
         if text.len() > MAX_PASTE {
-            self.terminal_notice("粘贴内容超过 1 MiB，请改用 SFTP", cx);
+            self.terminal_notice(i18n::t("粘贴内容超过 1 MiB，请改用 SFTP"), cx);
             return;
         }
         let clean = clean_paste(text);
@@ -194,7 +194,7 @@ impl Tab {
     }
 
     pub(crate) fn paste_cancelled(&mut self, cx: &mut Context<Self>) {
-        self.terminal_notice("终端模式已变化，已取消粘贴", cx);
+        self.terminal_notice(i18n::t("终端模式已变化，已取消粘贴"), cx);
     }
 
     pub(crate) fn confirm_paste(&mut self, approve: bool, cx: &mut Context<Self>) {
@@ -221,9 +221,9 @@ impl Tab {
             return div();
         };
         let warning = if paste.text.ends_with('\n') {
-            "末尾有换行，可能立即执行命令。"
+            i18n::t("末尾有换行，可能立即执行命令。")
         } else {
-            "换行可能执行多条命令，请先核对内容。"
+            i18n::t("换行可能执行多条命令，请先核对内容。")
         };
         let endpoint = endpoint::full(&self.target.profile);
         let details = decision::body("paste-details")
@@ -233,20 +233,20 @@ impl Tab {
                     .font_family(MONO)
                     .child(format!("#{}   {endpoint}", self.id.0)),
             )
-            .child(
-                div()
-                    .text_color(rgb(AMBER))
-                    .child(format!("含 {} 个换行。{warning}", paste.breaks)),
-            )
+            .child(div().text_color(rgb(AMBER)).child(i18n::fmt!(
+                "含 {} 个换行。{warning}",
+                "{} line breaks. {warning}",
+                paste.breaks
+            )))
             .when_some(paste.preview_end, |s, end| {
                 s.child(
                     div()
                         .text_size(px(metrics::META))
                         .text_color(rgb(SUBTLE))
                         .child(if end == paste.text.len() {
-                            "本地预览"
+                            i18n::t("本地预览")
                         } else {
-                            "本地预览 · 仅显示开头"
+                            i18n::t("本地预览 · 仅显示开头")
                         }),
                 )
                 .child(
@@ -261,7 +261,7 @@ impl Tab {
             });
         let actions = decision::actions()
             .child(
-                Button::new("cancel-paste", "取消")
+                Button::new("cancel-paste", i18n::t("取消"))
                     .focused(paste.focus == PasteFocus::Cancel)
                     .on_click(cx.listener(|ui, _, _, cx| ui.confirm_paste(false, cx))),
             )
@@ -269,9 +269,9 @@ impl Tab {
                 Button::new(
                     "preview-paste",
                     if paste.preview_end.is_some() {
-                        "收起预览"
+                        i18n::t("收起预览")
                     } else {
-                        "查看预览"
+                        i18n::t("查看预览")
                     },
                 )
                 .focused(paste.focus == PasteFocus::Preview)
@@ -284,22 +284,28 @@ impl Tab {
                 })),
             )
             .child(
-                Button::new("allow-paste", "确认粘贴")
+                Button::new("allow-paste", i18n::t("确认粘贴"))
                     .primary(true)
                     .focused(paste.focus == PasteFocus::Confirm)
                     .on_click(cx.listener(|ui, _, _, cx| ui.confirm_paste(true, cx))),
             );
         decision::overlay(PASTE_SCRIM).child(
-            decision::panel("paste-title", 400., "copy", AMBER, "确认粘贴多行文本？")
-                .child(details)
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_size(px(metrics::META))
-                        .text_color(rgb(SUBTLE))
-                        .child(shortcut::PASTE_CONFIRM),
-                )
-                .child(actions),
+            decision::panel(
+                "paste-title",
+                400.,
+                "copy",
+                AMBER,
+                i18n::t("确认粘贴多行文本？"),
+            )
+            .child(details)
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_size(px(metrics::META))
+                    .text_color(rgb(SUBTLE))
+                    .child(i18n::t(shortcut::PASTE_CONFIRM)),
+            )
+            .child(actions),
         )
     }
 
@@ -345,7 +351,14 @@ impl Tab {
         } else {
             (self.surface.zoom + delta).clamp(-5, 17)
         };
-        self.terminal_notice(format!("字号 {:.0} px", self.surface.font_size()), cx);
+        self.terminal_notice(
+            i18n::fmt!(
+                "字号 {:.0} px",
+                "Font size {:.0} px",
+                self.surface.font_size()
+            ),
+            cx,
+        );
     }
 
     pub(crate) fn terminal_activity(&mut self, window: &mut Window, cx: &mut Context<Self>) {

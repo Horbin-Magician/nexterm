@@ -35,10 +35,16 @@ impl Options {
                     .directory
                     .to_str()
                     .is_some_and(|p| !p.contains(char::is_control)),
-            "请输入本地日志绝对路径"
+            i18n::t("请输入本地日志绝对路径")
         );
-        ensure!((1..=1024).contains(&self.mib), "单卷应为 1–1024 MiB");
-        ensure!((1..=3650).contains(&self.days), "保留天数应为 1–3650");
+        ensure!(
+            (1..=1024).contains(&self.mib),
+            i18n::t("单卷应为 1–1024 MiB")
+        );
+        ensure!(
+            (1..=3650).contains(&self.days),
+            i18n::t("保留天数应为 1–3650")
+        );
         Ok(())
     }
 }
@@ -123,9 +129,11 @@ fn start(handle: &Handle, config: Options) -> (Sink, Log) {
         progress.send_modify(|s| {
             s.closed = true;
             s.error = if worker.full.load(Ordering::Acquire) {
-                Some("磁盘写入跟不上输出，日志已停止，尾部可能缺失".into())
+                Some(i18n::t("磁盘写入跟不上输出，日志已停止，尾部可能缺失").into())
             } else {
-                result.err().map(|e| format!("日志已停止。{e:#}"))
+                result
+                    .err()
+                    .map(|e| i18n::fmt!("日志已停止。{e:#}", "Logging stopped. {e:#}"))
             };
         });
     });
@@ -180,7 +188,7 @@ async fn open(root: &Path, progress: &watch::Sender<Status>) -> Result<File> {
     opts.write(true).create_new(true);
     #[cfg(unix)]
     opts.mode(0o600);
-    let mut f = opts.open(&path).await.context("无法创建日志")?;
+    let mut f = opts.open(&path).await.context(i18n::t("无法创建日志"))?;
     f.write_all(MAGIC).await?;
     progress.send_modify(|s| s.path = Some(path));
     Ok(f)
@@ -221,7 +229,7 @@ async fn write(
 ) -> Result<()> {
     let folder = fs::canonicalize(&config.directory)
         .await
-        .context("请先创建日志目录")?;
+        .context(i18n::t("请先创建日志目录"))?;
     let root = folder.join("Nexterm-logs");
     match fs::create_dir(&root).await {
         Ok(()) => {}
@@ -230,7 +238,7 @@ async fn write(
     }
     ensure!(
         fs::canonicalize(&root).await? == root && fs::symlink_metadata(&root).await?.is_dir(),
-        "日志子目录无效"
+        i18n::t("日志子目录无效")
     );
     expire(&root, config.days).await?;
     let mut file = open(&root, progress).await?;

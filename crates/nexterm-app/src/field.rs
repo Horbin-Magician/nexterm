@@ -108,7 +108,7 @@ impl Field {
     }
 
     pub fn placeholder(&self) -> &'static str {
-        self.cleared.unwrap_or(self.hint)
+        i18n::t(self.cleared.unwrap_or(self.hint))
     }
 
     pub fn take(&mut self, cx: &mut Context<Self>) -> Zeroizing<String> {
@@ -156,7 +156,9 @@ impl Field {
                     .chars()
                     .any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n'))
             {
-                sheet.error = Some("未插入。内容超过 512 KiB 或含无效控制符，请缩小选区。");
+                sheet.error = Some(i18n::t(
+                    "未插入。内容超过 512 KiB 或含无效控制符，请缩小选区。",
+                ));
                 cx.emit(Edited);
                 return self.cursor..self.cursor;
             }

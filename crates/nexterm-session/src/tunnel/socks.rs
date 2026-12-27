@@ -16,13 +16,13 @@ pub(super) async fn reply(stream: &mut TcpStream, status: u8) -> Result<()> {
     Ok(())
 }
 pub(super) async fn request(s: &mut TcpStream) -> Result<Destination> {
-    ensure!(s.read_u8().await? == 5, "需要 SOCKS5 客户端");
+    ensure!(s.read_u8().await? == 5, i18n::t("需要 SOCKS5 客户端"));
     let n = s.read_u8().await?;
     let mut methods = vec![0; n as usize];
     s.read_exact(&mut methods).await?;
     if !methods.contains(&0) {
         s.write_all(&[5, 255]).await?;
-        bail!("未提供支持的 SOCKS5 认证方式");
+        bail!(i18n::t("未提供支持的 SOCKS5 认证方式"));
     }
     s.write_all(&[5, 0]).await?;
     let mut header = [0; 4];
@@ -38,7 +38,7 @@ pub(super) async fn request(s: &mut TcpStream) -> Result<Destination> {
         }
         _ => {
             reply(s, 8).await?;
-            bail!("地址类型不受支持");
+            bail!(i18n::t("地址类型不受支持"));
         }
     };
     let port = s.read_u16().await?;
@@ -46,11 +46,11 @@ pub(super) async fn request(s: &mut TcpStream) -> Result<Destination> {
     // Closing with unread bytes can discard the reply with a TCP reset.
     if header[..3] != [5, 1, 0] {
         reply(s, 7).await?;
-        bail!("只支持 SOCKS5 CONNECT");
+        bail!(i18n::t("只支持 SOCKS5 CONNECT"));
     }
     if crate::validate_target(&host, port, "request").is_err() {
         reply(s, 8).await?;
-        bail!("无效的 SOCKS5 目标");
+        bail!(i18n::t("无效的 SOCKS5 目标"));
     }
     Ok(Destination { host, port })
 }

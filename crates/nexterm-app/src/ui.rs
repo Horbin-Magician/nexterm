@@ -148,5 +148,5 @@ pub fn production_label() -> Div {
         .text_color(rgb(INK))
         .font_weight(FontWeight::BOLD)
         .text_size(px(metrics::META))
-        .child("生产")
+        .child(i18n::t("生产"))
 }

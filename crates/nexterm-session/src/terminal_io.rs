@@ -23,7 +23,7 @@ impl Reader {
                         return Ok(Some(data));
                     }
                     Some(ChannelMsg::Eof | ChannelMsg::Close) => return Ok(None),
-                    None => bail!("SSH 连接意外中断"),
+                    None => bail!(i18n::t("SSH 连接意外中断")),
                     _ => continue,
                 }
             },
@@ -43,7 +43,7 @@ impl Writer {
             Self::Local(tx) => tx
                 .send(Command::Input(bytes))
                 .await
-                .map_err(|_| anyhow::anyhow!("本地终端已关闭"))?,
+                .map_err(|_| anyhow::anyhow!(i18n::t("本地终端已关闭")))?,
         }
         Ok(())
     }
@@ -56,7 +56,7 @@ impl Writer {
             Self::Local(tx) => tx
                 .send(Command::Resize(size))
                 .await
-                .map_err(|_| anyhow::anyhow!("本地终端已关闭"))?,
+                .map_err(|_| anyhow::anyhow!(i18n::t("本地终端已关闭")))?,
         }
         Ok(())
     }

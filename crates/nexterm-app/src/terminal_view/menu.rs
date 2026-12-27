@@ -15,11 +15,11 @@ enum Item {
 impl Item {
     fn label(self) -> (&'static str, &'static str) {
         match self {
-            Self::Copy => ("复制", shortcut::COPY),
-            Self::Paste => ("粘贴", shortcut::PASTE),
-            Self::All => ("全选", shortcut::SELECT_ALL),
-            Self::Bottom => ("回到底部", shortcut::BOTTOM),
-            Self::Tools => ("聚焦工作区工具栏", ""),
+            Self::Copy => (i18n::t("复制"), shortcut::COPY),
+            Self::Paste => (i18n::t("粘贴"), shortcut::PASTE),
+            Self::All => (i18n::t("全选"), shortcut::SELECT_ALL),
+            Self::Bottom => (i18n::t("回到底部"), shortcut::BOTTOM),
+            Self::Tools => (i18n::t("聚焦工作区工具栏"), ""),
         }
     }
 }

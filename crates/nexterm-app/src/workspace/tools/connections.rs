@@ -99,11 +99,11 @@ impl Workspace {
             return;
         }
         if self.profiles.load_error.is_some() {
-            self.notice("请先修复会话配置并刷新", cx);
+            self.notice(i18n::t("请先修复会话配置并刷新"), cx);
             return;
         }
         let Some(directory) = self.directory.clone() else {
-            self.notice("无法找到配置目录", cx);
+            self.notice(i18n::t("无法找到配置目录"), cx);
             return;
         };
         self.tool_busy = true;
@@ -113,13 +113,13 @@ impl Workspace {
             .runtime
             .spawn_blocking(move || change(book, &directory));
         cx.spawn_in(w, async move |view, cx| {
-            let result = job.await.context("配置任务中断").and_then(|r| r);
+            let result = job.await.context(i18n::t("配置任务中断")).and_then(|r| r);
             let _ = view.update_in(cx, |ui, w, cx| {
                 ui.tool_busy = false;
                 match result {
                     Ok(book) => {
                         ui.profiles.book = book;
-                        ui.profiles.notice = Some("连接设置已保存".into());
+                        ui.profiles.notice = Some(i18n::t("连接设置已保存").into());
                         ui.profiles.error = None;
                         ui.profiles.reset_results();
                         ui.close_tool(w, cx);
@@ -156,25 +156,29 @@ impl Workspace {
     }
     pub(super) fn connection_panel(&self, e: &Editor, w: &Window, cx: &Context<Self>) -> Div {
         let (which, body, primary) = match e {
-            Editor::Policy(d) => (Page::Network, d.view(self, w, cx), Some("保存连接设置")),
+            Editor::Policy(d) => (
+                Page::Network,
+                d.view(self, w, cx),
+                Some(i18n::t("保存连接设置")),
+            ),
             Editor::Credentials(d) => (Page::Credentials, d.view(self, w, cx), None),
             Editor::Hosts(d) => (Page::Hosts, d.view(w, cx), None),
             Editor::Import(d) => (
                 Page::Import,
                 d.view(w, cx),
                 Some(if d.preview.is_none() {
-                    "预览"
+                    i18n::t("预览")
                 } else {
-                    "导入已选项"
+                    i18n::t("导入已选项")
                 }),
             ),
         };
         let tabs = row().flex_wrap().flex_shrink_0().gap(px(6.)).children(
             [
-                (Page::Network, "net-options", "连接"),
-                (Page::Credentials, "net-credentials", "系统凭据"),
-                (Page::Hosts, "net-hosts", "主机密钥"),
-                (Page::Import, "net-import", "导入 SSH Config"),
+                (Page::Network, "net-options", i18n::t("连接")),
+                (Page::Credentials, "net-credentials", i18n::t("系统凭据")),
+                (Page::Hosts, "net-hosts", i18n::t("主机密钥")),
+                (Page::Import, "net-import", i18n::t("导入 SSH Config")),
             ]
             .into_iter()
             .map(|(page, id, name)| {
@@ -188,30 +192,36 @@ impl Workspace {
                     }))
             }),
         );
-        decision::panel("connections-title", 690., "lock", ACCENT, "连接与安全")
-            .child(
-                tabs.child(
-                    Button::new("network-lock", "锁定")
-                        .glyph("lock")
-                        .compact()
-                        .on_click(cx.listener(|ui, _, w, cx| ui.request_lock(w, cx))),
-                ),
-            )
-            .child(body)
-            .child(
-                decision::actions()
-                    .child(
-                        Button::new("network-close", "返回")
-                            .on_click(cx.listener(|d, _, w, cx| d.close_tool(w, cx))),
+        decision::panel(
+            "connections-title",
+            690.,
+            "lock",
+            ACCENT,
+            i18n::t("连接与安全"),
+        )
+        .child(
+            tabs.child(
+                Button::new("network-lock", i18n::t("锁定"))
+                    .glyph("lock")
+                    .compact()
+                    .on_click(cx.listener(|ui, _, w, cx| ui.request_lock(w, cx))),
+            ),
+        )
+        .child(body)
+        .child(
+            decision::actions()
+                .child(
+                    Button::new("network-close", i18n::t("返回"))
+                        .on_click(cx.listener(|d, _, w, cx| d.close_tool(w, cx))),
+                )
+                .when_some(primary, |s, label| {
+                    s.child(
+                        Button::new("network-apply", label)
+                            .primary(true)
+                            .on_click(cx.listener(|d, _, w, cx| d.save_connection_panel(w, cx))),
                     )
-                    .when_some(primary, |s, label| {
-                        s.child(
-                            Button::new("network-apply", label).primary(true).on_click(
-                                cx.listener(|d, _, w, cx| d.save_connection_panel(w, cx)),
-                            ),
-                        )
-                    }),
-            )
+                }),
+        )
     }
 }
 fn note(text: impl Into<SharedString>) -> Div {

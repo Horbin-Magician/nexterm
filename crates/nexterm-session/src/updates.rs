@@ -52,7 +52,7 @@ fn client() -> Result<Client> {
         .read_timeout(Duration::from_secs(20))
         .redirect(redirect::Policy::none())
         .build()
-        .map_err(|_| anyhow::anyhow!("无法初始化 HTTPS 客户端"))
+        .map_err(|_| anyhow::anyhow!(i18n::t("无法初始化 HTTPS 客户端")))
 }
 
 /// Strict allowlist for GitHub's release download redirect. Never follow
@@ -82,40 +82,43 @@ async fn asset_response(client: &Client, asset: &catalog::Asset) -> Result<Respo
             .timeout(Duration::from_secs(300))
             .send()
             .await
-            .map_err(|_| anyhow::anyhow!("下载中断，请检查网络后重试"))?;
+            .map_err(|_| anyhow::anyhow!(i18n::t("下载中断，请检查网络后重试")))?;
         if response.status() == StatusCode::OK {
             ensure!(
                 response.content_length().is_none_or(|n| n == asset.size),
-                "下载大小与发布记录不一致"
+                i18n::t("下载大小与发布记录不一致")
             );
             return Ok(response);
         }
-        ensure!(response.status().is_redirection(), "下载服务暂不可用");
+        ensure!(
+            response.status().is_redirection(),
+            i18n::t("下载服务暂不可用")
+        );
         url = response
             .headers()
             .get(header::LOCATION)
             .and_then(|v| v.to_str().ok())
             .and_then(|s| Url::parse(s).ok())
             .filter(cdn)
-            .context("已拒绝不受信任的下载来源")?;
+            .context(i18n::t("已拒绝不受信任的下载来源"))?;
     }
-    bail!("下载重定向过多")
+    bail!(i18n::t("下载重定向过多"))
 }
 
 async fn bounded(mut response: Response, limit: u64) -> Result<Vec<u8>> {
     ensure!(
         response.content_length().is_none_or(|n| n <= limit),
-        "更新信息超过大小限制"
+        i18n::t("更新信息超过大小限制")
     );
     let mut buf = Vec::new();
     while let Some(bytes) = response
         .chunk()
         .await
-        .map_err(|_| anyhow::anyhow!("读取更新信息中断"))?
+        .map_err(|_| anyhow::anyhow!(i18n::t("读取更新信息中断")))?
     {
         ensure!(
             buf.len() + bytes.len() <= limit as usize,
-            "更新信息超过大小限制"
+            i18n::t("更新信息超过大小限制")
         );
         buf.extend_from_slice(&bytes);
     }
@@ -132,13 +135,13 @@ pub async fn check() -> Result<Option<Release>> {
             .timeout(Duration::from_secs(15))
             .send()
             .await
-            .map_err(|_| anyhow::anyhow!("无法连接 GitHub Releases，请检查网络"))?;
+            .map_err(|_| anyhow::anyhow!(i18n::t("无法连接 GitHub Releases，请检查网络")))?;
         if response.status() == StatusCode::NOT_FOUND {
             return Ok(None);
         }
         ensure!(
             response.status() == StatusCode::OK,
-            "更新服务暂不可用，请稍后重试"
+            i18n::t("更新服务暂不可用，请稍后重试")
         );
         let raw = bounded(response, MAX_METADATA).await?;
         Ok(Some(catalog::parse(&raw)?))

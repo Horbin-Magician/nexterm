@@ -31,7 +31,7 @@ impl Rollback {
             .truncate(false)
             .open(dir.join("profiles.lock"))?;
         lock.try_lock()
-            .context("另一窗口正在修改会话，请稍后重试")?;
+            .context(i18n::t("另一窗口正在修改会话，请稍后重试"))?;
         let source = dir.join(FILENAME);
         let Some(contents) = read_file(&source)? else {
             return Ok(None);
@@ -42,10 +42,10 @@ impl Rollback {
         file.as_file().sync_all()?;
         ensure!(
             read_file(&source)?.as_deref() == Some(contents.as_str()),
-            "会话文件已变化，请重新检查"
+            i18n::t("会话文件已变化，请重新检查")
         );
         file.persist_noclobber(dir.join(&name))
-            .context("无法备份当前配置，未打开安装包")?;
+            .context(i18n::t("无法备份当前配置，未打开安装包"))?;
         Ok(Some(name))
     }
 
@@ -64,8 +64,8 @@ impl Rollback {
         Ok(found.into_iter().map(|(_, name)| name).collect())
     }
     pub fn load(dir: &Path, name: &str) -> Result<Self> {
-        ensure!(generated(name), "只能从本机的会话备份回退");
-        let raw = read_file(&dir.join(name))?.context("回退文件不存在")?;
+        ensure!(generated(name), i18n::t("只能从本机的会话备份回退"));
+        let raw = read_file(&dir.join(name))?.context(i18n::t("回退文件不存在"))?;
         let book = ProfileBook::parse(raw)?;
         Ok(Self {
             name: name.to_owned(),
@@ -83,7 +83,11 @@ impl Rollback {
     }
     pub fn commit(self, current: &ProfileBook, dir: &Path) -> Result<ProfileBook> {
         let backup = format!("profiles.before-{}.bak", ProfileId::new_v4());
-        let raw = self.book.original.as_deref().context("找不到备份数据")?;
+        let raw = self
+            .book
+            .original
+            .as_deref()
+            .context(i18n::t("找不到备份数据"))?;
         current.replace(
             dir,
             raw,
@@ -91,7 +95,7 @@ impl Rollback {
             || {
                 ensure!(
                     read_file(&dir.join(&self.name))?.as_deref() == Some(raw),
-                    "本机备份已变化，已取消回退"
+                    i18n::t("本机备份已变化，已取消回退")
                 );
                 Ok(())
             },

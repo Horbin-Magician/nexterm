@@ -138,7 +138,7 @@ impl Editor {
             .text()
             .trim()
             .parse::<u16>()
-            .map_err(|_| Issue::at(Slot::Port, "端口范围为 1–65535"))?;
+            .map_err(|_| Issue::at(Slot::Port, i18n::t("端口范围为 1–65535")))?;
         let mut profile = Profile {
             id: self.id,
             name: self.name.read(cx).text().trim().to_owned(),
@@ -379,7 +379,7 @@ impl Workspace {
         if current != initial {
             self.runtime.spawn_blocking(move || {
                 if current.save(&directory, &initial).is_err() {
-                    eprintln!("本次会话筛选条件未保存，原文件保持不变");
+                    eprintln!("{}", i18n::t("本次会话筛选条件未保存，原文件保持不变"));
                 }
             });
         }
@@ -466,7 +466,11 @@ impl Workspace {
             Navigation::Duplicate => {
                 if let Some(item) = p.book.get(p.editor.id) {
                     let name = p.editor.name.read(cx).text().trim();
-                    let name = format!("{} 副本", if name.is_empty() { &item.name } else { name });
+                    let name = i18n::fmt!(
+                        "{} 副本",
+                        "{} copy",
+                        if name.is_empty() { &item.name } else { name }
+                    );
                     p.editor.id = ProfileId::new_v4();
                     p.editor.clear_secret(Some("复制会话时未复制凭据"), cx);
                     p.editor.name.update(cx, |field, cx| field.set(&name, cx));
@@ -495,14 +499,16 @@ impl Workspace {
         match request {
             Request::Safe => {}
             Request::Invalid => p.report(
-                Issue::general("已拒绝启动参数。仅支持会话名称、标识或不含密码和命令的 SSH 地址。"),
+                Issue::general(i18n::t(
+                    "已拒绝启动参数。仅支持会话名称、标识或不含密码和命令的 SSH 地址。",
+                )),
                 w,
                 cx,
             ),
             Request::Locate(key) => {
                 let Some(id) = locate(&p.book, &key) else {
                     p.report(
-                        Issue::general("未找到唯一匹配的会话，请核对名称或使用会话标识"),
+                        Issue::general(i18n::t("未找到唯一匹配的会话，请核对名称或使用会话标识")),
                         w,
                         cx,
                     );
@@ -558,7 +564,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let Some(directory) = self.directory.clone() else {
-            self.profiles.load_error = Some("找不到用户配置目录".to_string());
+            self.profiles.load_error = Some(i18n::t("找不到用户配置目录").to_string());
             return;
         };
         let p = &mut self.profiles;
@@ -596,7 +602,7 @@ impl Workspace {
         cx.spawn_in(window, async move |view, cx| {
             let (filter, recent, preferences, layouts, result) = job
                 .await
-                .context("配置任务未完成")
+                .context(i18n::t("配置任务未完成"))
                 .unwrap_or_else(|err| (None, None, None, None, Err(err)));
             let _ = view.update_in(cx, |ui, window, cx| {
                 if let Some(Ok(history)) = recent
@@ -651,7 +657,7 @@ impl Workspace {
                         p.highlighted = None;
                         if delete {
                             p.editor.install(None, cx);
-                            p.notice = Some("会话已删除".into());
+                            p.notice = Some(i18n::t("会话已删除").into());
                             if ui.in_profiles() {
                                 ui.focus_editor(window, cx);
                             }
@@ -660,7 +666,7 @@ impl Workspace {
                                 p.editor.install(Some(profile), cx);
                             }
                             p.selected.clear();
-                            p.notice = Some("会话设置已保存".into());
+                            p.notice = Some(i18n::t("会话设置已保存").into());
                         } else if reload {
                             if replace_editor {
                                 p.editor.install(p.book.get(id), cx);
@@ -687,7 +693,7 @@ impl Workspace {
                                 p.reveal_result(index);
                             }
                             p.editor.external = false;
-                            p.notice = Some("会话已保存".into());
+                            p.notice = Some(i18n::t("会话已保存").into());
                         }
                     }
                     Err(err) if reload => {
@@ -745,10 +751,13 @@ impl Workspace {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("选择私钥".into()),
+            prompt: Some(i18n::t("选择私钥").into()),
         });
         cx.spawn(async move |this, cx| {
-            let result = pick.await.context("未能打开选择器").and_then(|r| r);
+            let result = pick
+                .await
+                .context(i18n::t("未能打开选择器"))
+                .and_then(|r| r);
             let _ = this.update(cx, |ui, cx| {
                 if ui.navigation_id != generation
                     || !ui.in_profiles()

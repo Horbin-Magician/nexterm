@@ -6,7 +6,7 @@ impl Workspace {
     }
     fn request_audit(&mut self, clear: Option<Store<Journal>>, cx: &mut Context<Self>) {
         let Some(dir) = self.directory.clone() else {
-            return self.ops_error("找不到配置目录", cx);
+            return self.ops_error(i18n::t("找不到配置目录"), cx);
         };
         if self.tool_busy {
             return;
@@ -28,7 +28,10 @@ impl Workspace {
             None => Store::load(&dir),
         });
         cx.spawn(async move |weak, cx| {
-            let result = handle.await.context("读取审计中断").and_then(|v| v);
+            let result = handle
+                .await
+                .context(i18n::t("读取审计中断"))
+                .and_then(|v| v);
             let _ = weak.update(cx, |d, cx| {
                 d.tool_busy = false;
                 if let Some(e) = d.ops_mut().filter(|e| e.token == token) {
@@ -47,41 +50,38 @@ impl Workspace {
         let mut body = col().min_h_0().flex_1().gap_2();
         if matches!(e.step, Step::ClearAudit) {
             return body
-                .child(risk(
+                .child(risk(i18n::t(
                     "清空本机全部运维审计？此操作不可撤销，运行中的任务不会停止。",
-                ))
+                )))
                 .child(
-                    row().child(
-                        btn("audit-confirm", "确认清空")
-                            .danger()
-                            .on_click(cx.listener(|d, _, _, cx| {
-                                if let Some(saved) = d.ops_editor().and_then(|e| e.journal.clone())
-                                {
-                                    d.request_audit(Some(saved), cx);
-                                }
-                            })),
-                    ),
+                    row().child(btn("audit-confirm", i18n::t("确认清空")).danger().on_click(
+                        cx.listener(|d, _, _, cx| {
+                            if let Some(saved) = d.ops_editor().and_then(|e| e.journal.clone()) {
+                                d.request_audit(Some(saved), cx);
+                            }
+                        }),
+                    )),
                 );
         }
         body = body
-            .child(muted(
+            .child(muted(i18n::t(
                 "仅保存最近 4096 条任务元数据。可按时间、动作、目标标识、结果或编号搜索。",
-            ))
+            )))
             .child(
                 row()
                     .gap_2()
                     .child(div().flex_1().child(e.filter.clone()))
                     .child(
-                        btn("audit-refresh", "刷新")
+                        btn("audit-refresh", i18n::t("刷新"))
                             .glyph("refresh")
                             .on_click(cx.listener(|d, _, _, cx| d.fetch_audit(cx))),
                     )
                     .child(
-                        btn("audit-clear", "清空")
+                        btn("audit-clear", i18n::t("清空"))
                             .danger()
                             .disabled_when(
                                 e.journal.as_ref().is_none_or(|j| j.data.records.is_empty()),
-                                "没有可清空的记录",
+                                i18n::t("没有可清空的记录"),
                             )
                             .on_click(cx.listener(|d, _, _, cx| {
                                 if let Some(e) = d.ops_mut() {
@@ -107,7 +107,7 @@ impl Workspace {
         body.child(
             decision::body("audit-list")
                 .flex_1()
-                .when(n == 0, |s| s.child(muted("没有符合条件的记录")))
+                .when(n == 0, |s| s.child(muted(i18n::t("没有符合条件的记录"))))
                 .children(rows.into_iter().skip(start).take(40).map(|r| {
                     block()
                         .child(
@@ -122,8 +122,13 @@ impl Workspace {
                                         .child(r.outcome.label()),
                                 ),
                         )
-                        .child(muted(format!("目标  {}    批次  {}", r.target, r.job)))
-                        .child(muted(format!("任务  {}", r.task)))
+                        .child(muted(i18n::fmt!(
+                            "目标  {}    批次  {}",
+                            "Target  {}    Batch  {}",
+                            r.target,
+                            r.job
+                        )))
+                        .child(muted(i18n::fmt!("任务  {}", "Task  {}", r.task)))
                 })),
         )
         .child(self.pages(e, n, cx))

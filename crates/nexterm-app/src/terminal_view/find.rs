@@ -60,7 +60,7 @@ impl Finder {
         if let Some(e) = self.error {
             e.into()
         } else if self.loading {
-            "查找中…".into()
+            i18n::t("查找中…").into()
         } else if self.result.matches.is_empty() {
             "0 / 0".into()
         } else {
@@ -211,17 +211,17 @@ impl Tab {
                         }
                         None
                     })
-                    .map_err(|_| "终端已关闭")?;
+                    .map_err(|_| i18n::t("终端已关闭"))?;
                 let doc = match cached {
                     Some(doc) => doc,
-                    None => Arc::new(rx.await.map_err(|_| "暂时无法获取终端历史")??),
+                    None => Arc::new(rx.await.map_err(|_| i18n::t("暂时无法获取终端历史"))??),
                 };
                 let stop = cancel.clone();
                 cx.background_executor()
                     .spawn(async move {
                         let result = doc
                             .find(&pattern, || stop.is_cancelled())
-                            .ok_or("已取消搜索")?;
+                            .ok_or(i18n::t("已取消搜索"))?;
                         Ok::<_, &'static str>((doc, result))
                     })
                     .await
@@ -282,7 +282,7 @@ impl Tab {
             && let Some(m) = f.result.matches.get(f.current)
             && let Some(text) = f.document.as_ref().and_then(|doc| doc.matched_text(m))
         {
-            self.copy_local(text.to_owned(), "已复制匹配文本", cx);
+            self.copy_local(text.to_owned(), i18n::t("已复制匹配文本"), cx);
         }
     }
 
@@ -337,7 +337,7 @@ impl Tab {
                         t.query_changed(cx);
                         t.focus_find(w, cx);
                     }))
-                    .tooltip(hint("区分大小写")),
+                    .tooltip(hint(i18n::t("区分大小写"))),
             )
             .child(
                 Button::new("find-regex", ".*")
@@ -350,7 +350,7 @@ impl Tab {
                         t.query_changed(cx);
                         t.focus_find(w, cx);
                     }))
-                    .tooltip(hint("正则表达式")),
+                    .tooltip(hint(i18n::t("正则表达式"))),
             )
             .child(
                 div()
@@ -366,28 +366,28 @@ impl Tab {
                     .compact()
                     .ghost()
                     .on_click(cx.listener(|t, _, _, cx| t.move_find(true, cx)))
-                    .tooltip(hint("上一个  Shift+Enter")),
+                    .tooltip(hint(i18n::t("上一个  Shift+Enter"))),
             )
             .child(
                 Button::new("find-next", "↓")
                     .compact()
                     .ghost()
                     .on_click(cx.listener(|t, _, _, cx| t.move_find(false, cx)))
-                    .tooltip(hint("下一个  Enter")),
+                    .tooltip(hint(i18n::t("下一个  Enter"))),
             )
             .child(
                 Button::icon("find-copy", "copy")
-                    .disabled_when(f.result.matches.is_empty(), "没有匹配项")
+                    .disabled_when(f.result.matches.is_empty(), i18n::t("没有匹配项"))
                     .on_click(cx.listener(|t, _, _, cx| t.copy_match(cx)))
                     .map(smoke_target!(Button("find-copy")))
                     .when(!f.result.matches.is_empty(), |s| {
-                        s.tooltip(hint("复制当前匹配"))
+                        s.tooltip(hint(i18n::t("复制当前匹配")))
                     }),
             )
             .child(
                 Button::icon("find-close", "close")
                     .on_click(cx.listener(|t, _, w, cx| t.close_find(w, cx)))
-                    .tooltip(hint("关闭查找  Esc")),
+                    .tooltip(hint(i18n::t("关闭查找  Esc"))),
             )
     }
 }

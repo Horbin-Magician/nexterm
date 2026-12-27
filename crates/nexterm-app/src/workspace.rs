@@ -124,7 +124,7 @@ impl Workspace {
             crate::manager::load_settings(dir);
         }
         if crate::launch::safe_mode() {
-            view.preference_error = Some("安全启动期间暂停使用已保存的终端偏好".into());
+            view.preference_error = Some(i18n::t("安全启动期间暂停使用已保存的终端偏好").into());
         }
         view.sync_profiles(None, window, cx);
         view.refresh_guard(window, cx);
@@ -285,20 +285,22 @@ impl Workspace {
 
     fn form_login(&self, cx: &mut Context<Self>) -> Result<Login, Issue> {
         if self.profiles.book.network.pending(self.profiles.editor.id) {
-            return Err(Issue::general("请先核对导入的连接信息、设置认证方式并保存"));
+            return Err(Issue::general(i18n::t(
+                "请先核对导入的连接信息、设置认证方式并保存",
+            )));
         }
         let profile = self.profiles.editor.profile(cx)?;
         let file = self
             .directory
             .as_ref()
-            .ok_or_else(|| Issue::general("找不到用户配置目录"))?
+            .ok_or_else(|| Issue::general(i18n::t("找不到用户配置目录")))?
             .join("known_hosts");
         let secret = self.profiles.editor.secret.update(cx, |f, cx| f.take(cx));
         if profile.auth == Method::Password
             && secret.is_empty()
             && self.profiles.book.network.reference(&profile).is_none()
         {
-            return Err(Issue::at(Slot::Secret, "请输入密码"));
+            return Err(Issue::at(Slot::Secret, i18n::t("请输入密码")));
         }
         Ok(Login {
             target: Target {
@@ -565,7 +567,7 @@ impl Render for Workspace {
                         .bg(rgba(EXIT_SCRIM))
                         .items_center()
                         .justify_center()
-                        .child("正在清理临时文件并关闭连接…"),
+                        .child(i18n::t("正在清理临时文件并关闭连接…")),
                 )
             })
     }

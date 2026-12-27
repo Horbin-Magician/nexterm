@@ -3775,11 +3775,13 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
+ "nexterm-i18n",
  "nexterm-session",
  "percent-encoding",
  "raw-window-handle",
  "serde",
  "subtle",
+ "sys-locale",
  "tempfile",
  "time",
  "tokio",
@@ -3792,6 +3794,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "nexterm-i18n"
+version = "0.1.0"
+
+[[package]]
 name = "nexterm-session"
 version = "0.1.0"
 dependencies = [
@@ -3802,6 +3808,7 @@ dependencies = [
  "futures",
  "getrandom 0.4.4",
  "keyring",
+ "nexterm-i18n",
  "nexterm-terminal",
  "portable-pty",
  "reqwest",
@@ -3831,6 +3838,7 @@ version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
  "encoding_rs",
+ "nexterm-i18n",
  "regex",
  "serde",
 ]

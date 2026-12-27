@@ -22,32 +22,36 @@ impl Draft {
     }
     pub(super) fn view(&self, w: &Window, cx: &Context<Workspace>) -> Stateful<Div> {
         let mut body=decision::body("hosts-panel").gap(px(10.)).px(px(3.))
-            .child(note("仅管理 Nexterm 的 known_hosts。替换前请从管理员或可信渠道获取公钥，独立核对 SHA-256 指纹。"));
+            .child(note(i18n::t("仅管理 Nexterm 的 known_hosts。替换前请从管理员或可信渠道获取公钥，独立核对 SHA-256 指纹。")));
         if let Some(old) = &self.selected {
-            body = body.child(line(old.address.clone())).child(note(format!(
+            body = body.child(line(old.address.clone())).child(note(i18n::fmt!(
                 "原指纹    {}    {}",
-                old.algorithm, old.fingerprint
+                "Old fingerprint    {}    {}",
+                old.algorithm,
+                old.fingerprint
             )));
-            let back = Button::new("key-back", "返回列表")
+            let back = Button::new("key-back", i18n::t("返回列表"))
                 .on_click(cx.listener(|ui, _, w, cx| ui.connection_page(Page::Hosts, w, cx)));
             if let Some(new) = &self.confirm {
                 return body
                     .child(if let Some(info) = new {
-                        line(format!(
+                        line(i18n::fmt!(
                             "新指纹    {}    {}",
-                            info.algorithm, info.fingerprint
+                            "New fingerprint    {}    {}",
+                            info.algorithm,
+                            info.fingerprint
                         ))
                     } else {
-                        line("移除此记录后，下一次连接需要重新核验指纹。")
+                        line(i18n::t("移除此记录后，下一次连接需要重新核验指纹。"))
                     })
                     .child(
                         decision::actions().child(back).child(
                             Button::new(
                                 "key-apply",
                                 if new.is_some() {
-                                    "已核对，替换记录"
+                                    i18n::t("已核对，替换记录")
                                 } else {
-                                    "确认移除记录"
+                                    i18n::t("确认移除记录")
                                 },
                             )
                             .danger()
@@ -57,7 +61,7 @@ impl Draft {
             }
             return body
                 .child(form::labeled(
-                    "管理员提供的新 OpenSSH 公钥",
+                    i18n::t("管理员提供的新 OpenSSH 公钥"),
                     &self.key,
                     false,
                     w,
@@ -67,12 +71,12 @@ impl Draft {
                     decision::actions()
                         .child(back)
                         .child(
-                            Button::new("key-remove", "移除…")
+                            Button::new("key-remove", i18n::t("移除…"))
                                 .danger()
                                 .on_click(cx.listener(|ui, _, _, cx| ui.preview_host(true, cx))),
                         )
                         .child(
-                            Button::new("key-replace", "预览替换")
+                            Button::new("key-replace", i18n::t("预览替换"))
                                 .on_click(cx.listener(|ui, _, _, cx| ui.preview_host(false, cx))),
                         ),
                 );
@@ -80,7 +84,7 @@ impl Draft {
         let filter = self.filter.read(cx).text().trim().to_lowercase();
         body.child(self.filter.clone())
             .when(self.list.is_empty(), |s| {
-                s.child(note("当前没有已保存的主机密钥。"))
+                s.child(note(i18n::t("当前没有已保存的主机密钥。")))
             })
             .children(
                 self.list
@@ -104,7 +108,9 @@ impl Draft {
                     }),
             )
             .when(self.list.len() > 200, |s| {
-                s.child(note("只列出前 200 条匹配记录，可通过搜索缩小范围。"))
+                s.child(note(i18n::t(
+                    "只列出前 200 条匹配记录，可通过搜索缩小范围。",
+                )))
             })
     }
 }
@@ -115,7 +121,7 @@ impl Workspace {
         self.tool_busy = true;
         let job = self.runtime.spawn_blocking(move || trust::records(&path));
         cx.spawn_in(w, async move |view, cx| {
-            let result = job.await.context("读取记录中断").and_then(|v| v);
+            let result = job.await.context(i18n::t("读取记录中断")).and_then(|v| v);
             let _ = view.update_in(cx, |ui, w, cx| {
                 ui.tool_busy = false;
                 if let Some(Editor::Hosts(d)) = ui.edit_connection() {
@@ -173,7 +179,7 @@ impl Workspace {
             )
         });
         cx.spawn_in(w, async move |view, cx| {
-            let result = job.await.context("保存记录中断").and_then(|v| v);
+            let result = job.await.context(i18n::t("保存记录中断")).and_then(|v| v);
             let _ = view.update_in(cx, |ui, w, cx| {
                 ui.tool_busy = false;
                 match result {

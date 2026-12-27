@@ -69,6 +69,23 @@ async def check(args):
             if args.suite == "m11-recover":
                 await interrupt_and_recover(binary, root, output)
                 return
+            if args.suite == "m11-language":
+                (root / "remote" / "取消").write_bytes(b"localized content")
+                marker = root / "m11-language.passed"
+                for tag in ("pl-PL", "zh-CN"):
+                    (root / "system-language.txt").write_text(tag)
+                    marker.unlink(missing_ok=True)
+                    if tag == "zh-CN":
+                        (root / "second-start").touch()
+                    await asyncio.to_thread(subprocess.run, [binary, "--m11-language", root, output],
+                                            timeout=70, check=True)
+                    assert marker.is_file(), tag
+                    assert tomllib.loads((root / "language.toml").read_text())["settings"]["language"] == "en"
+                assert (root / "remote" / "取消").read_bytes() == b"localized content"
+                events = (root / "events").read_text().splitlines()
+                assert events.count("connection") == events.count("shell") == 1
+                print("PASS", marker.read_text(encoding="utf-8"))
+                return
             if args.suite == "m11-link":
                 legacy = (PROJECT / "tests/fixtures/profiles/v1.toml").read_bytes()
                 (root / "profiles.toml").write_bytes(legacy)
@@ -253,6 +270,7 @@ if __name__ == "__main__":
         "m11-recover",
         "m11-update",
         "m11-tray",
+        "m11-language",
     ])
     parser.add_argument("--release", action="store_true")
     options = parser.parse_args()

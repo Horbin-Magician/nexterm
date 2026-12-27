@@ -91,7 +91,7 @@ impl Explorer {
                     .title,
             );
         }
-        self.attention().then_some("传输失败")
+        self.attention().then_some(i18n::t("传输失败"))
     }
 
     pub fn badge(&self) -> Option<String> {
@@ -134,9 +134,9 @@ impl Explorer {
                     FailureKind::Failed
                 },
                 message: if committing {
-                    "连接中断，请先核对目标文件".into()
+                    i18n::t("连接中断，请先核对目标文件").into()
                 } else {
-                    "传输中断，重连后可从头重试".into()
+                    i18n::t("传输中断，重连后可从头重试").into()
                 },
                 cleanup,
             }));
@@ -274,7 +274,7 @@ fn plan_files(
     download: Option<String>,
 ) -> Result<Vec<Operation>> {
     if let Some(name) = download {
-        ensure!(paths.len() == 1, "请选择一个保存位置");
+        ensure!(paths.len() == 1, i18n::t("请选择一个保存位置"));
         return Ok(vec![Operation::Download {
             remote: remote_child(dir, &name)?,
             local: paths.remove(0),
@@ -286,7 +286,7 @@ fn plan_files(
             let name = local
                 .file_name()
                 .and_then(|s| s.to_str())
-                .context("需要 UTF-8 文件名")?;
+                .context(i18n::t("需要 UTF-8 文件名"))?;
             Ok(Operation::Upload {
                 remote: remote_child(dir, name)?,
                 local,
@@ -488,9 +488,14 @@ impl Tab {
     fn transfer_selection(&mut self, paths: Vec<PathBuf>, download: Option<String>) -> Result<()> {
         ensure!(
             self.files_available(),
-            "本次选择未入队，请先处理文件任务或等待队列空位"
+            i18n::t("本次选择未入队，请先处理文件任务或等待队列空位")
         );
-        let dir = &self.files.directory.as_ref().context("尚未读取目录")?.path;
+        let dir = &self
+            .files
+            .directory
+            .as_ref()
+            .context(i18n::t("尚未读取目录"))?
+            .path;
         let operations = plan_files(dir, paths, download)?;
         self.enqueue(operations)
     }
@@ -504,21 +509,25 @@ impl Tab {
     pub(crate) fn resume_file(&mut self) -> Result<()> {
         ensure!(
             self.browse_available() && !self.files.transferring(),
-            "文件服务不可用"
+            i18n::t("文件服务不可用")
         );
-        let last = self.files.checkpoint.as_ref().context("续传记录已过期")?;
-        let (op, offset, total) = last.checkpoint().context("没有可用的校验记录")?;
+        let last = self
+            .files
+            .checkpoint
+            .as_ref()
+            .context(i18n::t("续传记录已过期"))?;
+        let (op, offset, total) = last.checkpoint().context(i18n::t("没有可用的校验记录"))?;
         let id = self
             .files
             .report
             .as_ref()
             .filter(|r| r.status == Status::Paused && r.operation == op)
-            .context("任务已变化")?
+            .context(i18n::t("任务已变化"))?
             .id;
         let ticket = self
             .session
             .as_ref()
-            .context("请先重连")?
+            .context(i18n::t("请先重连"))?
             .resume_transfer(last)?;
         let mut job = Job::new(id, ticket, op);
         job.offset = offset;
@@ -547,12 +556,12 @@ impl Tab {
         if let Some(report) = &mut self.files.report {
             if report.status == Status::Paused {
                 report.status = Status::Failed;
-                report.message = "已放弃续传，可从头重试".into();
+                report.message = i18n::t("已放弃续传，可从头重试").into();
                 report.cleanup = None;
                 self.files.checkpoint = None;
             } else if report.status == Status::Review && observed == Some(false) {
                 report.status = Status::Failed;
-                report.message = "已核对，未发现同名目标。可从头重试".to_owned();
+                report.message = i18n::t("已核对，未发现同名目标。可从头重试").to_owned();
                 report.cleanup = None;
             } else if report.status == Status::Review {
                 self.files.report = None;
@@ -587,7 +596,7 @@ impl Tab {
                 files: true,
                 directories: false,
                 multiple: true,
-                prompt: Some("上传".into()),
+                prompt: Some(i18n::t("上传").into()),
             })
         });
         let save = download.as_ref().filter(|_| preset.is_none()).map(|name| {
@@ -600,10 +609,12 @@ impl Tab {
             let path = if let Some(path) = preset {
                 Ok(path)
             } else if let Some(open) = open {
-                open.await.context("未能打开文件选择器").and_then(|r| r)
+                open.await
+                    .context(i18n::t("未能打开文件选择器"))
+                    .and_then(|r| r)
             } else if let Some(save) = save {
                 save.await
-                    .context("未能选择保存位置")
+                    .context(i18n::t("未能选择保存位置"))
                     .and_then(|r| r)
                     .map(|path| path.map(|p| vec![p]))
             } else {

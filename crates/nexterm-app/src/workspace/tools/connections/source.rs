@@ -34,24 +34,25 @@ impl Draft {
     }
     pub(super) fn view(&self, w: &Window, cx: &Context<Workspace>) -> Stateful<Div> {
         let body=decision::body("ssh-import-panel").px(px(4.)).gap(px(10.))
-            .child(note("仅读取所选文件，不运行命令、不展开 Include 或 Match、不读取私钥。导入只新增配置，不会连接。"));
+            .child(note(i18n::t("仅读取所选文件，不运行命令、不展开 Include 或 Match、不读取私钥。导入只新增配置，不会连接。")));
         let Some(result) = &self.preview else {
-            return body.child(form::labeled("本机 SSH Config 文件",&self.path,false,w,cx))
-                .child(form::labeled("默认用户名",&self.user,false,w,cx))
-                .child(note("支持显式 Host、HostName、Port、User、IdentityFile、ProxyJump 别名、连接超时及心跳。"));
+            return body.child(form::labeled(i18n::t("本机 SSH Config 文件"),&self.path,false,w,cx))
+                .child(form::labeled(i18n::t("默认用户名"),&self.user,false,w,cx))
+                .child(note(i18n::t("支持显式 Host、HostName、Port、User、IdentityFile、ProxyJump 别名、连接超时及心跳。")));
         };
         let count = result.entries.iter().filter(|e| e.selected).count();
         let header = row()
             .gap(px(6.))
             .flex_shrink_0()
-            .child(line(format!(
+            .child(line(i18n::fmt!(
                 "已选 {count} / {}    提醒 {}",
+                "Selected {count} / {}    Warnings {}",
                 result.entries.len(),
                 result.warnings.len()
             )))
             .child(div().flex_1())
             .child(
-                Button::new("source-again", "重新选择")
+                Button::new("source-again", i18n::t("重新选择"))
                     .compact()
                     .on_click(cx.listener(|ui, _, w, cx| {
                         if let Some(Editor::Import(d)) = ui.edit_connection() {
@@ -63,7 +64,7 @@ impl Draft {
                     })),
             )
             .child(
-                Button::new("source-clear", "全不选")
+                Button::new("source-clear", i18n::t("全不选"))
                     .compact()
                     .on_click(cx.listener(|ui, _, _, cx| {
                         if let Some(Editor::Import(d)) = ui.edit_connection()
@@ -85,7 +86,9 @@ impl Draft {
                     .map(|s| note(s.clone()).text_color(rgb(AMBER))),
             )
             .when(result.warnings.len() > 128, |s| {
-                s.child(note("只显示前 128 条提醒。请拆分源文件以逐项检查。"))
+                s.child(note(i18n::t(
+                    "只显示前 128 条提醒。请拆分源文件以逐项检查。",
+                )))
             })
             .children(result.entries.iter().enumerate().map(|(i, entry)| {
                 let p = &entry.profile;
@@ -118,7 +121,7 @@ impl Draft {
                         p.name,
                         p.address(),
                         if entry.conflict {
-                            "    另建同名会话"
+                            i18n::t("    另建同名会话")
                         } else {
                             ""
                         }
@@ -127,14 +130,14 @@ impl Draft {
                         s.child(note(path.display().to_string()))
                     })
                     .when_some(entry.jump.as_ref(), |s, alias| {
-                        s.child(note(format!("跳板    {alias}")))
+                        s.child(note(i18n::fmt!("跳板    {alias}", "Jump    {alias}")))
                     })
                     .when(entry.policy != Default::default(), |s| {
                         let p = entry.policy;
                         let timing = [
-                            ("超时", p.timeout),
-                            ("心跳", p.keepalive),
-                            ("阈值", p.max_misses.map(u16::from)),
+                            (i18n::t("超时"), p.timeout),
+                            (i18n::t("心跳"), p.keepalive),
+                            (i18n::t("阈值"), p.max_misses.map(u16::from)),
                         ]
                         .into_iter()
                         .filter_map(|(label, value)| value.map(|n| format!("{label} {n}")))
@@ -148,15 +151,24 @@ impl Draft {
                             .gap(px(6.))
                             .child(toggle(
                                 "import-row",
-                                if entry.selected { "已选" } else { "跳过" },
+                                if entry.selected {
+                                    i18n::t("已选")
+                                } else {
+                                    i18n::t("跳过")
+                                },
                                 entry.selected,
                                 0,
                             ))
                             .when(p.key_path.is_some(), |s| {
-                                s.child(toggle("import-key", "私钥路径", entry.use_key, 1))
+                                s.child(toggle("import-key", i18n::t("私钥路径"), entry.use_key, 1))
                             })
                             .when(entry.policy != Default::default(), |s| {
-                                s.child(toggle("import-policy", "连接参数", entry.use_policy, 2))
+                                s.child(toggle(
+                                    "import-policy",
+                                    i18n::t("连接参数"),
+                                    entry.use_policy,
+                                    2,
+                                ))
                             }),
                     )
             }))
@@ -180,7 +192,7 @@ impl Workspace {
             .runtime
             .spawn_blocking(move || import::load(&path, &book, &home, &user));
         cx.spawn_in(w, async move |view, cx| {
-            let result = job.await.context("导入预览中断").and_then(|v| v);
+            let result = job.await.context(i18n::t("导入预览中断")).and_then(|v| v);
             let _ = view.update_in(cx, |ui, w, cx| {
                 ui.tool_busy = false;
                 if let Some(Editor::Import(d)) = ui.edit_connection() {

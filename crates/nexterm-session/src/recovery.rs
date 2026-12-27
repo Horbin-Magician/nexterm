@@ -53,10 +53,10 @@ impl Marker {
         ensure!(
             !self.path.is_symlink()
                 && Handle::from_file(self.file.try_clone()?)? == Handle::from_path(&self.path)?,
-            "启动标记已变化"
+            i18n::t("启动标记已变化")
         );
         self.put(CLOSED)?;
-        fs::remove_file(&self.path).context("无法清理启动标记")
+        fs::remove_file(&self.path).context(i18n::t("无法清理启动标记"))
     }
 }
 struct State {
@@ -85,10 +85,10 @@ impl Journal {
     fn open(root: &Path) -> Result<Self> {
         let dir = root.join("runs");
         fs::create_dir_all(&dir)?;
-        ensure!(!dir.is_symlink(), "启动标记目录不允许使用符号链接");
+        ensure!(!dir.is_symlink(), i18n::t("启动标记目录不允许使用符号链接"));
         // Serialize create + lock, even when several clients launch at once.
         let path = dir.join("startup.lock");
-        ensure!(!path.is_symlink(), "启动锁不是普通文件");
+        ensure!(!path.is_symlink(), i18n::t("启动锁不是普通文件"));
         let gate = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -182,11 +182,11 @@ impl Journal {
     }
     fn begin(&self) -> Result<()> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        ensure!(!state.stopping, "应用正在退出");
+        ensure!(!state.stopping, i18n::t("应用正在退出"));
         state
             .marker
             .put(WRITING)
-            .context("无法保存待核对标记，未提交文件")?;
+            .context(i18n::t("无法保存待核对标记，未提交文件"))?;
         state.pending += 1;
         Ok(())
     }
@@ -262,7 +262,7 @@ impl Publication {
         };
         let j = current
             .as_ref()
-            .context("无法记录文件提交，请检查本机配置目录权限")?;
+            .context(i18n::t("无法记录文件提交，请检查本机配置目录权限"))?;
         j.begin()?;
         Ok(Self(Some(j)))
     }

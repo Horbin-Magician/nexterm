@@ -31,7 +31,10 @@ impl Listener {
     async fn next(&mut self) -> Result<Flow> {
         match self {
             Self::Local(listener) => {
-                let (stream, peer) = listener.accept().await.context("接受本地连接失败")?;
+                let (stream, peer) = listener
+                    .accept()
+                    .await
+                    .context(i18n::t("接受本地连接失败"))?;
                 Ok(Flow::Local(stream, peer))
             }
             Self::Remote(queue) => queue
@@ -57,15 +60,15 @@ pub(super) async fn serve(
                 client.tcpip_forward(address.ip().to_string(), address.port().into()),
             )
             .await
-            .context("申请远程监听超时")?
-            .context("SSH 服务端拒绝远程转发或端口被占用")?;
+            .context(i18n::t("申请远程监听超时"))?
+            .context(i18n::t("SSH 服务端拒绝远程转发或端口被占用"))?;
             if address.port() == 0 {
-                address.set_port(assigned.try_into().context("无效远程端口")?);
-                ensure!(address.port() != 0, "服务器未分配远程端口");
+                address.set_port(assigned.try_into().context(i18n::t("无效远程端口"))?);
+                ensure!(address.port() != 0, i18n::t("服务器未分配远程端口"));
             } else {
                 ensure!(
                     assigned == 0 || assigned == u32::from(address.port()),
-                    "远程监听端口已变化"
+                    i18n::t("远程监听端口已变化")
                 );
             }
             Listener::Remote(queue)
@@ -73,7 +76,7 @@ pub(super) async fn serve(
         _ => {
             let socket = TcpListener::bind(address)
                 .await
-                .context("本地地址不可用或端口已被占用")?;
+                .context(i18n::t("本地地址不可用或端口已被占用"))?;
             address = socket.local_addr()?;
             Listener::Local(socket)
         }
@@ -92,7 +95,7 @@ pub(super) async fn serve(
                     service.stats.failed.fetch_add(1,Ordering::Relaxed);
                     // No untrusted client-supplied destination or payload
                     // belongs in a window status or an audit record.
-                    let msg=result.map_or("连接任务已中止",|r:Result<(),&'static str>|r.unwrap_err());
+                    let msg=result.map_or(i18n::t("连接任务已中止"),|r:Result<(),&'static str>|r.unwrap_err());
                     service.tx.send_modify(|s|s.warning=Some(msg.into()));
                 }
             }
@@ -103,15 +106,15 @@ pub(super) async fn serve(
                 let client=client.clone();
                 let stats=service.stats.clone();
                 tasks.spawn(async move{
-                    let (tcp,channel)=timeout(OPEN_TIMEOUT,open(flow,&client,&kind,address)).await.map_err(|_|"打开转发连接超时")?
+                    let (tcp,channel)=timeout(OPEN_TIMEOUT,open(flow,&client,&kind,address)).await.map_err(|_|i18n::t("打开转发连接超时"))?
                         .map_err(|_|match kind{
-                            Kind::Local(_)=>"SSH 转发被拒绝或远程目标不可达",
-                            Kind::Remote(_)=>"来源不符或本地目标不可达",
-                            Kind::Dynamic=>"SOCKS5 请求无效或目标不可达",
+                            Kind::Local(_)=>i18n::t("SSH 转发被拒绝或远程目标不可达"),
+                            Kind::Remote(_)=>i18n::t("来源不符或本地目标不可达"),
+                            Kind::Dynamic=>i18n::t("SOCKS5 请求无效或目标不可达"),
                         })?;
                     let mut track=Counted{tcp,stats};
                     let mut stream=channel.into_stream();
-                    copy_bidirectional(&mut track,&mut stream).await.map_err(|_|"转发流已中断")?;
+                    copy_bidirectional(&mut track,&mut stream).await.map_err(|_|i18n::t("转发流已中断"))?;
                     Ok(())
                 });
             }
@@ -139,11 +142,11 @@ async fn open(
     match flow {
         Flow::Remote(incoming) => {
             let Kind::Remote(Destination { host, port }) = kind else {
-                bail!("未申请远程转发")
+                bail!(i18n::t("未申请远程转发"))
             };
             ensure!(
                 matches_listener(address, incoming.listener, incoming.origin),
-                "远程监听来源不符"
+                i18n::t("远程监听来源不符")
             );
             // The request never supplies or overrides the local destination.
             let socket = TcpStream::connect((host.as_str(), *port)).await?;
@@ -154,7 +157,7 @@ async fn open(
             let dst = match kind {
                 Kind::Local(d) => d.clone(),
                 Kind::Dynamic => socks::request(&mut socket).await?,
-                Kind::Remote(_) => bail!("未申请本地转发"),
+                Kind::Remote(_) => bail!(i18n::t("未申请本地转发")),
             };
             let result = client
                 .channel_open_direct_tcpip(

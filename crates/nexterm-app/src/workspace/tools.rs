@@ -3,6 +3,7 @@
 mod backup;
 mod commands;
 mod connections;
+mod language;
 mod layouts;
 pub(super) mod local;
 mod organize;
@@ -17,6 +18,7 @@ use nexterm_session::settings::Preferences;
 pub(super) enum Tool {
     Recovery(Box<recovery::Editor>),
     Updates(Box<updates::Editor>),
+    Language(Box<language::Editor>),
     Backup(Box<backup::Editor>),
     Operations(Box<super::operations::Editor>),
     Bindings(super::bindings::Editor),
@@ -72,9 +74,9 @@ impl Workspace {
         )
         .on_click(cx.listener(|ui, _, w, cx| ui.open_settings(w, cx)))
         .tooltip(hint(if cfg!(target_os = "macos") {
-            "终端设置  ⌘,"
+            i18n::t("终端设置  ⌘,")
         } else {
-            "终端设置  Ctrl+,"
+            i18n::t("终端设置  Ctrl+,")
         }))
     }
 
@@ -156,6 +158,10 @@ impl Workspace {
             if !self.tool_focus.contains_focused(w, cx) {
                 self.tool_focus.focus(w, cx);
             }
+        } else if matches!(self.tool, Some(Tool::Language(_)))
+            && matches!(key, "left" | "right" | "up" | "down")
+        {
+            self.step_language(matches!(key, "right" | "down"), cx);
         } else if key == "escape" {
             if !self.back_ops(w, cx) {
                 self.close_tool(w, cx);
@@ -170,6 +176,7 @@ impl Workspace {
                 | Some(Tool::Files { .. }) => {
                     return;
                 }
+                Some(Tool::Language(_)) => self.save_language(w, cx),
                 Some(Tool::Bindings(_)) => self.save_bindings(w, cx),
                 Some(Tool::Connections(_)) => self.save_connection_panel(w, cx),
                 Some(Tool::Settings(_)) => self.save_settings(w, cx),
@@ -190,6 +197,7 @@ impl Workspace {
         let body = match tool {
             Tool::Recovery(e) => self.recovery_view(e, window, cx),
             Tool::Updates(e) => self.updates_view(e, window, cx),
+            Tool::Language(e) => self.language_view(e, window, cx),
             Tool::Backup(e) => self.backup_view(e, window, cx),
             Tool::Operations(e) => self.ops_view(e, window, cx),
             Tool::Commands(editor) => self.command_view(editor, window, cx),
@@ -215,7 +223,7 @@ impl Workspace {
                     s.child(form::error(err.clone()))
                 })
                 .when(self.tool_busy, |s| {
-                    s.child(div().text_color(rgb(SUBTLE)).child("处理中…"))
+                    s.child(div().text_color(rgb(SUBTLE)).child(i18n::t("处理中…")))
                 }),
             )
     }
@@ -238,7 +246,7 @@ impl Workspace {
             return;
         }
         let Some(directory) = self.directory.clone() else {
-            self.tool_error = Some("找不到用户配置目录".into());
+            self.tool_error = Some(i18n::t("找不到用户配置目录").into());
             cx.notify();
             return;
         };
@@ -251,7 +259,7 @@ impl Workspace {
         cx.spawn_in(w, async move |view, cx| {
             let result = job
                 .await
-                .unwrap_or_else(|_| Err(anyhow::anyhow!("保存任务中断")));
+                .unwrap_or_else(|_| Err(anyhow::anyhow!(i18n::t("保存任务中断"))));
             let _ = view.update_in(cx, |ui, w, cx| {
                 ui.tool_busy = false;
                 match result {

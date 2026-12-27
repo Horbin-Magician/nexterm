@@ -16,9 +16,9 @@ impl Render for DragFile {
             .rounded_md()
             .p_2()
             .child(if self.side == 0 {
-                "预览上传"
+                i18n::t("预览上传")
             } else {
-                "预览下载"
+                i18n::t("预览下载")
             })
     }
 }
@@ -27,13 +27,13 @@ fn detail(item: &Item) -> String {
         .mtime
         .and_then(|n| time::OffsetDateTime::from_unix_timestamp(n as i64).ok())
         .map(|d| format!("{} {:02}:{:02} UTC", d.date(), d.hour(), d.minute()))
-        .unwrap_or_else(|| "时间未知".into());
+        .unwrap_or_else(|| i18n::t("时间未知").into());
     let perm = item.mode.map(|m| format!("  {m:04o}")).unwrap_or_default();
     let size = item.size.map(|n| format!("{n} B")).unwrap_or_else(|| {
         if item.kind == EntryKind::Folder {
-            "目录".into()
+            i18n::t("目录").into()
         } else {
-            "链接或特殊项".into()
+            i18n::t("链接或特殊项").into()
         }
     });
     format!("{size}   {mtime}{perm}")
@@ -133,11 +133,11 @@ impl Manager {
                 .gap_2()
                 .child(icon("folder", SUBTLE, 24.))
                 .child(caption(if here.is_none() {
-                    "尚未读取"
+                    i18n::t("尚未读取")
                 } else if total == 0 {
-                    "目录为空"
+                    i18n::t("目录为空")
                 } else {
-                    "没有匹配项"
+                    i18n::t("没有匹配项")
                 }))
         } else {
             let revision = s.revision;
@@ -157,9 +157,18 @@ impl Manager {
             )
         };
         let count = if skipped == 0 {
-            format!("{}/{} 项   已选 {selected}", s.rows.len(), total)
+            i18n::fmt!(
+                "{}/{} 项   已选 {selected}",
+                "{}/{} items   {selected} selected",
+                s.rows.len(),
+                total
+            )
         } else {
-            format!("{} 项   跳过 {skipped}   已选 {selected}", s.rows.len())
+            i18n::fmt!(
+                "{} 项   跳过 {skipped}   已选 {selected}",
+                "{} items   {skipped} skipped   {selected} selected",
+                s.rows.len()
+            )
         };
         let summary = if selected == 1 {
             let item = &s.data.as_ref().unwrap().items[*s.selected.first().unwrap()];
@@ -168,10 +177,10 @@ impl Manager {
             count
         };
         let label = match s.sort {
-            Sort::Name => "名称",
-            Sort::Kind => "类型",
-            Sort::Modified => "时间",
-            Sort::Size => "大小",
+            Sort::Name => i18n::t("名称"),
+            Sort::Kind => i18n::t("类型"),
+            Sort::Modified => i18n::t("时间"),
+            Sort::Size => i18n::t("大小"),
         };
         col()
             .id(("manage-column", i))
@@ -189,14 +198,21 @@ impl Manager {
                 row()
                     .gap_1()
                     .child(
-                        Button::new("activate", if i == 0 { "本地" } else { "远程" })
-                            .compact()
-                            .selected(self.side == i)
-                            .on_click(cx.listener(move |p, _, w, cx| {
-                                p.side = i;
-                                p.focus.focus(w, cx);
-                                cx.notify();
-                            })),
+                        Button::new(
+                            "activate",
+                            if i == 0 {
+                                i18n::t("本地")
+                            } else {
+                                i18n::t("远程")
+                            },
+                        )
+                        .compact()
+                        .selected(self.side == i)
+                        .on_click(cx.listener(move |p, _, w, cx| {
+                            p.side = i;
+                            p.focus.focus(w, cx);
+                            cx.notify();
+                        })),
                     )
                     .child(div().flex_1())
                     .child(
@@ -220,10 +236,10 @@ impl Manager {
                                 m.side = i;
                                 cx.notify();
                             }))
-                            .tooltip(hint("切换排序字段，按住 Shift 点击切换升降序")),
+                            .tooltip(hint(i18n::t("切换排序字段，按住 Shift 点击切换升降序"))),
                     )
                     .child(
-                        Button::new("hidden", "隐藏项")
+                        Button::new("hidden", i18n::t("隐藏项"))
                             .compact()
                             .selected(s.hidden)
                             .on_click(cx.listener(move |p, _, _, cx| {
@@ -233,12 +249,15 @@ impl Manager {
                                 cx.notify();
                             })),
                     )
-                    .child(Button::new("bookmarks", "收藏").compact().ghost().on_click(
-                        cx.listener(move |p, _, w, cx| {
-                            p.side = i;
-                            p.ask(Command::Bookmarks, w, cx);
-                        }),
-                    )),
+                    .child(
+                        Button::new("bookmarks", i18n::t("收藏"))
+                            .compact()
+                            .ghost()
+                            .on_click(cx.listener(move |p, _, w, cx| {
+                                p.side = i;
+                                p.ask(Command::Bookmarks, w, cx);
+                            })),
+                    ),
             )
             .child(
                 row()
@@ -251,7 +270,7 @@ impl Manager {
                                     p.goto(i, parent, cx);
                                 }
                             }))
-                            .tooltip(hint("上级目录")),
+                            .tooltip(hint(i18n::t("上级目录"))),
                     )
                     .child(div().flex_1().min_w_0().child(s.address.clone()))
                     .child(
@@ -259,7 +278,7 @@ impl Manager {
                             .on_click(
                                 cx.listener(move |p, _, _, cx| p.goto(i, p.entered(i, cx), cx)),
                             )
-                            .tooltip(hint("打开目录")),
+                            .tooltip(hint(i18n::t("打开目录"))),
                     ),
             )
             .child(
@@ -269,7 +288,7 @@ impl Manager {
                     .child(
                         Button::icon("recursive", "search")
                             .on_click(cx.listener(move |p, _, _, cx| p.search(i, cx)))
-                            .tooltip(hint("递归搜索文件名")),
+                            .tooltip(hint(i18n::t("递归搜索文件名"))),
                     )
                     .child(
                         Button::icon("reload", "refresh")
@@ -280,7 +299,7 @@ impl Manager {
                                     p.goto(i, p.entered(i, cx), cx);
                                 }
                             }))
-                            .tooltip(hint("返回目录并刷新")),
+                            .tooltip(hint(i18n::t("返回目录并刷新"))),
                     ),
             )
             .when_some(s.error.clone(), |s, err| s.child(form::error(err)))
@@ -306,8 +325,8 @@ impl Manager {
         let disabled = !self.ready();
         let count = side.selected.len();
         let remote = self.side == 1;
-        let busy = "请等待当前操作结束";
-        let single = "请先选择一个条目";
+        let busy = i18n::t("请等待当前操作结束");
+        let single = i18n::t("请先选择一个条目");
         col()
             .flex_1()
             .min_h_0()
@@ -326,15 +345,22 @@ impl Manager {
                     .flex_wrap()
                     .gap_1()
                     .child(
-                        Button::new("manage-transfer", if remote { "下载" } else { "上传" })
-                            .primary(true)
-                            .compact()
-                            .glyph(if remote { "download" } else { "upload" })
-                            .disabled_when(disabled || count == 0, "请先选择要传输的条目")
-                            .on_click(cx.listener(|p, _, _, cx| p.scan(cx))),
+                        Button::new(
+                            "manage-transfer",
+                            if remote {
+                                i18n::t("下载")
+                            } else {
+                                i18n::t("上传")
+                            },
+                        )
+                        .primary(true)
+                        .compact()
+                        .glyph(if remote { "download" } else { "upload" })
+                        .disabled_when(disabled || count == 0, i18n::t("请先选择要传输的条目"))
+                        .on_click(cx.listener(|p, _, _, cx| p.scan(cx))),
                     )
                     .child(
-                        Button::new("manage-new", "新建文件")
+                        Button::new("manage-new", i18n::t("新建文件"))
                             .compact()
                             .disabled_when(disabled, busy)
                             .on_click(
@@ -342,7 +368,7 @@ impl Manager {
                             ),
                     )
                     .child(
-                        Button::new("manage-folder", "新建目录")
+                        Button::new("manage-folder", i18n::t("新建目录"))
                             .compact()
                             .disabled_when(disabled, busy)
                             .on_click(
@@ -350,7 +376,7 @@ impl Manager {
                             ),
                     )
                     .child(
-                        Button::new("manage-rename", "改名")
+                        Button::new("manage-rename", i18n::t("改名"))
                             .compact()
                             .disabled_when(disabled || count != 1, single)
                             .on_click(cx.listener(|p, _, w, cx| {
@@ -361,12 +387,12 @@ impl Manager {
                     )
                     .when(remote, |s| {
                         s.child(
-                            Button::new("manage-edit", "编辑文本")
+                            Button::new("manage-edit", i18n::t("编辑文本"))
                                 .compact()
                                 .disabled_when(
                                     disabled
                                         || self.one().is_none_or(|i| i.kind != EntryKind::File),
-                                    "选择一个远端 UTF-8 文件",
+                                    i18n::t("选择一个远端 UTF-8 文件"),
                                 )
                                 .on_click(cx.listener(|p, _, _, cx| {
                                     if let Some(item) = p.one() {
@@ -375,7 +401,7 @@ impl Manager {
                                 })),
                         )
                         .child(
-                            Button::new("manage-mode", "权限")
+                            Button::new("manage-mode", i18n::t("权限"))
                                 .compact()
                                 .disabled_when(disabled || count != 1, single)
                                 .on_click(cx.listener(|p, _, w, cx| {
@@ -387,7 +413,7 @@ impl Manager {
                     })
                     .when(remote, |s| {
                         s.child(
-                            Button::new("open-terminal-dir", "在终端打开")
+                            Button::new("open-terminal-dir", i18n::t("在终端打开"))
                                 .compact()
                                 .disabled_when(disabled, busy)
                                 .on_click(
@@ -396,10 +422,10 @@ impl Manager {
                         )
                     })
                     .child(
-                        Button::new("manage-delete", "删除")
+                        Button::new("manage-delete", i18n::t("删除"))
                             .compact()
                             .danger()
-                            .disabled_when(disabled || count == 0, "请先选择文件或空目录")
+                            .disabled_when(disabled || count == 0, i18n::t("请先选择文件或空目录"))
                             .on_click(cx.listener(|p, _, w, cx| {
                                 p.ask(Command::Delete(p.sides[p.side].selected_items()), w, cx)
                             })),
@@ -413,7 +439,10 @@ impl Manager {
             .size
             .saturating_sub(p.bytes)
             .checked_div(speed)
-            .map_or_else(|| "剩余未知".into(), |s| format!("约 {s} 秒"));
+            .map_or_else(
+                || i18n::t("剩余未知").into(),
+                |s| i18n::fmt!("约 {s} 秒", "About {s} s"),
+            );
         let mut status = if p.total > 0 {
             format!("{}   {}/{}", b.label, p.items, p.total)
         } else {
@@ -435,15 +464,18 @@ impl Manager {
                 Button::new(
                     "cancel-management",
                     if b.cancel.is_cancelled() {
-                        "取消中"
+                        i18n::t("取消中")
                     } else if p.committing {
-                        "提交中"
+                        i18n::t("提交中")
                     } else {
-                        "取消"
+                        i18n::t("取消")
                     },
                 )
                 .compact()
-                .disabled_when(p.committing || b.cancel.is_cancelled(), "等待操作确认")
+                .disabled_when(
+                    p.committing || b.cancel.is_cancelled(),
+                    i18n::t("等待操作确认"),
+                )
                 .on_click(cx.listener(|p, _, _, cx| {
                     if let Some(b) = &p.busy {
                         b.cancel.cancel();
@@ -457,13 +489,13 @@ impl Manager {
 impl Render for Manager {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let title = if self.dialog.is_some() {
-            "核对操作"
+            i18n::t("核对操作")
         } else if self.draft.is_some() {
-            "文本编辑"
+            i18n::t("文本编辑")
         } else if self.report_open {
-            "操作结果"
+            i18n::t("操作结果")
         } else {
-            "文件管理"
+            i18n::t("文件管理")
         };
         let content = if let Some(d) = &self.dialog {
             self.dialog_body(d, cx)
@@ -508,9 +540,9 @@ impl Render for Manager {
                                 Button::new(
                                     "shell-link",
                                     if linked {
-                                        "停止联动"
+                                        i18n::t("停止联动")
                                     } else {
-                                        "目录联动"
+                                        i18n::t("目录联动")
                                     },
                                 )
                                 .compact()
@@ -521,7 +553,7 @@ impl Render for Manager {
                             )
                             .when(self.report.is_some(), |s| {
                                 s.child(
-                                    Button::new("manage-log", "结果")
+                                    Button::new("manage-log", i18n::t("结果"))
                                         .ghost()
                                         .compact()
                                         .on_click(cx.listener(|m, _, _, cx| {
@@ -531,7 +563,7 @@ impl Render for Manager {
                                 )
                             })
                             .child(
-                                Button::new("manage-slots", "并发")
+                                Button::new("manage-slots", i18n::t("并发"))
                                     .ghost()
                                     .compact()
                                     .on_click(
@@ -543,7 +575,7 @@ impl Render for Manager {
                     .child(
                         Button::icon("dismiss-manager", "close")
                             .on_click(cx.listener(|m, _, w, cx| m.back(w, cx)))
-                            .tooltip(hint("返回  Esc")),
+                            .tooltip(hint(i18n::t("返回  Esc"))),
                     ),
             )
             .child(content)
@@ -558,9 +590,11 @@ impl Render for Manager {
                     s.child(
                         caption(self.status.clone().unwrap_or_else(|| {
                             if self.draft.is_some() {
-                                "UTF-8   保存前会复核远端版本，并保留原件备份。"
+                                i18n::t("UTF-8   保存前会复核远端版本，并保留原件备份。")
                             } else {
-                                "双击打开   Ctrl / ⌘ 多选   Shift 连选   拖到另一栏预览传输"
+                                i18n::t(
+                                    "双击打开   Ctrl / ⌘ 多选   Shift 连选   拖到另一栏预览传输",
+                                )
                             }
                             .to_owned()
                         }))

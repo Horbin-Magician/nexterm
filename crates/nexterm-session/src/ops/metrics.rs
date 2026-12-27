@@ -147,31 +147,31 @@ impl Monitor {
                 && displayed.processes.iter().any(|shown| shown.pid == pid
                     && shown.birth == selection.process.birth
                     && shown.name_hex == selection.process.name_hex),
-            "进程身份已变化，请刷新"
+            i18n::t("进程身份已变化，请刷新")
         );
         Ok(selection)
     }
     pub fn select(&self, pid: u32) -> Result<Selection> {
         let current = self.updates.borrow();
         let Some(s) = current.sample.as_ref() else {
-            bail!("尚未采集进程")
+            bail!(i18n::t("尚未采集进程"))
         };
         ensure!(
             self.processes
                 && self.original.live()
                 && !s.stale(self.interval)
                 && current.error.is_none(),
-            "请先刷新有效进程列表"
+            i18n::t("请先刷新有效进程列表")
         );
         let Some(boot) = s.boot else {
-            bail!("无法读取启动标识，禁止发送信号")
+            bail!(i18n::t("无法读取启动标识，禁止发送信号"))
         };
         let Some(process) = s
             .processes
             .iter()
             .find(|p| p.pid == pid && p.pid > 1 && p.birth > 0)
         else {
-            bail!("进程已退出或受保护")
+            bail!(i18n::t("进程已退出或受保护"))
         };
         Ok(Selection {
             process: process.clone(),
@@ -210,7 +210,7 @@ impl Selection {
             !id.is_nil()
                 && self.original.live()
                 && self.observed.elapsed() < Duration::from_secs(90),
-            "选择已过期，请重新核对"
+            i18n::t("选择已过期，请重新核对")
         );
         let p = &self.process;
         let mut record = Record::begin(Uuid::new_v4(), id, Action::Terminate);
@@ -230,12 +230,12 @@ impl Selection {
             .exec(&command, Duration::from_secs(8), cancel, 1024)
             .await;
         let note = match r.code {
-            Some(0) => "已发送 SIGTERM，请刷新进程核对",
-            Some(65) => "进程身份已变化，未发送",
-            Some(66) => "进程已退出",
-            Some(69 | 126 | 127) => "需要支持 pidfd 的 Linux 与 Python 3.9+，未发送",
-            Some(77) => "权限不足，未发送",
-            Some(_) => "终止请求失败，请核对进程",
+            Some(0) => i18n::t("已发送 SIGTERM，请刷新进程核对"),
+            Some(65) => i18n::t("进程身份已变化，未发送"),
+            Some(66) => i18n::t("进程已退出"),
+            Some(69 | 126 | 127) => i18n::t("需要支持 pidfd 的 Linux 与 Python 3.9+，未发送"),
+            Some(77) => i18n::t("权限不足，未发送"),
+            Some(_) => i18n::t("终止请求失败，请核对进程"),
             None => r.note,
         };
         record.outcome = r.outcome;
@@ -250,8 +250,11 @@ impl Selection {
 
 impl Remote {
     pub fn monitor(&self, rt: &Handle, seconds: u32, processes: bool) -> Result<Monitor> {
-        ensure!(self.live(), "SSH 连接已关闭");
-        ensure!((1..=3600).contains(&seconds), "采集间隔需在 1–3600 秒之间");
+        ensure!(self.live(), i18n::t("SSH 连接已关闭"));
+        ensure!(
+            (1..=3600).contains(&seconds),
+            i18n::t("采集间隔需在 1–3600 秒之间")
+        );
         let interval = Duration::from_secs(seconds.into());
         let (tx, updates) = watch::channel(Status::default());
         let stop = self.stop.child_token();
@@ -279,11 +282,11 @@ impl Remote {
                 }
                 let old = tx.borrow().sample.clone();
                 let data = if r.truncated {
-                    Err("采样过大，已丢弃")
+                    Err(i18n::t("采样过大，已丢弃"))
                 } else if r.outcome != Outcome::Success {
                     Err(match r.code {
-                        Some(69) => "主机未提供 Linux /proc，已停止",
-                        Some(_) => "主机拒绝采集或缺少工具",
+                        Some(69) => i18n::t("主机未提供 Linux /proc，已停止"),
+                        Some(_) => i18n::t("主机拒绝采集或缺少工具"),
                         None => r.note,
                     })
                 } else {

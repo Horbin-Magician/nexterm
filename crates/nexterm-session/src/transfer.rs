@@ -39,7 +39,7 @@ pub(crate) async fn still_staged(
     let entry = match sftp.symlink_metadata(path).await {
         Ok(entry) => entry,
         Err(Error::Status(s)) if s.status_code == StatusCode::NoSuchFile => return Ok(false),
-        Err(err) => return Err(err).context("无法检查远程临时文件"),
+        Err(err) => return Err(err).context(i18n::t("无法检查远程临时文件")),
     };
     ensure!(
         entry.is_regular()
@@ -49,7 +49,7 @@ pub(crate) async fn still_staged(
             && entry.uid == opened.uid
             && entry.gid == opened.gid
             && entry.permissions == opened.permissions,
-        "远端临时文件属性已变化，已停止提交和清理"
+        i18n::t("远端临时文件属性已变化，已停止提交和清理")
     );
     Ok(true)
 }
@@ -59,7 +59,7 @@ pub(crate) async fn cleanup_remote(
     path: &str,
     opened: Option<&FileAttributes>,
 ) -> Result<()> {
-    if still_staged(sftp, path, opened.context("无法确认临时文件归属")?).await? {
+    if still_staged(sftp, path, opened.context(i18n::t("无法确认临时文件归属"))?).await? {
         sftp.remove_file(path).await?;
     }
     Ok(())
@@ -89,7 +89,7 @@ impl Progress<'_> {
         match operation {
             Operation::Upload { local, remote } => self.upload(sftp, local, remote).await,
             Operation::Download { remote, local } => self.download(sftp, remote, local).await,
-            Operation::List(_) => bail!("需要传输目标"),
+            Operation::List(_) => bail!(i18n::t("需要传输目标")),
         }
     }
 
@@ -101,7 +101,7 @@ impl Progress<'_> {
                 total,
             })
             .await
-            .map_err(|_| anyhow::anyhow!("窗口已关闭"))?;
+            .map_err(|_| anyhow::anyhow!(i18n::t("窗口已关闭")))?;
         self.ticket.check()
     }
 
@@ -128,17 +128,19 @@ impl Progress<'_> {
             let count = tokio::select! {
                 biased;
                 _ = self.ticket.token.cancelled() => bail!(FailureKind::Cancelled),
-                read = reader.read(&mut buf) => read.context("读取失败")?,
+                read = reader.read(&mut buf) => read.context(i18n::t("读取失败"))?,
             };
             if count == 0 {
                 break;
             }
-            bytes = bytes.checked_add(count as u64).context("源文件过大")?;
-            ensure!(bytes <= total, "源文件在传输时变长，已停止");
+            bytes = bytes
+                .checked_add(count as u64)
+                .context(i18n::t("源文件过大"))?;
+            ensure!(bytes <= total, i18n::t("源文件在传输时变长，已停止"));
             tokio::select! {
                 biased;
                 _ = self.ticket.token.cancelled() => bail!(FailureKind::Cancelled),
-                write = writer.write_all(&buf[..count]) => write.context("写入失败")?,
+                write = writer.write_all(&buf[..count]) => write.context(i18n::t("写入失败"))?,
             }
             if Instant::now() >= next {
                 let _ = self.events.try_send(Event::Progress {
@@ -152,9 +154,9 @@ impl Progress<'_> {
         tokio::select! {
             biased;
             _ = self.ticket.token.cancelled() => bail!(FailureKind::Cancelled),
-            flushed = writer.flush() => flushed.context("写入确认失败")?,
+            flushed = writer.flush() => flushed.context(i18n::t("写入确认失败"))?,
         }
-        ensure!(bytes == total, "传输长度不符，已停止");
+        ensure!(bytes == total, i18n::t("传输长度不符，已停止"));
         Ok(())
     }
 
@@ -163,13 +165,15 @@ impl Progress<'_> {
         ensure!(
             fs::symlink_metadata(local)
                 .await
-                .context("找不到本地文件")?
+                .context(i18n::t("找不到本地文件"))?
                 .is_file(),
-            "仅支持上传普通文件"
+            i18n::t("仅支持上传普通文件")
         );
-        let mut source = File::open(local).await.context("打开本地文件失败")?;
+        let mut source = File::open(local)
+            .await
+            .context(i18n::t("打开本地文件失败"))?;
         let meta = source.metadata().await?;
-        ensure!(meta.is_file(), "仅支持上传普通文件");
+        ensure!(meta.is_file(), i18n::t("仅支持上传普通文件"));
         let total = meta.len();
         self.started(
             Operation::Upload {
@@ -197,7 +201,7 @@ impl Progress<'_> {
                     *self.cleanup = Some(staging.clone());
                 }
             })
-            .context("无法在此目录创建临时文件")?;
+            .context(i18n::t("无法在此目录创建临时文件"))?;
         let wrote = self.copy(&mut source, &mut destination, total).await;
         if wrote.is_err() {
             // A cancelled write may still have outstanding acknowledgements.
@@ -207,20 +211,23 @@ impl Progress<'_> {
         let closed = destination.close().await;
         let result = async {
             wrote?;
-            closed.context("远程文件关闭失败")?;
+            closed.context(i18n::t("远程文件关闭失败"))?;
             crate::recovery::publish(async {
                 self.ticket.check()?;
                 let current = source.metadata().await?;
                 ensure!(
                     current.len() == total && current.modified().ok() == meta.modified().ok(),
-                    "本地源文件在传输期间发生变化"
+                    i18n::t("本地源文件在传输期间发生变化")
                 );
-                let handle = opened
-                    .as_ref()
-                    .map_err(|e| anyhow::anyhow!("无法核对远端临时文件 {e}"))?;
+                let handle = opened.as_ref().map_err(|e| {
+                    anyhow::anyhow!(i18n::fmt!(
+                        "无法核对远端临时文件 {e}",
+                        "Cannot verify remote temporary file {e}"
+                    ))
+                })?;
                 ensure!(
                     handle.size == Some(total) && still_staged(sftp, &staging, handle).await?,
-                    "远端临时文件缺失或长度不符"
+                    i18n::t("远端临时文件缺失或长度不符")
                 );
                 ensure!(
                     !target::remote_exists(sftp, remote).await?,
@@ -235,7 +242,7 @@ impl Progress<'_> {
                         if target::remote_exists(sftp, remote).await.unwrap_or(false) {
                             bail!(FailureKind::Conflict);
                         }
-                        Err(e).context("服务器拒绝提交文件")
+                        Err(e).context(i18n::t("服务器拒绝提交文件"))
                     }
                     Err(e) => Err(e).context(FailureKind::Unconfirmed),
                 }
@@ -260,13 +267,16 @@ impl Progress<'_> {
     }
 
     async fn download(&mut self, sftp: &SftpSession, remote: &str, local: &Path) -> Result<u64> {
-        let dir = local.parent().context("本地目标路径无效")?.to_owned();
+        let dir = local
+            .parent()
+            .context(i18n::t("本地目标路径无效"))?
+            .to_owned();
         let meta = sftp
             .symlink_metadata(remote)
             .await
-            .context("无法检查远端文件")?;
-        ensure!(meta.is_regular(), "仅支持下载普通文件");
-        let total = meta.size.context("无法获取远端文件长度")?;
+            .context(i18n::t("无法检查远端文件"))?;
+        ensure!(meta.is_regular(), i18n::t("仅支持下载普通文件"));
+        let total = meta.size.context(i18n::t("无法获取远端文件长度"))?;
         self.started(
             Operation::Download {
                 remote: remote.into(),
@@ -275,10 +285,13 @@ impl Progress<'_> {
             total,
         )
         .await?;
-        let mut source = sftp.open(remote).await.context("打开远程文件失败")?;
+        let mut source = sftp
+            .open(remote)
+            .await
+            .context(i18n::t("打开远程文件失败"))?;
         let (file, temp) = tokio::task::spawn_blocking(move || local::StagedFile::create(&dir))
             .await?
-            .context("无法在本地创建临时文件")?;
+            .context(i18n::t("无法在本地创建临时文件"))?;
         self.ticket
             .track_temporary(temp.path().display().to_string());
         let mut destination = File::from_std(file);
@@ -286,17 +299,20 @@ impl Progress<'_> {
         let closed = source.close().await;
         let prepared = async {
             wrote?;
-            closed.context("远程文件关闭失败")?;
+            closed.context(i18n::t("远程文件关闭失败"))?;
             self.ticket.check()?;
             let current = sftp.symlink_metadata(remote).await?;
             ensure!(
                 current.is_regular() && current.size == Some(total) && current.mtime == meta.mtime,
-                "远端源文件在传输期间发生变化"
+                i18n::t("远端源文件在传输期间发生变化")
             );
-            destination.sync_all().await.context("写入本地磁盘失败")?;
+            destination
+                .sync_all()
+                .await
+                .context(i18n::t("写入本地磁盘失败"))?;
             ensure!(
                 destination.metadata().await?.len() == total,
-                "本地文件长度不符"
+                i18n::t("本地文件长度不符")
             );
             self.finalizing(total)
         }
@@ -306,7 +322,7 @@ impl Progress<'_> {
         let (result, cleanup) =
             tokio::task::spawn_blocking(move || temp.finish(&target, prepared.map(|()| total)))
                 .await
-                .context("本地文件提交任务中断")?;
+                .context(i18n::t("本地文件提交任务中断"))?;
         *self.cleanup = cleanup;
         result
     }

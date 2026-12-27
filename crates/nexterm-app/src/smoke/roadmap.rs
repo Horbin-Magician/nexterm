@@ -1487,3 +1487,114 @@ pub(super) async fn tray(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Res
     )?;
     Ok(())
 }
+
+pub(super) async fn language(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    use super::until_root;
+    use gpui::{px, size};
+    use targets::Target::Button;
+    let marker = root.join("m11-language.passed");
+    let hint =
+        |cx: &mut Cx| ui.read_with(cx, |d, cx| d.profiles.editor.host.read(cx).placeholder());
+    until_root(ui, cx, "profiles loaded", |d| !d.profiles.busy).await?;
+    if root.join("second-start").is_file() {
+        ensure!(
+            i18n::english() && hint(cx)? == "Hostname or IP address",
+            "saved language must override Chinese OS"
+        );
+        capture(cx, out, "restart-en.png").await?;
+        fs::write(
+            marker,
+            "M11 system fallback, live switch under SSH, original command, remote filename and output, persistence",
+        )?;
+        return Ok(());
+    }
+    ensure!(
+        i18n::english() && hint(cx)? == "Hostname or IP address",
+        "unsupported locale fallback"
+    );
+    cx.update(|w, _| w.resize(size(px(760.), px(550.))))?;
+    settle(cx).await;
+    capture(cx, out, "narrow-login.png").await?;
+    targets::click(cx, Button("save-profile")).await?;
+    let validation = ui.read_with(cx, |d, _| {
+        d.profiles.error.as_ref().map(|e| e.message.clone())
+    })?;
+    ensure!(
+        validation.as_deref().is_some_and(|msg| msg.is_ascii()),
+        "English validation {validation:?}"
+    );
+    capture(cx, out, "narrow-validation.png").await?;
+    run(ui, cx, root, out, true, false).await?;
+    let tab = &active(ui, cx)?;
+    until(tab, cx, "remote content and filename", |t| {
+        t.phase == Phase::Live
+            && t.frame
+                .as_ref()
+                .is_some_and(|f| f.text().contains("你好 123"))
+            && t.files
+                .directory
+                .as_ref()
+                .is_some_and(|dir| dir.entries.iter().any(|file| file.name == "取消"))
+    })
+    .await?;
+    let mac = cfg!(target_os = "macos");
+    let palette = if mac { "cmd-shift-p" } else { "ctrl-shift-p" };
+    capture(cx, out, "narrow-shell.png").await?;
+    text(cx, "echo 取消").await?;
+    press(cx, "enter").await?;
+    until(tab, cx, "literal content", |t| {
+        t.frame
+            .as_ref()
+            .is_some_and(|f| f.text().contains("reply=取消"))
+    })
+    .await?;
+    for (query, english) in [("Language", false), ("语言", true)] {
+        press(cx, palette).await?;
+        text(cx, query).await?;
+        press(cx, "enter").await?;
+        settle(cx).await;
+        if !english {
+            capture(cx, out, "choose.png").await?;
+            press(cx, "right").await?;
+            press(cx, if mac { "cmd-enter" } else { "ctrl-enter" }).await?;
+        } else {
+            targets::click(cx, Button("language-en")).await?;
+            targets::click(cx, Button("language-apply")).await?;
+        }
+        until_root(ui, cx, "language changed", |_| i18n::english() == english).await?;
+        ensure!(
+            hint(cx)?
+                == if english {
+                    "Hostname or IP address"
+                } else {
+                    "主机名或 IP 地址"
+                }
+        );
+        ensure!(tab.read_with(cx, |t, _| {
+            t.target.profile.name == "本机演示"
+                && t.frame
+                    .as_ref()
+                    .is_some_and(|f| f.text().contains("reply=取消"))
+                && t.files
+                    .directory
+                    .as_ref()
+                    .is_some_and(|dir| dir.entries.iter().any(|file| file.name == "取消"))
+        })?);
+        settle(cx).await;
+        capture(
+            cx,
+            out,
+            if english {
+                "after-en.png"
+            } else {
+                "after-zh.png"
+            },
+        )
+        .await?;
+    }
+    text(cx, "exit").await?;
+    press(cx, "enter").await?;
+    until(tab, cx, "exit", |t| t.phase == Phase::Closed).await?;
+    fs::write(marker, "first launch complete")?;
+    Ok(())
+}

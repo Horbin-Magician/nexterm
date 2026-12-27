@@ -20,7 +20,7 @@ struct Options {
 impl Settings for Options {
     const FILE: &'static str = "notifications.toml";
     fn validate(&self) -> anyhow::Result<()> {
-        anyhow::ensure!(self.seconds <= 86400, "命令通知阈值不能超过一天");
+        anyhow::ensure!(self.seconds <= 86400, i18n::t("命令通知阈值不能超过一天"));
         Ok(())
     }
 }
@@ -33,10 +33,10 @@ pub(crate) enum Notice {
 impl Notice {
     fn title(&self, config: &Options) -> Option<&'static str> {
         match self {
-            Self::Complete if config.transfers => Some("文件传输完成"),
-            Self::Check if config.failures => Some("文件传输需要核对"),
+            Self::Complete if config.transfers => Some(i18n::t("文件传输完成")),
+            Self::Check if config.failures => Some(i18n::t("文件传输需要核对")),
             Self::Command(d) if config.seconds > 0 && d.as_secs() >= u64::from(config.seconds) => {
-                Some("长时间运行的命令已结束")
+                Some(i18n::t("长时间运行的命令已结束"))
             }
             _ => None,
         }
@@ -53,7 +53,7 @@ pub(crate) fn init(cx: &mut App) {
     cx.set_app_identity("io.github.horbin-magician.nexterm", "Nexterm");
     let mut hub = Hub::default();
     if crate::launch::safe_mode() {
-        hub.warning = Some("安全启动期间已暂停通知".into());
+        hub.warning = Some(i18n::t("安全启动期间已暂停通知").into());
     } else if let Some(dir) = Workspace::config_directory() {
         match Store::<Options>::load(&dir) {
             Ok(config) => hub.config = config,
@@ -118,7 +118,7 @@ pub(crate) fn post(id: TabId, notice: Notice, cx: &mut App) {
     cx.show_system_notification(SystemNotification {
         tag,
         title: title.into(),
-        body: "返回 Nexterm 查看结果".into(),
+        body: i18n::t("返回 Nexterm 查看结果").into(),
         actions: vec![],
     });
 }
@@ -155,10 +155,10 @@ impl Workspace {
         let hub = cx.global::<Hub>();
         let config = hub.config.data;
         let label = match config.seconds {
-            0 => "命令静音",
-            15 => "命令 ≥ 15 秒",
-            60 => "命令 ≥ 1 分钟",
-            _ => "命令 ≥ 5 分钟",
+            0 => i18n::t("命令静音"),
+            15 => i18n::t("命令 ≥ 15 秒"),
+            60 => i18n::t("命令 ≥ 1 分钟"),
+            _ => i18n::t("命令 ≥ 5 分钟"),
         };
         col()
             .gap_1()
@@ -166,11 +166,11 @@ impl Workspace {
                 row()
                     .flex_wrap()
                     .gap_1()
-                    .child(div().text_color(rgb(SUBTLE)).child("桌面通知"))
+                    .child(div().text_color(rgb(SUBTLE)).child(i18n::t("桌面通知")))
                     .children(
                         [
-                            ("success-toast", "传输完成", config.transfers),
-                            ("failure-toast", "传输异常", config.failures),
+                            ("success-toast", i18n::t("传输完成"), config.transfers),
+                            ("failure-toast", i18n::t("传输异常"), config.failures),
                             ("command-toast", label, config.seconds != 0),
                         ]
                         .into_iter()
@@ -192,7 +192,9 @@ impl Workspace {
                 div()
                     .text_color(rgb(MUTED))
                     .text_size(px(13.))
-                    .child("通知设置立即生效。锁定时静音。命令通知需要打开目录联动。"),
+                    .child(i18n::t(
+                        "通知设置立即生效。锁定时静音。命令通知需要打开目录联动。",
+                    )),
             )
             .when_some(hub.warning.as_ref(), |s, e| s.child(form::error(e.clone())))
     }

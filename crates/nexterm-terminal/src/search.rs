@@ -58,7 +58,7 @@ pub struct Pattern(Regex);
 impl Pattern {
     pub fn new(query: &str, case_sensitive: bool, regex: bool) -> Result<Self, &'static str> {
         if query.len() > 4096 {
-            return Err("搜索内容过长");
+            return Err(i18n::t("搜索内容过长"));
         }
         let escaped;
         let pattern = if regex {
@@ -73,7 +73,7 @@ impl Pattern {
             .dfa_size_limit(1 << 20)
             .build()
             .map(Self)
-            .map_err(|_| "正则表达式语法错误或过于复杂")
+            .map_err(|_| i18n::t("正则表达式语法错误或过于复杂"))
     }
 }
 
@@ -236,7 +236,7 @@ impl Snapshot {
 impl Terminal {
     pub fn snapshot(&self, cancelled: impl Fn() -> bool) -> Result<Snapshot, &'static str> {
         if self.mode().alternate {
-            return Err("退出全屏程序后可查找普通屏历史");
+            return Err(i18n::t("退出全屏程序后可查找普通屏历史"));
         }
         let grid = self.term.grid();
         let first = grid.topmost_line().0;
@@ -247,7 +247,7 @@ impl Terminal {
         };
         for n in first..=grid.bottommost_line().0 {
             if cancelled() {
-                return Err("已取消搜索");
+                return Err(i18n::t("已取消搜索"));
             }
             let row = &grid[Line(n)];
             index.starts.push(index.text.len() as u32);
@@ -274,7 +274,7 @@ impl Terminal {
                 index.text.push('\n');
             }
             if index.text.len() > MAX_TEXT || index.clusters.len() > MAX_CLUSTERS {
-                return Err("终端内容过大，请调低历史上限后重试");
+                return Err(i18n::t("终端内容过大，请调低历史上限后重试"));
             }
         }
         Ok(index)

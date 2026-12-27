@@ -135,7 +135,7 @@ pub fn help() -> Div {
         .flex_shrink_0()
         .text_size(px(metrics::META))
         .text_color(rgb(MUTED))
-        .child("Tab 切换操作    空格选择    Esc 返回")
+        .child(i18n::t("Tab 切换操作    空格选择    Esc 返回"))
 }
 
 pub fn actions() -> Div {

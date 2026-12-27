@@ -41,10 +41,10 @@ pub enum FailureKind {
 impl fmt::Display for FailureKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::Failed => "文件操作失败",
-            Self::Cancelled => "传输已取消",
-            Self::Conflict => "目标已存在",
-            Self::Unconfirmed => "提交结果未确认，请刷新目录核对",
+            Self::Failed => i18n::t("文件操作失败"),
+            Self::Cancelled => i18n::t("传输已取消"),
+            Self::Conflict => i18n::t("目标已存在"),
+            Self::Unconfirmed => i18n::t("提交结果未确认，请刷新目录核对"),
         })
     }
 }
@@ -62,7 +62,11 @@ impl fmt::Display for FileFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.message)?;
         if let Some(path) = &self.cleanup {
-            write!(f, "。请核对临时文件 {path}")?;
+            write!(
+                f,
+                "{}",
+                i18n::fmt!("。请核对临时文件 {path}", ". Check temporary file {path}")
+            )?;
         }
         Ok(())
     }
@@ -187,8 +191,8 @@ impl Session {
         operation: Operation,
         collision: Collision,
     ) -> Result<FileTicket> {
-        ensure!(!self.local, "本地终端不提供 SFTP");
-        ensure!(!self.stop.is_cancelled(), "文件服务已关闭");
+        ensure!(!self.local, i18n::t("本地终端不提供 SFTP"));
+        ensure!(!self.stop.is_cancelled(), i18n::t("文件服务已关闭"));
         let ticket = FileTicket::new(self.stop.child_token());
         let request = FileRequest {
             operation,
@@ -199,11 +203,11 @@ impl Session {
             // A burst of navigation keeps at most the active and latest requests.
             self.browsing
                 .send(Some(request))
-                .map_err(|_| anyhow::anyhow!("目录服务已关闭"))?;
+                .map_err(|_| anyhow::anyhow!(i18n::t("目录服务已关闭")))?;
         } else {
             self.files
                 .try_send(request)
-                .map_err(|_| anyhow::anyhow!("传输服务已关闭或队列已满"))?;
+                .map_err(|_| anyhow::anyhow!(i18n::t("传输服务已关闭或队列已满")))?;
         }
         Ok(ticket)
     }
@@ -237,7 +241,7 @@ pub fn validate_local_name(name: &str) -> Result<()> {
                 stem.as_str(),
                 "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
             ),
-        "请使用有效的本地文件名，不能包含路径或保留名称"
+        i18n::t("请使用有效的本地文件名，不能包含路径或保留名称")
     );
     Ok(())
 }

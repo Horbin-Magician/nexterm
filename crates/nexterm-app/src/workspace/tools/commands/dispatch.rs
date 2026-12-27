@@ -7,19 +7,26 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let result = (|| {
-            let e = self.palette().context("命令面板已关闭")?;
-            ensure!(!e.body.read(cx).composing(), "请先完成输入法编辑");
+            let e = self.palette().context(i18n::t("命令面板已关闭"))?;
+            ensure!(!e.body.read(cx).composing(), i18n::t("请先完成输入法编辑"));
             let parsed = Template::parse(e.body.read(cx).text())?;
             ensure!(
                 e.posix || parsed.parameters.is_empty(),
-                "参数模板仅支持 Bash 和 zsh，请先确认 Shell 类型"
+                i18n::t("参数模板仅支持 Bash 和 zsh，请先确认 Shell 类型")
             );
             if e.broadcast {
-                ensure!(kind == Delivery::Broadcast, "广播需要单独的发送确认");
+                ensure!(
+                    kind == Delivery::Broadcast,
+                    i18n::t("广播需要单独的发送确认")
+                );
             } else {
-                e.targets = vec![e.original.clone().context("请先进入在线的普通终端")?];
+                e.targets = vec![
+                    e.original
+                        .clone()
+                        .context(i18n::t("请先进入在线的普通终端"))?,
+                ];
             }
-            ensure!(!e.targets.is_empty(), "请选择目标窗格");
+            ensure!(!e.targets.is_empty(), i18n::t("请选择目标窗格"));
             e.sending = kind;
             e.arguments = parsed
                 .parameters
@@ -30,9 +37,9 @@ impl Workspace {
                         cx,
                         10 + i as isize,
                         if p.secret {
-                            "敏感参数 · 必填"
+                            i18n::t("敏感参数 · 必填")
                         } else {
-                            "必填"
+                            i18n::t("必填")
                         },
                         p.default.as_deref().unwrap_or(""),
                         p.secret,
@@ -52,13 +59,13 @@ impl Workspace {
         cx.notify();
     }
     fn preview_values(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
-        let e = self.palette().context("命令已取消")?;
+        let e = self.palette().context(i18n::t("命令已取消"))?;
         let parsed = Template::parse(e.body.read(cx).text())?;
         let values = e
             .arguments
             .iter()
             .map(|(_, f)| {
-                ensure!(!f.read(cx).composing(), "请先结束输入法编辑");
+                ensure!(!f.read(cx).composing(), i18n::t("请先结束输入法编辑"));
                 Ok(Zeroizing::new(f.read(cx).text().to_owned()))
             })
             .collect::<Result<Vec<_>>>()?;
@@ -66,7 +73,7 @@ impl Workspace {
         ensure!(
             !expanded.command.contains(['\n', '\t'])
                 || e.targets.iter().all(|t| t.mode.bracketed_paste),
-            "目标未启用括号粘贴，请使用单行命令"
+            i18n::t("目标未启用括号粘贴，请使用单行命令")
         );
         e.expanded = Some(expanded);
         e.arguments.clear();
@@ -81,7 +88,7 @@ impl Workspace {
     pub(super) fn broadcast_write(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(e) = self.palette() else { return };
         if e.targets.is_empty() {
-            self.tool_error = Some("请勾选至少一个在线目标".into());
+            self.tool_error = Some(i18n::t("请勾选至少一个在线目标").into());
         } else {
             e.broadcast = true;
             e.page = Page::Write;
@@ -98,7 +105,7 @@ impl Workspace {
                     .any(|t| self.tab(t.id, cx).is_none_or(|v| !t.valid(v.read(cx))))
         }) {
             self.cancel_broadcast(
-                "目标已离线、重连或切换终端模式，已停止发送。请重新选择目标。",
+                i18n::t("目标已离线、重连或切换终端模式，已停止发送。请重新选择目标。"),
                 cx,
             );
         }
@@ -144,7 +151,7 @@ impl Workspace {
                 continue;
             };
             let queued = tab.update(cx, |t, cx| {
-                let session = t.session.as_ref().context("终端已关闭")?;
+                let session = t.session.as_ref().context(i18n::t("终端已关闭"))?;
                 if sensitive && let Some(log) = t.output_log.as_ref() {
                     log.pause(true);
                 }
@@ -155,7 +162,7 @@ impl Workspace {
                 cx.spawn(async move |weak, cx| {
                     let ack = result
                         .await
-                        .context("通道已关闭，发送结果未知")
+                        .context(i18n::t("通道已关闭，发送结果未知"))
                         .and_then(|r| r);
                     let _ = weak.update(cx, |t, cx| {
                         if t.generation != generation {
@@ -170,11 +177,11 @@ impl Workspace {
                                     store.truncate(200);
                                 }
                                 let label = if sensitive {
-                                    "敏感命令已提交。若有输出日志，已暂停。"
+                                    i18n::t("敏感命令已提交。若有输出日志，已暂停。")
                                 } else if execute {
-                                    "已提交，执行结果请查看终端"
+                                    i18n::t("已提交，执行结果请查看终端")
                                 } else {
-                                    "已插入，按回车执行"
+                                    i18n::t("已插入，按回车执行")
                                 };
                                 t.terminal_notice(label.to_owned(), cx);
                             }
@@ -192,8 +199,9 @@ impl Workspace {
         }
         if !refused.is_empty() {
             self.cancel_broadcast(
-                &format!(
+                &i18n::fmt!(
                     "以下窗格未入队 {}。请逐项核对其他终端，避免重复执行。",
+                    "Could not queue for panes {}. Check the other terminals before retrying.",
                     refused.join("、")
                 ),
                 cx,
@@ -202,8 +210,9 @@ impl Workspace {
             let e = self.palette().unwrap();
             e.expanded = None;
             e.page = Page::Write;
-            e.note = Some(format!(
+            e.note = Some(i18n::fmt!(
                 "已向 {} 个窗格提交。执行结果请查看各终端。",
+                "Sent to {} panes. Check each terminal for results.",
                 e.targets.len()
             ));
             e.body.update(cx, |f, cx| {
@@ -231,7 +240,7 @@ impl Workspace {
         if command.contains(['\n', '\t']) && !current.mode.bracketed_paste {
             if let Some(t) = self.active(cx) {
                 t.update(cx, |t, cx| {
-                    t.terminal_notice("登录动作需要括号粘贴，已跳过", cx)
+                    t.terminal_notice(i18n::t("登录动作需要括号粘贴，已跳过"), cx)
                 });
             }
             return;
