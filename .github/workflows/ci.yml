@@ -57,7 +57,8 @@ jobs:
       - name: Verify disposable OS credential references on hosted runners
         if: runner.environment == 'github-hosted' && github.event_name != 'pull_request'
         timeout-minutes: 3
-        run: cargo test -p nexterm-session --lib --locked vault::tests:: -- --ignored --nocapture
+        run: |
+          cargo test -p nexterm-session --lib --locked vault::tests:: -- --ignored --nocapture
       - name: Install isolated SSH test fixture
         timeout-minutes: 3
         run: |
