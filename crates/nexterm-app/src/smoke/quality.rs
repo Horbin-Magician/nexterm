@@ -158,19 +158,64 @@ pub(super) async fn echo(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Res
 
 // Measure actual distinct painted scroll positions. Do not count queued
 // wheel events, draws of the same frame or unrelated UI repaints.
-async fn scrolling(tab: &Ui, cx: &mut Cx, out: &Path) -> Result<String> {
+async fn scrolling(ui: &Desk, tab: &Ui, cx: &mut Cx, out: &Path) -> Result<String> {
     tab.update_in(cx, |t, _, _| {
         t.surface.scroll_trace = Some(Vec::with_capacity(4096))
     })?;
+    let point = tab
+        .read_with(cx, |t, _| t.surface.grid)?
+        .ok_or_else(|| anyhow::anyhow!("terminal not painted before scrolling"))?
+        .point(4, 5);
+    let runtime = ui.read_with(cx, |d, _| d.runtime.clone())?;
+    let mut events = Vec::with_capacity(4096);
+    // Keep the input clock independent of the foreground executor and
+    // compositor. One waiting tick at most, never replay a delayed burst.
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<Instant>(1);
     let begin = Instant::now();
     let duration = Duration::from_secs(30);
-    while begin.elapsed() < duration {
-        tab.update_in(cx, |t, _, _| t.send(Input::View(ViewAction::Scroll(2))))?;
-        cx.background_executor()
-            .timer(Duration::from_millis(6))
-            .await;
+    // The Windows async timer can round 8 ms to a ~16 ms timeout.
+    // Use Rust's high resolution thread timer for this synthetic 125 Hz
+    // mouse. Do not change the system clock resolution or spin the CPU.
+    let source = runtime.spawn_blocking(move || {
+        let mut next = begin;
+        let period = Duration::from_millis(8);
+        let mut produced = 0;
+        loop {
+            std::thread::sleep(next.saturating_duration_since(Instant::now()));
+            let at = Instant::now();
+            next += period;
+            if next <= at {
+                next = at + period;
+            }
+            if at >= begin + duration || tx.is_closed() {
+                break;
+            }
+            produced += 1;
+            let _ = tx.try_send(at);
+        }
+        produced
+    });
+    while let Some(tick) = rx.recv().await {
+        let sent = Instant::now();
+        if sent >= begin + duration {
+            break;
+        }
+        super::terminal::wheel(cx, point, 1., gpui::Modifiers::default())?;
+        events.push((tick, sent));
     }
+    let produced = source.await?;
     let trace = tab.update_in(cx, |t, _, _| t.surface.scroll_trace.take().unwrap())?;
+    let delivered = events.len();
+    let mut inputs = String::from("generated_ms\tdispatched_ms\n");
+    for (tick, sent) in events {
+        writeln!(
+            inputs,
+            "{:.3}\t{:.3}",
+            (tick - begin).as_secs_f64() * 1e3,
+            (sent - begin).as_secs_f64() * 1e3
+        )?;
+    }
+    fs::write(out.join("wheel.tsv"), inputs)?;
     let mut previous = begin;
     let mut data = String::from("offset\telapsed_ms\tgap_ms\n");
     let mut max_gap = Duration::ZERO;
@@ -194,7 +239,7 @@ async fn scrolling(tab: &Ui, cx: &mut Cx, out: &Path) -> Result<String> {
     ensure!(count > 0, "no painted scroll frames");
     fs::write(out.join("scroll.tsv"), data)?;
     Ok(format!(
-        "Q03 scroll frames={count} seconds=30 fps={:.2} longest={:.2}ms pass={}",
+        "Q03 scroll frames={count} seconds=30 fps={:.2} longest={:.2}ms pass={} wheel_inputs={delivered}/{produced}",
         count as f64 / 30.,
         max_gap.as_secs_f64() * 1000.,
         count >= 1800
@@ -337,7 +382,7 @@ pub(super) async fn output(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> R
         tab.update_in(cx, |t, w, _| !t.find_open() && t.focus.is_focused(w))?,
         "focus not restored after search"
     );
-    let scroll = scrolling(tab, cx, out).await?;
+    let scroll = scrolling(ui, tab, cx, out).await?;
     fs::write(out.join("scroll.txt"), &scroll)?;
     tab.update_in(cx, |t, _, _| t.send(Input::View(ViewAction::Bottom)))?;
     wait_for(tab, cx, "back at prompt", |t| {
