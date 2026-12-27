@@ -39,7 +39,7 @@
 
 ## M5–M11 功能覆盖
 
-各行首列链接到逐项实测。窗口场景名可传给 `python tests/desktop.py --only`，不含协议、操作系统凭据库和来宾测试。Windows 11 的[首轮完整记录](evidence/0.1.0/windows-x64/440eb8d/README.md)和[1024 × 653 窄窗口复测](evidence/0.1.0/windows-x64/bdceb5b/compact/results.tsv)可分别查看。
+各行首列链接到逐项实测。窗口场景名可传给 `python tests/desktop.py --only`，不含协议、操作系统凭据库和来宾测试。Windows 11 的[首轮完整记录](evidence/0.1.0/windows-x64/440eb8d/README.md)和[1024 × 653 窄窗口复测](evidence/0.1.0/windows-x64/bdceb5b/compact/results.tsv)可分别查看。[65738a7 完整复测](evidence/0.1.0/windows-x64/65738a7/README.md)的 31 组场景均通过，包括 1 与 10 GiB 普通文件。
 
 | 用例 | 窗口场景与其他检查 | 人工复测重点 |
 | --- | --- | --- |
