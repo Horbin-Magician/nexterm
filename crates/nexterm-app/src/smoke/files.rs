@@ -43,7 +43,7 @@ pub(super) async fn run(
     super::run(ui, cx, root, out, true, false).await?;
     let ui = &super::active(ui, cx)?;
     ready(ui, cx).await?;
-    if mode == "--file-check" {
+    if mode != "--file-demo" {
         super::show_files(ui, cx).await?;
     }
     let result = match mode {

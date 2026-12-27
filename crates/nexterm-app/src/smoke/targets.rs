@@ -1,6 +1,6 @@
 //! Native smoke tests only. Read the last painted frame, including the clip
 //! of a virtual list or an anchored menu. Never synthesize an action directly.
-use std::{cell::RefCell, fmt::Write};
+use std::{cell::RefCell, collections::HashMap, fmt::Write, rc::Rc};
 
 use anyhow::{Context as _, Result, ensure};
 use gpui::{prelude::*, *};
@@ -50,13 +50,30 @@ pub(super) struct Frame {
     pub(super) results: std::cell::Cell<Option<(usize, std::time::Instant)>>,
 }
 
-impl Global for Frame {}
+// Windows can paint in either order. Keep hit testing, queue timings and
+// screenshots tied to the window that actually produced the frame.
+#[derive(Default)]
+pub(super) struct Frames(RefCell<HashMap<WindowId, Rc<Frame>>>);
+impl Global for Frames {}
+
+impl Frames {
+    fn for_window(&self, window: &Window) -> Rc<Frame> {
+        let id = window.window_handle().window_id();
+        self.0.borrow_mut().entry(id).or_default().clone()
+    }
+}
+
+impl Frame {
+    pub(super) fn current(window: &Window, cx: &App) -> Rc<Self> {
+        cx.global::<Frames>().for_window(window)
+    }
+}
 
 impl Target {
-    pub(crate) fn results(count: usize, query: &str, cx: &App) -> Self {
+    pub(crate) fn results(count: usize, query: &str, window: &Window, cx: &App) -> Self {
         let matches = cx
-            .try_global::<Frame>()
-            .is_some_and(|frame| frame.expected_query.get() == Some(query));
+            .try_global::<Frames>()
+            .is_some_and(|frames| frames.for_window(window).expected_query.get() == Some(query));
         Self::Results(count, matches)
     }
 }
@@ -68,9 +85,10 @@ pub(crate) fn mark<E: ParentElement>(element: E, target: Target) -> E {
         canvas(
             |_, _, _| (),
             move |bounds, _, window, cx| {
-                let Some(frame) = cx.try_global::<Frame>() else {
+                let Some(frames) = cx.try_global::<Frames>() else {
                     return;
                 };
+                let frame = frames.for_window(window);
                 if let Target::QueueResults(filter, count) = target {
                     if frame.queue.get().is_none_or(|(last, _, _)| last != filter) {
                         frame
@@ -134,7 +152,7 @@ pub(super) fn snapshot(window: &Window, cx: &App) -> Result<String> {
         .flatten()
         .context("no workspace")?;
     let desk = entity.read(cx);
-    let frame = cx.global::<Frame>();
+    let frame = Frame::current(window, cx);
     let view = frame.find(Target::Frame)?;
     ensure!(
         view.size == window.viewport_size(),
@@ -172,7 +190,7 @@ pub(super) fn snapshot(window: &Window, cx: &App) -> Result<String> {
 /// Marker canvases inside a border may be one logical pixel smaller.
 pub(super) fn check_workspace(cx: &mut Cx, files_visible: bool) -> Result<()> {
     cx.update(|window, cx| {
-        let frame = cx.global::<Frame>();
+        let frame = Frame::current(window, cx);
         let size = window.viewport_size().map(f32::from);
         let desk = window
             .root::<Workspace>()
@@ -226,9 +244,45 @@ pub(super) fn check_workspace(cx: &mut Cx, files_visible: bool) -> Result<()> {
     })?
 }
 
+/// Draw the second window last, as on a desktop where it covers the
+/// original. Require independent lock controls in both painted frames.
+pub(super) fn check_locks(cx: &mut Cx) -> Result<()> {
+    fn locked(window: &Window, cx: &App) -> Result<Rc<Frame>> {
+        let frame = Frame::current(window, cx);
+        ensure!(frame.find(Target::Frame)?.size == window.viewport_size());
+        frame.find(Target::Button("guard-stop"))?;
+        ensure!(
+            !frame.hits.borrow().iter().any(|(target, _)| {
+                matches!(
+                    target,
+                    Target::Region("profile-sidebar" | "tab-strip" | "sftp")
+                )
+            }),
+            "workspace visible behind lock"
+        );
+        Ok(frame)
+    }
+    cx.update(|w, cx| {
+        let other = cx
+            .windows()
+            .into_iter()
+            .find(|h| *h != w.window_handle())
+            .context("no second lock window")?;
+        let second = other.update(cx, |_, w, cx| {
+            w.simulate_next_frame(cx);
+            w.draw(cx).clear(cx);
+            locked(w, cx)
+        })??;
+        let first = locked(w, cx)?;
+        ensure!(!Rc::ptr_eq(&first, &second), "shared window hit targets");
+        Ok(())
+    })?
+}
+
 pub(super) fn check_queue(cx: &mut Cx) -> Result<()> {
-    cx.update(|_, cx| {
-        let hits = cx.global::<Frame>().hits.borrow();
+    cx.update(|window, cx| {
+        let frame = Frame::current(window, cx);
+        let hits = frame.hits.borrow();
         let rows = hits
             .iter()
             .filter(|(target, bounds)| {
@@ -242,7 +296,7 @@ pub(super) fn check_queue(cx: &mut Cx) -> Result<()> {
 
 pub(super) fn check_profile(cx: &mut Cx, long_path: bool) -> Result<()> {
     cx.update(|w, cx| {
-        let frame = cx.global::<Frame>();
+        let frame = Frame::current(w, cx);
         let sidebar = frame.find(Target::Region("profile-sidebar"))?;
         let form = frame.find(Target::Region("profile-form"))?;
         let expected = if w.viewport_size().width < px(960.) {
@@ -292,8 +346,8 @@ pub(super) fn check_profile(cx: &mut Cx, long_path: bool) -> Result<()> {
 }
 
 pub(super) fn check_candidate(cx: &mut Cx) -> Result<()> {
-    cx.update(|_, cx| {
-        let candidate = cx.global::<Frame>().find(Target::Profile {
+    cx.update(|window, cx| {
+        let candidate = Frame::current(window, cx).find(Target::Profile {
             selected: false,
             candidate: true,
         })?;
@@ -307,7 +361,7 @@ pub(super) fn check_candidate(cx: &mut Cx) -> Result<()> {
 
 pub(super) fn center(cx: &mut Cx, target: Target) -> Result<Point<Pixels>> {
     cx.update(|window, cx| {
-        let frame = cx.global::<Frame>();
+        let frame = Frame::current(window, cx);
         let bounds = frame.find(target)?;
         let view = frame.find(Target::Frame)?;
         ensure!(

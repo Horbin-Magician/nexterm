@@ -751,14 +751,14 @@ async fn many(ui: &Desk, cx: &mut Cx, out: &Path) -> Result<()> {
         for (case, (query, expected)) in queries.iter().enumerate() {
             cx.update(|w, cx| {
                 ensure!(w.dispatch_keystroke(Keystroke::parse(FIND)?, cx));
-                cx.global::<Frame>().expected_query.set(Some(query));
-                cx.global::<Frame>().results.set(None);
+                Frame::current(w, cx).expected_query.set(Some(query));
+                Frame::current(w, cx).results.set(None);
                 Ok::<_, anyhow::Error>(())
             })??;
             let start = Instant::now();
             super::type_now(cx, query)?;
             let (count, painted) = loop {
-                if let Some(sample) = cx.update(|_, cx| cx.global::<Frame>().results.get())? {
+                if let Some(sample) = cx.update(|w, cx| Frame::current(w, cx).results.get())? {
                     break sample;
                 }
                 ensure!(start.elapsed() < Duration::from_secs(3), "no results frame");

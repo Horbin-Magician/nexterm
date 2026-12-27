@@ -282,7 +282,12 @@ impl Workspace {
             })
             .child(list)
             .child(self.sidebar_footer(w, cx))
-            .map(smoke_target!(results(count, p.search.read(cx).text(), cx)))
+            .map(smoke_target!(results(
+                count,
+                p.search.read(cx).text(),
+                w,
+                cx
+            )))
     }
 
     fn sidebar_footer(&self, w: &Window, cx: &mut Context<Self>) -> Div {

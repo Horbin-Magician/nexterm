@@ -773,6 +773,7 @@ pub(super) async fn lock(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Res
     settle(cx).await;
     ensure!(all(cx, true)?);
     capture(cx, out, "locked.png").await?;
+    targets::check_locks(cx)?;
     text(cx, "echo never-submit").await?;
     press(cx, "enter").await?;
     cx.background_executor()

@@ -115,7 +115,7 @@ pub fn start(window: &Window, cx: &mut Context<Workspace>) {
     let mode = mode.to_string_lossy().into_owned();
     let root = std::path::PathBuf::from(root);
     let output = std::path::PathBuf::from(output);
-    cx.set_global(targets::Frame::default());
+    cx.set_global(targets::Frames::default());
     cx.spawn_in(window, async move |ui, cx| {
         if std::env::var_os("NEXTERM_SMOKE_COMPACT").is_some()
             && background_run()

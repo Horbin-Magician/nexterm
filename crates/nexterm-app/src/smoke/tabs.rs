@@ -1062,7 +1062,7 @@ async fn lists(desk: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<Stri
                         break paint;
                     }
                 } else if let Some((filter, count, paint)) =
-                    cx.update(|_, cx| cx.global::<Frame>().queue.get())?
+                    cx.update(|w, cx| Frame::current(w, cx).queue.get())?
                     && paint >= start
                     && filter == (index + 1) % 5
                 {
