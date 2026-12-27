@@ -785,6 +785,32 @@ async fn keyboard_form(ui: &Desk, cx: &mut Cx, port: &str, out: &Path) -> Result
     })?);
     capture(cx, out, "missing-key.png").await?;
     super::targets::center(cx, Target::Error("profile"))?;
+    super::targets::check_profile(cx, false)?;
+    // The path is synthetic and is never opened, saved or sent to SSH.
+    let fake = format!("{}id_ed25519", "本机构建/项目 资料/".repeat(9));
+    ui.update_in(cx, |d, _, cx| {
+        d.profiles.editor.identity = Some(fake.clone().into());
+        d.profiles.error = None;
+        cx.notify();
+    })?;
+    for (width, height) in [
+        (959., 623.),
+        (960., 624.),
+        (1120., 700.),
+        (1920., 1080.),
+        (760., 550.),
+    ] {
+        cx.update(|w, _| w.resize(size(px(width), px(height))))?;
+        capture(cx, out, &format!("form-{width}.png")).await?;
+        super::targets::check_profile(cx, true)?;
+        ensure!(ui.update_in(cx, |d, w, _| d.profiles.controls.active(w)
+            == Some(Area::Identity)
+            && d.profiles.editor.identity.as_deref() == Some(Path::new(&fake)))?);
+    }
+    ui.update_in(cx, |d, _, cx| {
+        d.profiles.editor.identity = None;
+        cx.notify();
+    })?;
     press(cx, "shift-tab").await?;
     press(cx, "left").await?;
     press(cx, "shift-tab").await?;

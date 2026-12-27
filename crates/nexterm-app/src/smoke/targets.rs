@@ -234,6 +234,57 @@ pub(super) fn check_queue(cx: &mut Cx) -> Result<()> {
     })?
 }
 
+pub(super) fn check_profile(cx: &mut Cx, long_path: bool) -> Result<()> {
+    cx.update(|w, cx| {
+        let frame = cx.global::<Frame>();
+        let sidebar = frame.find(Target::Region("profile-sidebar"))?;
+        let form = frame.find(Target::Region("profile-form"))?;
+        let expected = if w.viewport_size().width < px(960.) {
+            232.
+        } else {
+            264.
+        };
+        ensure!(
+            (sidebar.size.width - px(expected)).abs() <= px(1.),
+            "sidebar width {sidebar:?}"
+        );
+        ensure!(form.size.width <= px(532.) && form.left() >= sidebar.right() + px(20.));
+        let save = frame.find(Target::Button("save-profile"))?;
+        let connect = frame.find(Target::Button("connect"))?;
+        let picker = frame.find(Target::Button("choose-key"))?;
+        ensure!(
+            save.size.height == px(32.)
+                && connect.size.height == px(32.)
+                && save.right() < connect.left()
+                && connect.right() <= form.right(),
+            "profile actions clipped or overlapping"
+        );
+        ensure!(
+            picker.size.height == px(32.) && picker.bottom() < save.top(),
+            "key picker outside scroll viewport"
+        );
+        if long_path {
+            let path = frame.find(Target::Region("key-path"))?;
+            ensure!(
+                path.top() > picker.bottom()
+                    && path.bottom() < save.top()
+                    && path.size.height >= px(32.),
+                "long identity not readable: {path:?}"
+            );
+        } else {
+            let secret = frame.find(Target::Field {
+                index: 6,
+                focused: false,
+            })?;
+            ensure!(
+                secret.size.height >= px(34.),
+                "credential input clipped {secret:?}"
+            );
+        }
+        Ok(())
+    })?
+}
+
 pub(super) fn check_candidate(cx: &mut Cx) -> Result<()> {
     cx.update(|_, cx| {
         let candidate = cx.global::<Frame>().find(Target::Profile {

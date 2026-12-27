@@ -83,8 +83,9 @@ impl Workspace {
         col()
             .w_full()
             .max_w(px(metrics::FORM_WIDTH + 12.))
+            .map(smoke_target!(Region("profile-form")))
             .h_full()
-            .max_h(px(if compact { 516. } else { 568. }))
+            .max_h(px(if compact { 532. } else { 568. }))
             .line_height(px(18.))
             .child(self.form_title(compact, w, cx))
             .child(settings)
@@ -217,6 +218,7 @@ impl Workspace {
                     div()
                         .text_color(rgb(SUBTLE))
                         .text_size(px(metrics::META))
+                        .map(smoke_target!(Region("key-path")))
                         .child(path),
                 )
             })

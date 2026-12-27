@@ -569,6 +569,7 @@ impl Workspace {
                 match result {
                     Ok(Some(paths)) => {
                         ui.profiles.editor.identity = paths.into_iter().next();
+                        ui.profiles.reveal(Slot::Identity);
                         ui.profiles
                             .editor
                             .clear_secret(Some("私钥文件已更改，口令已清空"), cx);

@@ -171,6 +171,7 @@ impl Workspace {
         }
         col()
             .w(px(metrics::sidebar_width(w.viewport_size().width.into())))
+            .map(smoke_target!(Region("profile-sidebar")))
             .flex_shrink_0()
             .h_full()
             .bg(rgb(PANEL))

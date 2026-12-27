@@ -116,14 +116,31 @@ impl Profiles {
     }
 
     pub(super) fn observe_controls(&self, w: &mut Window, cx: &mut Context<Workspace>) {
-        for slot in [
+        let fields = [
             Slot::Name,
             Slot::Group,
             Slot::Host,
             Slot::Port,
             Slot::User,
             Slot::Secret,
-        ] {
+        ];
+        let mut previous = w.viewport_size();
+        cx.observe_window_bounds(w, move |d, w, cx| {
+            let size = w.viewport_size();
+            if std::mem::replace(&mut previous, size) == size || !d.in_profiles() {
+                return;
+            }
+            let p = &d.profiles;
+            if let Some(slot) = fields.iter().find(|slot| p.at(**slot, cx).is_focused(w)) {
+                p.reveal(*slot);
+            } else if p.controls.handle(Area::Identity).is_focused(w) {
+                p.reveal(Slot::Identity);
+            } else if p.controls.handle(Area::Auth).is_focused(w) {
+                p.controls.scroll.scroll_to_item(3);
+            }
+        })
+        .detach();
+        for slot in fields {
             cx.on_focus(&self.at(slot, cx), w, move |d, _, cx| {
                 d.profiles.reveal(slot);
                 cx.notify();
@@ -148,7 +165,7 @@ impl Profiles {
         }
     }
 
-    fn reveal(&self, slot: Slot) {
+    pub(super) fn reveal(&self, slot: Slot) {
         self.controls
             .scroll
             .scroll_to_item(slot.row(self.editor.method == Method::Key));
