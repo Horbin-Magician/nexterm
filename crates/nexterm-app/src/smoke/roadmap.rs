@@ -734,14 +734,41 @@ pub(super) async fn config(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> R
 }
 
 pub(super) async fn lock(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
-    use super::until_root;
+    use super::{Ui, files::pick, until_root};
     use std::time::Duration;
+    use tokio::sync::oneshot;
+
+    async fn delayed_choice(
+        tab: &Ui,
+        cx: &mut Cx,
+        path: &Path,
+        download: Option<&str>,
+    ) -> Result<oneshot::Sender<()>> {
+        let (tx, rx) = oneshot::channel();
+        tab.update_in(cx, |t, _, _| t.files.test_picker_wait = Some(rx))?;
+        pick(tab, cx, Some(path.to_owned()), download).await?;
+        ensure!(tab.read_with(cx, |t, _| t.files.picking)?);
+        Ok(tx)
+    }
+
+    async fn reject_stale_choice(tab: &Ui, cx: &mut Cx, tx: oneshot::Sender<()>) -> Result<()> {
+        ensure!(tx.send(()).is_ok(), "missing pending choice");
+        until(tab, cx, "picker completion", |t| !t.files.picking).await?;
+        ensure!(
+            tab.read_with(cx, |t, _| t.files.rows().next().is_none())?,
+            "stale picker started a transfer"
+        );
+        ensure!(tab.read_with(cx, |t, _| t.files.error.as_deref()
+            == Some("锁定后需重新选择文件"))?);
+        Ok(())
+    }
     run(ui, cx, root, out, true, false).await?;
     let tab = &active(ui, cx)?;
     until(tab, cx, "lock ready", |t| {
-        t.phase == Phase::Live && t.frame.is_some()
+        t.phase == Phase::Live && t.frame.is_some() && t.files.directory.is_some()
     })
     .await?;
+    super::show_files(tab, cx).await?;
     let mac = cfg!(target_os = "macos");
     press(cx, if mac { "cmd-shift-n" } else { "ctrl-shift-n" }).await?;
     cx.background_executor()
@@ -766,6 +793,9 @@ pub(super) async fn lock(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Res
     ensure!(all(cx, false)?);
     let key = if mac { "cmd-shift-k" } else { "ctrl-shift-k" };
     let pass = "disposable-passphrase";
+    let upload = root.join("before-lock.txt");
+    fs::write(&upload, "only after a fresh selection")?;
+    let pending_upload = delayed_choice(tab, cx, &upload, None).await?;
     press(cx, key).await?;
     text(cx, pass).await?;
     press(cx, "tab").await?;
@@ -776,6 +806,7 @@ pub(super) async fn lock(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Res
     ensure!(all(cx, true)?);
     capture(cx, out, "locked.png").await?;
     targets::check_locks(cx)?;
+    reject_stale_choice(tab, cx, pending_upload).await?;
     text(cx, "echo never-submit").await?;
     press(cx, "enter").await?;
     cx.background_executor()
@@ -787,12 +818,25 @@ pub(super) async fn lock(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Res
     until_root(ui, cx, "unlocked", |d| !d.locked).await?;
     settle(cx).await;
     ensure!(all(cx, false)?);
+    targets::click(cx, targets::Target::Button("dismiss-file-error")).await?;
+    let download = root.join("after-unlock.txt");
+    let pending_download = delayed_choice(tab, cx, &download, Some("欢迎.txt")).await?;
     ui.read_with(cx, |d, cx| d.simulate_idle(cx))?;
     until_root(ui, cx, "idle lock", |d| d.locked).await?;
     ensure!(all(cx, true)?);
     text(cx, pass).await?;
     press(cx, "enter").await?;
     until_root(ui, cx, "unlocked again", |d| !d.locked).await?;
+    reject_stale_choice(tab, cx, pending_download).await?;
+    targets::click(cx, targets::Target::Button("dismiss-file-error")).await?;
+    let remote = root.join("remote/before-lock.txt");
+    ensure!(!download.exists() && !remote.exists());
+    pick(tab, cx, Some(upload.clone()), None).await?;
+    until(tab, cx, "fresh upload", |t| {
+        !t.files.busy() && remote.is_file()
+    })
+    .await?;
+    ensure!(fs::read(remote)? == fs::read(upload)?);
     text(cx, "echo same-tab").await?;
     press(cx, "enter").await?;
     until(tab, cx, "same session", |t| {
@@ -804,7 +848,7 @@ pub(super) async fn lock(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Res
     .await?;
     fs::write(
         root.join("m7-lock.passed"),
-        "Manual and idle lock across two windows, wrong passphrase, no PTY input while locked, original session retained",
+        "Manual and idle lock across two windows, delayed picker returns ignored during and after lock, fresh upload, wrong passphrase, no PTY input while locked, original session retained",
     )?;
     Ok(())
 }

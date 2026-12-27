@@ -316,6 +316,7 @@ impl Tab {
                 Button::icon("dismiss-file-error", "close")
                     .focused(self.files.tool_focused(Tool::DismissError))
                     .on_click(self.tool_click(Tool::DismissError, cx))
+                    .map(smoke_target!(Button("dismiss-file-error")))
                     .tooltip(hint(i18n::t("关闭目录错误"))),
             )
     }

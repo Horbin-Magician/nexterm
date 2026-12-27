@@ -1645,6 +1645,7 @@ pub(super) static EN: &[(&str, &str)] = &[
     ("重连后仍需核对文件任务，未确认的传输不会自动重试。", "Check file tasks after reconnecting. Unconfirmed transfers never retry automatically."),
     ("链接或特殊项", "Link or special file"),
     ("锁定", "Lock"),
+    ("锁定后需重新选择文件", "Selection expired on lock."),
     ("锁定所有窗口", "Lock all windows"),
     ("错误详情", "Error details"),
     ("长时间运行的命令已结束", "Long-running command finished"),

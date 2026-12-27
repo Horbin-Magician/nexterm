@@ -353,6 +353,8 @@ Host lab
                 assert not (root / "events").exists()
                 assert (root / "known_hosts").read_bytes() == known_hosts
             if args.suite == "m7-lock":
+                assert not (root / "after-unlock.txt").exists()
+                assert (root / "remote/before-lock.txt").read_bytes() == b"only after a fresh selection"
                 events = (root / "events").read_text().splitlines()
                 assert events.count("authenticated") == events.count("shell") == 1, events
                 assert "unexpected-input" not in events

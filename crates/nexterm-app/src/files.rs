@@ -26,7 +26,10 @@ use nexterm_session::{
     validate_local_name,
 };
 
-use crate::tab::{Page, Phase, Tab};
+use crate::{
+    tab::{Page, Phase, Tab},
+    workspace::lock,
+};
 use editor::Editor;
 use navigation::{History, Route};
 pub(crate) use transfer::Status;
@@ -56,6 +59,8 @@ pub struct Explorer {
     pub(crate) picking: bool,
     #[cfg(feature = "ui-smoke")]
     pub(crate) test_picker: Option<Option<Vec<PathBuf>>>,
+    #[cfg(feature = "ui-smoke")]
+    pub(crate) test_picker_wait: Option<tokio::sync::oneshot::Receiver<()>>,
     pub error: Option<String>,
 }
 
@@ -587,6 +592,9 @@ impl Tab {
         if !self.files_available() {
             return;
         }
+        let Some(epoch) = lock::unlocked_epoch(cx) else {
+            return;
+        };
         let generation = self.generation;
         let Some(from_dir) = self.files.directory.as_ref().map(|d| d.id) else {
             return;
@@ -595,6 +603,8 @@ impl Tab {
         cx.notify();
         #[cfg(feature = "ui-smoke")]
         let preset = self.files.test_picker.take();
+        #[cfg(feature = "ui-smoke")]
+        let wait = self.files.test_picker_wait.take();
         #[cfg(not(feature = "ui-smoke"))]
         let preset: Option<Option<Vec<PathBuf>>> = None;
         let open = (preset.is_none() && download.is_none()).then(|| {
@@ -613,6 +623,10 @@ impl Tab {
         });
         cx.spawn_in(window, async move |this, cx| {
             let path = if let Some(path) = preset {
+                #[cfg(feature = "ui-smoke")]
+                if let Some(wait) = wait {
+                    let _ = wait.await;
+                }
                 Ok(path)
             } else if let Some(open) = open {
                 open.await
@@ -638,13 +652,13 @@ impl Tab {
                 {
                     return;
                 }
-                let result = path.and_then(|path| {
-                    if let Some(local) = path {
-                        ui.transfer_selection(local, download)
-                    } else {
-                        Ok(())
-                    }
-                });
+                let current = lock::unlocked_epoch(cx) == Some(epoch);
+                let result = match path {
+                    Ok(None) => Ok(()),
+                    _ if !current => Err(anyhow::anyhow!(i18n::t("锁定后需重新选择文件"))),
+                    Ok(Some(local)) => ui.transfer_selection(local, download),
+                    Err(e) => Err(e),
+                };
                 if let Some(dir) = ui.files.refresh_after_listing.take()
                     && ui.files.path() == dir
                 {
@@ -653,7 +667,7 @@ impl Tab {
                 if let Err(e) = result {
                     ui.files.error = Some(e.to_string());
                 }
-                if ui.foreground {
+                if current && ui.foreground {
                     ui.focus.focus(window, cx);
                 }
                 cx.notify();

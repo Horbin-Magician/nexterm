@@ -33,6 +33,7 @@ struct Guard {
     timeout: Option<Duration>,
     last: Cell<Instant>,
     locked: bool,
+    unlock_epoch: u64,
     checking: bool,
     attempts: u32,
     not_before: Instant,
@@ -57,6 +58,13 @@ pub(crate) fn active(cx: &App) -> bool {
     cx.try_global::<Guard>().is_some_and(|g| g.locked)
 }
 
+// A native dialog can remain open while a different window locks and
+// unlocks the application. Only accept a choice from the same interval.
+pub(crate) fn unlocked_epoch(cx: &App) -> Option<u64> {
+    let state = cx.global::<Guard>();
+    (!state.locked && !state.expired()).then_some(state.unlock_epoch)
+}
+
 pub(in crate::workspace) struct Setup {
     first: Entity<Field>,
     confirm: Entity<Field>,
@@ -70,6 +78,7 @@ impl Workspace {
                 timeout: None,
                 last: Cell::new(Instant::now()),
                 locked: false,
+                unlock_epoch: 0,
                 checking: false,
                 attempts: 0,
                 not_before: Instant::now(),
@@ -237,6 +246,7 @@ impl Workspace {
                 state.checking = false;
                 if success {
                     state.locked = false;
+                    state.unlock_epoch += 1;
                     state.attempts = 0;
                     state.last.set(Instant::now());
                     if disable {
