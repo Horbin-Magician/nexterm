@@ -1,0 +1,425 @@
+//! The window owns the profile book and the tab order. PTY and SFTP
+//! callbacks capture a weak Tab entity, never the selected index.
+mod bar;
+mod closing;
+pub(crate) mod queue;
+
+use anyhow::{Context as _, Result, ensure};
+use directories::ProjectDirs;
+use gpui::{prelude::*, *};
+use nexterm_session::{Trust, profile::Method};
+use std::path::PathBuf;
+use tokio::runtime::Handle;
+
+use crate::{
+    profiles::{Navigation, Profiles},
+    tab::{Login, Tab, TabEvent, TabId, Target},
+    ui::*,
+};
+use closing::Confirmation;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pane {
+    Profiles,
+    Terminal,
+    Queue,
+}
+
+pub struct Workspace {
+    pub(super) runtime: Handle,
+    pub(super) directory: Option<PathBuf>,
+    pub(super) profiles: Profiles,
+    pub(crate) tabs: Vec<Entity<Tab>>,
+    pub(crate) pane: Pane,
+    pub(crate) selected: Option<TabId>,
+    pub(crate) confirmation: Option<Confirmation>,
+    pub(super) navigation_id: u64,
+    queue_return: Pane,
+    queue_scroll: UniformListScrollHandle,
+    filter: queue::Filter,
+    next_tab: u64,
+    root_focus: FocusHandle,
+    resume_search: bool,
+    quitting: bool,
+}
+
+impl Workspace {
+    pub fn new(runtime: Handle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let directory = ProjectDirs::from("", "", "Nexterm").map(|p| p.config_dir().to_owned());
+        #[cfg(feature = "ui-smoke")]
+        let directory = crate::smoke::test_directory().or(directory);
+        let mut view = Self {
+            runtime,
+            directory,
+            profiles: Profiles::new(cx),
+            tabs: Vec::new(),
+            pane: Pane::Profiles,
+            selected: None,
+            confirmation: None,
+            navigation_id: 0,
+            queue_return: Pane::Profiles,
+            queue_scroll: UniformListScrollHandle::default(),
+            filter: queue::Filter::All,
+            next_tab: 1,
+            root_focus: cx.focus_handle(),
+            resume_search: false,
+            quitting: false,
+        };
+        view.focus_editor(window, cx);
+        view.sync_profiles(None, window, cx);
+        let weak = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            weak.update(cx, |ui, cx| ui.window_close(window, cx))
+                .unwrap_or(true)
+        });
+        #[cfg(feature = "ui-smoke")]
+        crate::smoke::start(window, cx);
+        view
+    }
+
+    pub(crate) fn tab(&self, id: TabId, cx: &App) -> Option<&Entity<Tab>> {
+        self.tabs.iter().find(|tab| tab.read(cx).id == id)
+    }
+
+    pub(crate) fn active(&self, cx: &App) -> Option<&Entity<Tab>> {
+        self.tab(self.selected?, cx)
+    }
+
+    fn blocked(&self) -> bool {
+        self.confirmation.is_some() || self.quitting
+    }
+
+    pub(super) fn in_profiles(&self) -> bool {
+        self.pane == Pane::Profiles
+    }
+
+    fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigation_id += 1;
+        match self.pane {
+            Pane::Terminal => {
+                if let Some(tab) = self.active(cx) {
+                    tab.update(cx, |t, cx| t.set_foreground(false, window, cx));
+                }
+            }
+            Pane::Profiles => {
+                self.resume_search = self
+                    .profiles
+                    .search
+                    .read(cx)
+                    .clone_focus()
+                    .is_focused(window);
+                self.profiles.editor.clear_secret(cx);
+                self.profiles.pending = None;
+            }
+            Pane::Queue => {}
+        }
+    }
+
+    fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.blocked() {
+            self.root_focus.focus(window, cx);
+            return;
+        }
+        if self.tabs.is_empty() {
+            self.pane = Pane::Profiles;
+        }
+        match self.pane {
+            Pane::Terminal => {
+                if let Some(tab) = self.active(cx) {
+                    tab.update(cx, |t, cx| t.set_foreground(true, window, cx));
+                }
+            }
+            Pane::Profiles if self.resume_search => self
+                .profiles
+                .search
+                .read(cx)
+                .clone_focus()
+                .focus(window, cx),
+            Pane::Profiles => self.focus_editor(window, cx),
+            Pane::Queue => self.root_focus.focus(window, cx),
+        }
+        // Replace the old tab's focus tree and native input handler together.
+        window.refresh();
+        cx.notify();
+    }
+
+    pub(crate) fn select_tab(&mut self, id: TabId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.blocked() || self.tab(id, cx).is_none() {
+            return;
+        }
+        if self.pane == Pane::Terminal && self.selected == Some(id) {
+            return;
+        }
+        self.leave(window, cx);
+        self.selected = Some(id);
+        self.pane = Pane::Terminal;
+        self.restore(window, cx);
+    }
+
+    pub(super) fn show_profiles(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.blocked() || self.in_profiles() {
+            return;
+        }
+        self.leave(window, cx);
+        self.pane = Pane::Profiles;
+        self.restore(window, cx);
+    }
+
+    pub(super) fn show_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.selected {
+            self.select_tab(id, window, cx);
+        }
+    }
+
+    pub(super) fn reconnect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.blocked() {
+            return;
+        }
+        self.show_terminal(window, cx);
+        if let Some(tab) = self.active(cx) {
+            tab.update(cx, |t, cx| t.reconnect(window, cx));
+        }
+    }
+
+    pub(crate) fn toggle_queue(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.blocked() || self.tabs.is_empty() {
+            return;
+        }
+        self.leave(window, cx);
+        if self.pane == Pane::Queue {
+            self.pane = self.queue_return;
+        } else {
+            self.queue_return = self.pane;
+            self.filter = queue::Filter::All;
+            self.pane = Pane::Queue;
+        }
+        self.restore(window, cx);
+    }
+
+    fn form_login(&self, cx: &mut Context<Self>) -> Result<Login> {
+        let profile = self.profiles.editor.profile(cx)?;
+        let file = self
+            .directory
+            .as_ref()
+            .context("找不到用户配置目录")?
+            .join("known_hosts");
+        let secret = self.profiles.editor.secret.update(cx, |f, cx| f.take(cx));
+        ensure!(
+            profile.auth != Method::Password || !secret.is_empty(),
+            "请输入密码"
+        );
+        Ok(Login {
+            target: Target {
+                ask_secret: profile.auth == Method::Password || !secret.is_empty(),
+                profile,
+                trust: Trust::KnownHosts(file),
+            },
+            secret,
+        })
+    }
+
+    pub(super) fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.in_profiles()
+            || self.blocked()
+            || self.profiles.busy
+            || self.profiles.pending.is_some()
+        {
+            return;
+        }
+        self.profiles.error = None;
+        self.profiles.notice = None;
+        match self.form_login(cx) {
+            Err(err) => {
+                self.profiles.error = Some(err.to_string());
+                self.focus_editor(window, cx);
+            }
+            Ok(login) => self.start_login(login, window, cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn start_login(
+        &mut self,
+        login: Login,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.blocked() {
+            return;
+        }
+        let id = TabId(self.next_tab);
+        self.next_tab += 1;
+        let runtime = self.runtime.clone();
+        let tab = cx.new(|cx| Tab::new(id, runtime, login.target, window, cx));
+        cx.subscribe_in(&tab, window, Self::lifecycle).detach();
+        // A PTY frame normally only invalidates the terminal. Rebuild the tab
+        // strip on metadata changes, and the queue while it is visible.
+        let mut badge = tab.read(cx).badge();
+        cx.observe(&tab, move |ui, tab, cx| {
+            let current = tab.read(cx).badge();
+            if current != badge || ui.pane == Pane::Queue || ui.confirmation.is_some() {
+                badge = current;
+                cx.notify();
+            }
+        })
+        .detach();
+        self.tabs.push(tab.clone());
+        self.select_tab(id, window, cx);
+        tab.update(cx, |t, cx| t.start_login(login.secret, false, window, cx));
+        cx.notify();
+    }
+
+    fn lifecycle(
+        &mut self,
+        tab: &Entity<Tab>,
+        event: &TabEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = tab.read(cx).id;
+        if self.tab(id, cx).is_none() {
+            return;
+        }
+        match event {
+            TabEvent::FirstLoginFailed(error) => {
+                // A background failure belongs to its own tab. It cannot
+                // replace a different form, focus, or in-progress login.
+                if self.pane == Pane::Terminal && self.selected == Some(id) && !self.blocked() {
+                    self.resume_search = false;
+                    self.show_profiles(window, cx);
+                    self.profiles.error = error.clone();
+                    self.forget(id, window, cx);
+                }
+            }
+            TabEvent::Remove => self.forget(id, window, cx),
+            TabEvent::Retain => {
+                // The badge and queue signal a background cleanup problem.
+                // Only interrupt a window close, never another shell's input.
+                if self.quitting {
+                    self.quitting = false;
+                    self.select_tab(id, window, cx);
+                    self.restore(window, cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    fn forget(&mut self, id: TabId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.tabs.iter().position(|t| t.read(cx).id == id) else {
+            return;
+        };
+        let selected = self.selected == Some(id);
+        self.tabs
+            .remove(index)
+            .update(cx, |t, cx| t.set_foreground(false, window, cx));
+        if selected {
+            self.selected = self
+                .tabs
+                .get(index)
+                .or_else(|| self.tabs.last())
+                .map(|t| t.read(cx).id);
+        }
+        if self.tabs.is_empty() && self.quitting {
+            self.save_filter(cx);
+            window.remove_window();
+        } else if self.tabs.is_empty() || (selected && self.pane == Pane::Terminal) {
+            self.restore(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn profile_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.in_profiles() || self.blocked() || event.prefer_character_input {
+            return;
+        }
+        let mods = event.keystroke.modifiers;
+        let command = if cfg!(target_os = "macos") {
+            mods.platform
+        } else {
+            mods.control
+        };
+        let name = event.keystroke.key.as_str();
+        if command && mods.shift && !mods.alt && name == "r" && self.selected.is_some() {
+            self.reconnect(window, cx);
+        } else {
+            let searching = self
+                .profiles
+                .search
+                .read(cx)
+                .clone_focus()
+                .is_focused(window);
+            match name {
+                "escape" if self.profiles.pending.is_some() => {
+                    self.profiles.pending = None;
+                    cx.notify();
+                }
+                "escape" if searching && !self.profiles.search.read(cx).text().is_empty() => {
+                    self.profiles.clear_search(cx)
+                }
+                "escape" if self.selected.is_some() => self.show_terminal(window, cx),
+                "s" if command => self.save_profile(window, cx),
+                "n" if command => self.navigate(Navigation::New, window, cx),
+                "f" if command => {
+                    self.profiles.reset_results();
+                    self.profiles.search.update(cx, |field, cx| {
+                        field.clone_focus().focus(window, cx);
+                        field.select_all(cx);
+                    });
+                }
+                "enter" if self.profiles.pending.is_some() => {}
+                "up" | "down" if searching => {
+                    self.profiles
+                        .move_highlight(if name == "up" { -1 } else { 1 }, cx);
+                    cx.notify();
+                }
+                "enter" if searching => {
+                    if let Some(id) = self.profiles.move_highlight(0, cx) {
+                        self.navigate(Navigation::Select(id), window, cx);
+                    }
+                }
+                "enter" => self.submit(window, cx),
+                _ => return,
+            }
+        }
+        cx.stop_propagation();
+        window.prevent_default();
+    }
+}
+
+impl Render for Workspace {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let root = col()
+            .relative()
+            .size_full()
+            .track_focus(&self.root_focus)
+            .bg(rgb(BG))
+            .text_color(rgb(TEXT))
+            .text_size(px(13.))
+            .capture_key_down(cx.listener(Self::shortcut))
+            .on_key_down(cx.listener(Self::profile_key))
+            .when(!self.tabs.is_empty(), |s| s.child(self.tab_bar(window, cx)));
+        let body = div().flex_1().min_h_0().min_w_0().overflow_hidden();
+        let body = match self.pane {
+            Pane::Profiles => body.child(self.profiles_view(window, cx)),
+            Pane::Queue => body.child(self.queue_view(window, cx)),
+            Pane::Terminal => body.children(self.active(cx).cloned()),
+        };
+        root.child(body)
+            .when_some(self.confirmation, |s, request| {
+                s.child(self.close_dialog(request, cx))
+            })
+            .when(self.quitting, |s| {
+                s.child(
+                    col()
+                        .absolute()
+                        .inset_0()
+                        .occlude()
+                        .bg(rgba(0x0b111bd9))
+                        .items_center()
+                        .justify_center()
+                        .child("正在清理临时文件并关闭连接…"),
+                )
+            })
+    }
+}

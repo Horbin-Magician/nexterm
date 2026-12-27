@@ -1,0 +1,8 @@
+/target/
+/dist/
+/.local/
+.env
+.DS_Store
+*.pdb
+*.log
+__pycache__/

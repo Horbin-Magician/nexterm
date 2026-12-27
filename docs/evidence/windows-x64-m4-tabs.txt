@@ -1,0 +1,84 @@
+Nexterm M4 | 2026-12-27 | Windows 11 x64 (10.0.26300) | Rust 1.101.0 MSVC | GPUI 0.3.0
+Local Windows native GPUI. Input and picker results supplied by the ui-smoke test driver.
+SSH servers: disposable AsyncSSH loopback fixtures and an isolated Linux OpenSSH guest.
+macOS arm64: dependency resolution only. No macOS build or device validation.
+
+*** tests/m4.py
+Five tabs on two hosts, duplicates, keyboard/mouse switching, isolated focus and input, parallel FIFO, targeted cancellation/retry, guarded close, idle and busy reconnect without replay, rejected late events.
+Tokio tasks before login: 0, after 20 individual open/close cycles: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+SHA-256 host 1  c64b79e7a435d44f1f434c104cc6c3afb608a680c499535caec8cd06db5be4f6
+SHA-256 host 2  ffb2d48d446a6eb9a90781adb0d8351336e347c967d83c0a36ec085bc2e7b50e
+Server denied cleanup during close. The retained tab reported the exact staging file, survived Clear and required a second confirmation.
+Host 1 {'connection': 27, 'begin_auth': 27, 'authenticated': 27, 'shell': 27, 'sftp': 27, 'resized': 33, 'disconnected': 27}
+Host 2 {'connection': 2, 'begin_auth': 2, 'authenticated': 2, 'shell': 2, 'sftp': 2, 'resized': 2, 'disconnected': 2}
+Window close drained two active and two waiting transfers across both hosts.
+Search and group collapse restored in another process. No tabs reopened.
+
+*** tests/m4.py --linux
+Linux OpenSSH: two logins to the same profile, isolated shell variables, working directories and SFTP directories, both round trips matched server SHA-256.
+OpenSSH tab 1 SHA-256 8446db00f3cf1092962cad8f9912f22d287e70ed5b92c54681741d7d5cf61131
+OpenSSH tab 2 SHA-256 ed2d165d100f48b2890808102b3f6026e3d024e39b63aecaff5c1791268cf100
+
+*** tests/m4.py --bench
+idle n=100 p50=25.5ms p95=31.7ms max=33.5ms
+two-uploads n=100 p50=25.0ms p95=30.4ms max=40.9ms
+100 samples per phase, from GPUI text entry to the rendered frame containing the reply.
+Companion file: windows-x64-m4-latency.tsv
+
+*** Local build and regression checks
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo clippy --workspace --all-targets --all-features --locked --offline -- -D warnings
+cargo test --workspace --locked --offline
+cargo test --workspace --all-features --locked --offline
+49 passed per build; 24 protocol tests run separately in tests/m0.py.
+cargo build --release --workspace --locked --offline --jobs 3
+cargo tree -p nexterm-app --locked --offline --target aarch64-apple-darwin
+
+*** Windows regression output (selected lines)
+*** tests/m0.py
+PTY echoed during upload in 15.227ms
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.60s
+*** tests/m0.py --gui
+PASS: 1 SSH connection, 1 authentication, concurrent PTY + SFTP
+SHA-256: 91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938
+*** tests/m1.py --demo-check
+PASS: local demo profile, Enter, exit and reconnect
+*** tests/m1.py
+PASS: persistent profiles, validation, secret isolation and reconnect
+Server counts: {'connection': 9, 'begin_auth': 8, 'authenticated': 7, 'shell': 7, 'sftp': 7, 'resized': 3, 'single-command': 1, 'disconnected': 9}
+*** tests/m2.py
+PASS: composition, selection, paste, zoom, history, offline review
+PTY 93x24 -> 75x20, offline copy OK
+*** tests/m2.py --linux
+PASS: OpenSSH PTY 93x24
+PASS: Shift drag copied CJK, normal click moved Vim cursor, arrow advanced by two cells
+PASS: OpenSSH PTY 71x20
+PASS: Vim edit and SFTP file
+PASS: less pages, wheel and search
+PASS: OpenSSH PTY 74x21
+PASS: OpenSSH PTY 112x21
+PASS: OpenSSH PTY 105x20
+PASS: Vim saved exact UTF-8, SFTP verified, less and top interactive
+Vim + less + top verified via a single SSH session
+*** tests/m3.py
+0 B SHA-256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+8 MiB SHA-256 0a9a625a262c90325dfd3da14eb444b87e8f356bfe1c6ca558632cb27a72c679
+PASS: Navigation, cancelled picker, concurrent PTY, upload/download progress, cancel + retry, skip/keep both/rename, disk full, empty file, lost RENAME acknowledgement, explicit reconnect and review
+Client peak working set (Windows, debug, GPUI included): 100.3 MiB
+*** tests/m3.py --linux
+PASS: OpenSSH internal-sftp: parent/home, Chinese and space names, upload, download, numbered copy, empty file, original untouched, one login
+Client peak working set (Windows, debug, GPUI included): 96.2 MiB
+OpenSSH SFTP round trip SHA-256 30badd5b70d2ef6d629735984f601cfee1aae5433f8c6f1bb9e17642a6317c52
+*** tests/m3.py --large
+PASS: Loopback SFTP: 1 GiB round trip, one SSH connection.
+Upload: 16.49 s, 153 distinct progress observations
+Download: 28.17 s, 250 distinct progress observations
+Client peak working set by ~64 MiB uploaded: 83.1 MiB
+Client peak working set (Windows, debug, GPUI included): 83.1 MiB
+1 GiB source / server / download SHA-256 a78d52d2eba3d8c7bf8f222d74f2bd68ac25c61de6901d03a4e500a015b265c8
+*** tests/m0.py --bench
+PASS: 1 SSH connection, 1 authentication, concurrent PTY + SFTP
+SHA-256: 341aacac661ccb210720bedaa9ead5d668fe5ea41a73532fc147c71e34040df1
+idle n=100 p50=24.5ms p95=31.2ms max=38.9ms
+upload n=100 p50=25.0ms p95=31.8ms max=41.2ms

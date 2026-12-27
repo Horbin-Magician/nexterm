@@ -1,0 +1,831 @@
+//! Native, isolated acceptance tests for the window, not a mock tab switcher.
+use super::{
+    Cx, Desk, Ui, active, capture,
+    files::{button, directory, enter_path, entry, pick, progress, report, shell},
+    press, settle, terminal, text, until, until_root, wait_with_limit,
+};
+use crate::{
+    files::{Stage, Status},
+    profiles::Navigation,
+    tab::{Phase, TabId},
+    workspace::{
+        Pane,
+        queue::{Action, Key},
+    },
+};
+use anyhow::{Context as _, Result, ensure};
+use gpui::*;
+use nexterm_session::{Directory, Event, Input};
+use std::{fs, path::Path, time::Duration};
+
+const MAC: bool = cfg!(target_os = "macos");
+const NEW: &str = if MAC { "cmd-t" } else { "ctrl-shift-t" };
+const CLOSE: &str = if MAC { "cmd-w" } else { "ctrl-shift-w" };
+const QUEUE: &str = if MAC { "cmd-shift-j" } else { "ctrl-shift-j" };
+const FIND: &str = if MAC { "cmd-f" } else { "ctrl-f" };
+const ADDRESS: &str = if MAC { "cmd-shift-l" } else { "ctrl-shift-l" };
+const RECONNECT: &str = if MAC { "cmd-shift-r" } else { "ctrl-shift-r" };
+const NUMBERS: [&str; 5] = if MAC {
+    ["cmd-1", "cmd-2", "cmd-3", "cmd-4", "cmd-5"]
+} else {
+    ["ctrl-1", "ctrl-2", "ctrl-3", "ctrl-4", "ctrl-5"]
+};
+const FILE: &str = "部署 包.bin";
+
+pub(super) async fn run(
+    mode: &str,
+    desk: &Desk,
+    cx: &mut Cx,
+    root: &Path,
+    out: &Path,
+) -> Result<()> {
+    until_root(desk, cx, "load profiles", |d| !d.profiles.busy).await?;
+    settle(cx).await;
+    let result = match mode {
+        "--tabs-restore" => restore(desk, cx, out).await,
+        "--tabs-bench" => benchmark(desk, cx, root, out).await,
+        "--tabs-linux" => linux(desk, cx, root, out).await,
+        _ => local(desk, cx, root, out, mode == "--tabs-demo").await,
+    };
+    if result.is_err() {
+        let _ = capture(cx, out, "tabs-failed.png").await;
+        let _ = desk.read_with(cx, |d, cx| {
+            eprintln!(
+                "Pane {:?} selected {:?} profiles {:?}",
+                d.pane, d.selected, d.profiles.error
+            );
+            for t in &d.tabs {
+                let t = t.read(cx);
+                eprintln!(
+                    "size {:?} frame {:?} paint {:?}",
+                    t.surface.size,
+                    t.frame.as_ref().map(|f| f.size),
+                    t.surface.painted.as_ref().map(|(f, _)| f.size)
+                );
+                eprintln!(
+                    "tab {:?} fg={} generation={} state={:?} dir={:?} progress={:?} report={:?}",
+                    t.id,
+                    t.foreground,
+                    t.generation,
+                    t.phase,
+                    t.files.directory.as_ref().map(|d| &d.path),
+                    t.files.progress(),
+                    t.files.report
+                );
+            }
+        });
+    }
+    let summary = result?;
+    if mode == "--tabs-check" {
+        desk.update_in(cx, |d, w, cx| d.quit(w, cx))?;
+        ensure!(desk.read_with(cx, |d, _| d.confirmation.is_some())?);
+        // The outer harness checks that both SSH sessions disconnect, only
+        // the deliberately denied staging file remains and filters persist.
+        desk.update_in(cx, |d, w, cx| d.answer_close(true, w, cx))?;
+    }
+    fs::write(root.join(format!("{}.passed", &mode[2..])), summary)?;
+    Ok(())
+}
+
+async fn restore(desk: &Desk, cx: &mut Cx, out: &Path) -> Result<String> {
+    ensure!(
+        desk.read_with(cx, |d, cx| d.tabs.is_empty()
+            && d.profiles.search.read(cx).text() == "开发"
+            && d.profiles.collapsed.contains("运维")
+            && d.profiles.editor.secret.read(cx).text().is_empty()
+            && d.profiles.rows(cx).0 == 2)?,
+        "filter not restored"
+    );
+    capture(cx, out, "restore.png").await?;
+    Ok("Search and group collapse restored in another process. No tabs reopened.".into())
+}
+
+async fn click(cx: &mut Cx, x: f32, y: f32) -> Result<()> {
+    settle(cx).await;
+    let p = point(px(x), px(y));
+    terminal::drag(cx, p, p, 1, false)?;
+    Ok(())
+}
+
+fn selected(desk: &Desk, cx: &mut Cx, id: TabId) -> Result<()> {
+    ensure!(
+        desk.read_with(cx, |d, cx| d.pane == Pane::Terminal
+            && d.selected == Some(id)
+            && d.tabs.iter().all(|tab| {
+                let t = tab.read(cx);
+                t.foreground == (t.id == id)
+            }))?,
+        "wrong foreground for {id:?}"
+    );
+    Ok(())
+}
+
+async fn select(desk: &Desk, cx: &mut Cx, index: usize, id: TabId) -> Result<()> {
+    press(cx, NUMBERS[index]).await?;
+    selected(desk, cx, id)?;
+    settle(cx).await;
+    Ok(())
+}
+
+async fn open(desk: &Desk, cx: &mut Cx, base: &Path, label: &str, search: bool) -> Result<Ui> {
+    if !desk.read_with(cx, |d, _| d.in_profiles())? {
+        press(cx, NEW).await?;
+    }
+    let port = fs::read_to_string(base.join("port"))?
+        .trim()
+        .parse::<u16>()?;
+    let profile = desk
+        .read_with(cx, |d, _| {
+            d.profiles
+                .book
+                .entries()
+                .iter()
+                .find(|p| p.name == label)
+                .cloned()
+        })?
+        .context("missing test profile")?;
+    ensure!(
+        profile.host == "127.0.0.1"
+            && profile.port == port
+            && profile.user == "demo"
+            && profile.key_path == Some(base.join("client_key")),
+        "unexpected test endpoint"
+    );
+    if search {
+        press(cx, FIND).await?;
+        text(cx, label).await?;
+        press(cx, "enter").await?;
+    } else {
+        desk.update_in(cx, |d, w, cx| {
+            d.navigate(Navigation::Select(profile.id), w, cx)
+        })?;
+    }
+    ensure!(
+        desk.read_with(cx, |d, _| d.in_profiles()
+            && d.profiles.editor.id == profile.id)?,
+        "wrong profile"
+    );
+    press(cx, "enter").await?;
+    let ui = active(desk, cx)?;
+    ensure!(
+        ui.read_with(cx, |t, _| t.target.profile == profile)?,
+        "unexpected tab"
+    );
+    Ok(ui)
+}
+
+async fn approve(ui: &Ui, cx: &mut Cx, base: &Path) -> Result<()> {
+    until(ui, cx, "host key", |t| t.pending_host.is_some()).await?;
+    let expected = fs::read_to_string(base.join("fingerprint"))?;
+    ui.update_in(cx, |t, _, cx| {
+        ensure!(
+            t.foreground
+                && t.pending_host
+                    .as_ref()
+                    .is_some_and(|k| k.fingerprint == expected && k.port == t.target.profile.port)
+        );
+        t.decide_host_key(true, cx);
+        Ok::<_, anyhow::Error>(())
+    })??;
+    Ok(())
+}
+
+async fn ready(ui: &Ui, cx: &mut Cx) -> Result<()> {
+    until(ui, cx, "ready and painted", |t| {
+        t.phase == Phase::Live
+            && t.files.directory.is_some()
+            && t.foreground
+            && t.surface
+                .painted
+                .as_ref()
+                .is_some_and(|(f, _)| f.text().contains("demo@") && Some(f.size) == t.surface.size)
+    })
+    .await
+}
+
+async fn drain(ui: &Ui, cx: &mut Cx) -> Result<()> {
+    wait_with_limit(
+        ui,
+        cx,
+        "drain transfer queue",
+        Duration::from_secs(55),
+        |t| !t.files.busy(),
+    )
+    .await
+}
+
+async fn open_five(desk: &Desk, cx: &mut Cx, root: &Path) -> Result<[Ui; 5]> {
+    let a = open(desk, cx, root, "开发机", true).await?;
+    approve(&a, cx, root).await?;
+    ready(&a, cx).await?;
+    enter_path(cx, "/docs").await?;
+    directory(&a, cx, "/docs").await?;
+    shell(&a, cx, "echo 开发机一", "reply=开发机一").await?;
+    let second = root.join("second");
+    let b = open(desk, cx, &second, "归档节点", true).await?;
+    until(&b, cx, "other key", |t| t.pending_host.is_some()).await?;
+    press(cx, "ctrl-shift-tab").await?;
+    selected(desk, cx, TabId(1))?;
+    shell(&a, cx, "echo 隔离", "reply=隔离").await?;
+    ensure!(
+        b.read_with(cx, |t, _| t.pending_host.is_some())?,
+        "key accepted in background"
+    );
+    press(cx, "ctrl-tab").await?;
+    selected(desk, cx, TabId(2))?;
+    approve(&b, cx, &second).await?;
+    // Change selection before Ready. The authentication callback must not steal focus.
+    desk.update_in(cx, |d, w, cx| d.select_tab(TabId(1), w, cx))?;
+    until(&b, cx, "background ready", |t| {
+        t.phase == Phase::Live && t.files.directory.is_some()
+    })
+    .await?;
+    shell(&a, cx, "echo 首个标签", "reply=首个标签").await?;
+    select(desk, cx, 1, TabId(2)).await?;
+    ready(&b, cx).await?;
+    enter_path(cx, "/docs").await?;
+    directory(&b, cx, "/docs").await?;
+    shell(&b, cx, "echo 归档节点", "reply=归档节点").await?;
+    let c = open(desk, cx, root, "开发机", true).await?;
+    ready(&c, cx).await?;
+    ensure!(
+        a.read_with(cx, |t, _| t.target.profile.id)?
+            == c.read_with(cx, |t, _| t.target.profile.id)?
+    );
+    enter_path(cx, "/logs").await?;
+    directory(&c, cx, "/logs").await?;
+    shell(&c, cx, "echo 独立目录", "reply=独立目录").await?;
+    let d = open(desk, cx, root, "构建节点", true).await?;
+    ready(&d, cx).await?;
+    shell(&d, cx, "echo 构建任务", "reply=构建任务").await?;
+    let e = open(desk, cx, root, "日志中心", true).await?;
+    ready(&e, cx).await?;
+    shell(&e, cx, "echo 日志中心", "reply=日志中心").await?;
+    ensure!(desk.read_with(cx, |d, _| d.tabs.len() == 5)?);
+    for (i, ui) in [&a, &b, &c, &d, &e].into_iter().enumerate() {
+        let content = ui.read_with(cx, |t, _| t.frame.as_ref().unwrap().text())?;
+        for (j, marker) in ["开发机一", "归档节点", "独立目录", "构建任务", "日志中心"]
+            .iter()
+            .enumerate()
+        {
+            ensure!(
+                content.contains(marker) == (i == j),
+                "crossed terminal output {i} {j}"
+            );
+        }
+    }
+    Ok([a, b, c, d, e])
+}
+
+async fn isolation(desk: &Desk, cx: &mut Cx, tabs: &[Ui; 5], out: &Path) -> Result<()> {
+    let [a, _, c, d, e] = tabs;
+    press(cx, "ctrl-tab").await?;
+    selected(desk, cx, TabId(1))?;
+    press(cx, ADDRESS).await?;
+    text(cx, "/log").await?;
+    press(cx, "ctrl-shift-tab").await?;
+    selected(desk, cx, TabId(5))?;
+    // The native input bridge can still hold an old password field for one
+    // frame. Its late callbacks must not repopulate the hidden form.
+    a.update_in(cx, |t, w, cx| {
+        t.retry_secret.update(cx, |f, cx| {
+            f.replace_and_mark_text_in_range(None, "never-submit", None, w, cx);
+            f.replace_text_in_range(None, "never-submit", w, cx);
+        });
+    })?;
+    ensure!(a.read_with(cx, |t, cx| t.retry_secret.read(cx).text().is_empty())?);
+    shell(e, cx, "m2-history", "row-179").await?;
+    press(cx, "shift-pageup").await?;
+    until(e, cx, "scrollback preserved", |t| {
+        t.frame.as_ref().is_some_and(|f| f.offset > 0)
+    })
+    .await?;
+    click(cx, 143., 23.).await?;
+    selected(desk, cx, TabId(1))?;
+    text(cx, "s").await?;
+    press(cx, "enter").await?;
+    directory(a, cx, "/logs").await?;
+    enter_path(cx, "/docs").await?;
+    directory(a, cx, "/docs").await?;
+    // A composition and an IME callback belonging to a hidden entity cannot
+    // complete in the new foreground terminal.
+    a.update_in(cx, |t, w, cx| {
+        t.replace_and_mark_text_in_range(None, "never-submit", None, w, cx)
+    })?;
+    select(desk, cx, 3, TabId(4)).await?;
+    a.update_in(cx, |t, w, cx| {
+        t.replace_text_in_range(None, "echo never-submit", w, cx);
+        t.send(Input::Text("echo never-submit\r".into()));
+    })?;
+    shell(d, cx, "echo 终端隔离", "reply=终端隔离").await?;
+    d.update_in(cx, |t, _, cx| t.request_paste("echo never-submit\n", cx))?;
+    ensure!(d.read_with(cx, |t, _| t.surface.waiting_for_paste())?);
+    select(desk, cx, 4, TabId(5)).await?;
+    ensure!(!d.read_with(cx, |t, _| t.surface.waiting_for_paste())?);
+    ensure!(e.read_with(cx, |t, _| t.frame.as_ref().is_some_and(|f| f.offset > 0))?);
+    press(cx, "shift-end").await?;
+    select(desk, cx, 2, TabId(3)).await?;
+    c.update_in(cx, |t, w, cx| t.toggle_files(w, cx))?;
+    select(desk, cx, 0, TabId(1)).await?;
+    shell(a, cx, "echo 两个开发机标签", "reply=两个开发机标签").await?;
+    ensure!(a.read_with(cx, |t, _| !t.files.hidden
+        && !t.frame.as_ref().unwrap().text().contains("never-submit"))?);
+    ensure!(c.read_with(cx, |t, _| t.files.hidden)?);
+    directory(c, cx, "/logs").await?;
+    capture(cx, out, "tabs.png").await?;
+    cx.update(|w, _| w.resize(size(px(760.), px(550.))))?;
+    select(desk, cx, 4, TabId(5)).await?;
+    capture(cx, out, "narrow.png").await?;
+    select(desk, cx, 2, TabId(3)).await?;
+    press(cx, NEW).await?;
+    press(cx, if MAC { "cmd-n" } else { "ctrl-n" }).await?;
+    let mut profile = a.read_with(cx, |t, _| t.target.profile.clone())?;
+    ensure!(desk.read_with(cx, |d, cx| d.live_tab_numbers(&profile, cx))? == [1, 3]);
+    profile.user.push_str("-changed");
+    ensure!(desk.read_with(cx, |d, cx| d.live_tab_numbers(&profile, cx).is_empty())?);
+    capture(cx, out, "profiles-small.png").await?;
+    press(cx, "escape").await?;
+    selected(desk, cx, TabId(3))?;
+    cx.update(|w, _| w.resize(size(px(1120.), px(700.))))?;
+    select(desk, cx, 0, TabId(1)).await
+}
+
+fn job(ui: &Ui, cx: &mut Cx, name: &str, stage: Stage) -> Result<Key> {
+    ui.read_with(cx, |t, _| {
+        t.files
+            .rows()
+            .find(|r| crate::files::name(r.operation) == name && r.stage == stage)
+            .map(|r| Key {
+                job: r.id,
+                tab: t.id,
+                generation: t.generation,
+            })
+    })?
+    .context("expected job missing")
+}
+
+fn action(desk: &Desk, cx: &mut Cx, key: Key, action: Action) -> Result<()> {
+    desk.update_in(cx, |d, w, cx| d.queue_action(key, action, w, cx))?;
+    Ok(())
+}
+
+async fn transfers(
+    desk: &Desk,
+    cx: &mut Cx,
+    tabs: &[Ui; 5],
+    root: &Path,
+    out: &Path,
+) -> Result<()> {
+    let [a, b, c, _, _] = tabs;
+    let second = root.join("second");
+    pick(a, cx, Some(root.join(FILE)), None).await?;
+    progress(a, cx).await?;
+    let batch = ["排队取消.txt", "版本.txt", "说明.txt"].map(|name| root.join(name));
+    a.update_in(cx, |t, _, _| t.files.test_picker = Some(Some(batch.into())))?;
+    click(cx, 1060., 119.).await?;
+    until(a, cx, "selected batch", |t| t.files.waiting_count() == 3).await?;
+    let waiting = job(a, cx, "排队取消.txt", Stage::Waiting)?;
+    ensure!(a.read_with(cx, |t, _| t.files.waiting_count() == 3)?);
+    select(desk, cx, 1, TabId(2)).await?;
+    pick(b, cx, Some(second.join(FILE)), None).await?;
+    progress(b, cx).await?;
+    let first = job(a, cx, FILE, Stage::Running)?;
+    let second_attempt = job(b, cx, FILE, Stage::Running)?;
+    select(desk, cx, 2, TabId(3)).await?;
+    c.update_in(cx, |t, w, cx| t.toggle_files(w, cx))?;
+    shell(c, cx, "echo 两台主机正在传输", "reply=两台主机正在传输").await?;
+    capture(cx, out, "parallel.png").await?;
+    press(cx, QUEUE).await?;
+    ensure!(desk.read_with(cx, |d, cx| d.pane == Pane::Queue
+        && d.tabs.iter().all(|tab| !tab.read(cx).foreground))?);
+    capture(cx, out, "queue.png").await?;
+    // The first two rows have the very same remote path, on distinct hosts.
+    // Cancel a queued item on #1, then the active transfer belonging to #2.
+    click(cx, 1040., 411.).await?;
+    ensure!(job(a, cx, "排队取消.txt", Stage::Done(Status::Cancelled))? == waiting);
+    click(cx, 1040., 333.).await?;
+    report(b, cx, Status::Cancelled).await?;
+    ensure!(job(a, cx, FILE, Stage::Running)? == first);
+    ensure!(job(b, cx, FILE, Stage::Done(Status::Cancelled))? == second_attempt);
+    // Rows are now reordered. An old click with the wrong tab must be harmless.
+    action(
+        desk,
+        cx,
+        Key {
+            tab: first.tab,
+            ..second_attempt
+        },
+        Action::Cancel,
+    )?;
+    ensure!(job(a, cx, FILE, Stage::Running)? == first);
+    click(cx, 1040., 488.).await?;
+    progress(b, cx).await?;
+    ensure!(job(b, cx, FILE, Stage::Running)?.job != second_attempt.job);
+    action(desk, cx, second_attempt, Action::Cancel)?;
+    action(desk, cx, second_attempt, Action::Retry)?;
+    action(desk, cx, second_attempt, Action::Visit)?;
+    ensure!(desk.read_with(cx, |d, _| d.pane == Pane::Queue)?);
+    ensure!(b.read_with(cx, |t, _| t.files.outstanding() == 1)?);
+    // Click the owner column to return directly to #2.
+    click(cx, 626., 333.).await?;
+    selected(desk, cx, TabId(2))?;
+    b.update_in(cx, |t, _, cx| {
+        t.transfer(second.join("下载副本.bin"), Some(FILE.into()))?;
+        cx.notify();
+        Ok::<_, anyhow::Error>(())
+    })??;
+    ensure!(b.read_with(cx, |t, _| t.files.waiting_count() == 1)?);
+    select(desk, cx, 2, TabId(3)).await?;
+    pick(c, cx, Some(root.join(FILE)), None).await?;
+    progress(c, cx).await?;
+    pick(c, cx, Some(root.join("关闭取消.txt")), None).await?;
+    press(cx, CLOSE).await?;
+    ensure!(desk.read_with(cx, |d, _| d.confirmation.is_some())?);
+    capture(cx, out, "confirm.png").await?;
+    press(cx, "enter").await?;
+    ensure!(desk.read_with(cx, |d, _| d.confirmation.is_some())?);
+    press(cx, "escape").await?;
+    selected(desk, cx, TabId(3))?;
+    ensure!(c.read_with(cx, |t, _| t.files.outstanding() == 2)?);
+    // Closing a background tab must not change foreground selection.
+    select(desk, cx, 3, TabId(4)).await?;
+    click(cx, 593., 23.).await?;
+    ensure!(desk.read_with(cx, |d, _| d.confirmation.is_some()
+        && d.selected == Some(TabId(4)))?);
+    click(cx, 696., 427.).await?;
+    until_root(desk, cx, "background transfer close", |d| d.tabs.len() == 4).await?;
+    selected(desk, cx, TabId(4))?;
+    until_root(desk, cx, "release background tab", |_| {
+        c.upgrade().is_none()
+    })
+    .await?;
+    wait_with_limit(a, cx, "first collision", Duration::from_secs(40), |t| {
+        t.files.needs_decision()
+    })
+    .await?;
+    let conflict = job(a, cx, "版本.txt", Stage::Done(Status::Conflict))?;
+    ensure!(a.read_with(cx, |t, _| t.files.waiting_count() == 1)?);
+    ensure!(!root.join("remote/docs/说明.txt").exists());
+    press(cx, QUEUE).await?;
+    capture(cx, out, "attention.png").await?;
+    // No SFTP decision in #1 should stall another tab.
+    drain(b, cx).await?;
+    ensure!(b.read_with(cx, |t, _| {
+        t.files
+            .rows()
+            .filter(|r| r.stage == Stage::Done(Status::Success))
+            .count()
+            == 2
+    })?);
+    ensure!(!root.join("remote/docs/说明.txt").exists());
+    action(desk, cx, conflict, Action::Visit)?;
+    selected(desk, cx, TabId(1))?;
+    button(cx).await?;
+    drain(a, cx).await?;
+    entry(a, cx, "说明.txt").await?;
+    ensure!(a.read_with(cx, |t, _| {
+        t.files
+            .rows()
+            .filter(|r| r.stage == Stage::Done(Status::Success))
+            .count()
+            == 3
+    })?);
+    press(cx, QUEUE).await?;
+    cx.update(|w, _| w.resize(size(px(760.), px(550.))))?;
+    capture(cx, out, "queue-small.png").await?;
+    cx.update(|w, _| w.resize(size(px(1120.), px(700.))))?;
+    press(cx, "escape").await?;
+    selected(desk, cx, TabId(1))?;
+    Ok(())
+}
+
+async fn reconnect(desk: &Desk, cx: &mut Cx, tabs: &[Ui; 5]) -> Result<()> {
+    let [a, b, _, d, _] = tabs;
+    let old_key = job(a, cx, "排队取消.txt", Stage::Done(Status::Cancelled))?;
+    let old = a.read_with(cx, |t, _| t.frame.clone().unwrap())?;
+    let previous_generation = a.read_with(cx, |t, _| t.generation)?;
+    shell(a, cx, "echo 只执行一次", "reply=只执行一次").await?;
+    text(cx, "drop-connection").await?;
+    press(cx, "enter").await?;
+    select(desk, cx, 1, TabId(2)).await?;
+    until(a, cx, "offline A", |t| t.phase == Phase::Closed).await?;
+    selected(desk, cx, TabId(2))?;
+    shell(b, cx, "echo 连接未受影响", "reply=连接未受影响").await?;
+    directory(b, cx, "/docs").await?;
+    select(desk, cx, 0, TabId(1)).await?;
+    press(cx, RECONNECT).await?;
+    until(a, cx, "new generation", |t| {
+        t.generation > previous_generation
+    })
+    .await?;
+    ready(a, cx).await?;
+    directory(a, cx, "/").await?;
+    a.update_in(cx, |t, w, cx| {
+        let events = [
+            Event::Frame(old),
+            Event::Directory(Directory {
+                id: 1,
+                path: "/stale".into(),
+                entries: vec![],
+                skipped: 0,
+            }),
+            Event::Progress {
+                id: 1,
+                bytes: 999,
+                total: 999,
+            },
+            Event::Closed(Ok(())),
+        ];
+        for event in events {
+            ensure!(!t.route_event(previous_generation, event, w, cx));
+        }
+        ensure!(
+            t.phase == Phase::Live
+                && t.frame.as_ref().is_some_and(
+                    |f| !f.text().contains("开发机一") && !f.text().contains("只执行一次")
+                )
+        );
+        Ok::<_, anyhow::Error>(())
+    })??;
+    // The id of a cancelled task may be retained after reconnect, but
+    // callbacks rendered by the previous attempt must no longer work.
+    action(desk, cx, old_key, Action::Retry)?;
+    ensure!(!a.read_with(cx, |t, _| t.files.busy())?);
+    shell(a, cx, "echo 全新连接", "reply=全新连接").await?;
+    directory(a, cx, "/").await?;
+    directory(b, cx, "/docs").await?;
+    ensure!(d.read_with(cx, |t, _| t.phase == Phase::Live && t.generation == 1)?);
+    Ok(())
+}
+
+async fn start_pair(owner: &Ui, cx: &mut Cx, root: &Path, filename: &str) -> Result<()> {
+    directory(owner, cx, "/").await?;
+    owner.update_in(cx, |t, _, cx| {
+        t.transfer(root.join(filename), None)?;
+        t.transfer(root.join("关闭取消.txt"), None)?;
+        cx.notify();
+        Ok::<_, anyhow::Error>(())
+    })??;
+    progress(owner, cx).await?;
+    ensure!(owner.read_with(cx, |t, _| t.files.outstanding() == 2)?);
+    Ok(())
+}
+
+async fn reconnect_busy(desk: &Desk, cx: &mut Cx, tabs: &[Ui; 5], root: &Path) -> Result<()> {
+    let e = &tabs[4];
+    select(desk, cx, 3, TabId(5)).await?;
+    start_pair(e, cx, root, FILE).await?;
+    let active = job(e, cx, FILE, Stage::Running)?;
+    let queued = job(e, cx, "关闭取消.txt", Stage::Waiting)?;
+    press(cx, RECONNECT).await?;
+    ensure!(e.read_with(cx, |t, _| t.page == crate::tab::Page::Reconnect
+        && t.files.outstanding() == 2)?);
+    press(cx, "enter").await?;
+    until(e, cx, "new session after transfer cleanup", |t| {
+        t.generation == active.generation + 1
+    })
+    .await?;
+    ready(e, cx).await?;
+    for (file, before) in [(FILE, active), ("关闭取消.txt", queued)] {
+        let after = job(e, cx, file, Stage::Done(Status::Cancelled))?;
+        ensure!(after.job == before.job && after.generation != before.generation);
+        action(desk, cx, before, Action::Retry)?;
+    }
+    ensure!(e.read_with(cx, |t, _| !t.files.busy() && !t.files.needs_decision())?);
+    ensure!(!root.join("remote").join(FILE).exists());
+    shell(e, cx, "echo 重连完成", "reply=重连完成").await?;
+    directory(&tabs[1], cx, "/docs").await?;
+    Ok(())
+}
+
+// Simulate a server refusing to remove a staging file during cancellation.
+// An earlier close confirmation cannot cover a subsequently discovered risk.
+async fn denied_cleanup(
+    desk: &Desk,
+    cx: &mut Cx,
+    owner: &Ui,
+    root: &Path,
+    out: &Path,
+) -> Result<()> {
+    select(desk, cx, 2, TabId(4)).await?;
+    fs::write(root.join("deny-cleanup"), [])?;
+    start_pair(owner, cx, root, "sample.bin").await?;
+    select(desk, cx, 0, TabId(1)).await?;
+    desk.update_in(cx, |d, w, cx| d.request_close(Some(TabId(4)), w, cx))?;
+    ensure!(desk.read_with(cx, |d, _| d.confirmation.is_some())?);
+    desk.update_in(cx, |d, w, cx| d.answer_close(true, w, cx))?;
+    until(owner, cx, "unresolved cleanup retained", |t| {
+        t.phase == Phase::Closed && t.files.needs_decision()
+    })
+    .await?;
+    selected(desk, cx, TabId(1))?;
+    shell(&active(desk, cx)?, cx, "echo 前台继续", "reply=前台继续").await?;
+    ensure!(owner.read_with(cx, |t, _| !t.files.busy() && !t.files.hidden)?);
+    job(owner, cx, "关闭取消.txt", Stage::Done(Status::Cancelled))?;
+    let cleanup = owner
+        .read_with(cx, |t, _| {
+            t.files.report.as_ref().and_then(|r| r.cleanup.clone())
+        })?
+        .context("no cleanup path")?;
+    fs::write(root.join("reported-orphan"), cleanup)?;
+    fs::remove_file(root.join("deny-cleanup"))?;
+    press(cx, QUEUE).await?;
+    click(cx, 333., 144.).await?; // 待处理
+    click(cx, 943., 87.).await?; // 清除记录
+    ensure!(desk.read_with(cx, |d, cx| {
+        d.tabs
+            .iter()
+            .map(|t| t.read(cx).files.rows().count())
+            .sum::<usize>()
+            == 1
+    })?);
+    ensure!(owner.read_with(cx, |t, _| t.files.needs_decision())?);
+    click(cx, 1040., 251.).await?; // 查看
+    selected(desk, cx, TabId(4))?;
+    capture(cx, out, "cleanup.png").await?;
+    press(cx, CLOSE).await?;
+    ensure!(desk.read_with(cx, |d, _| d.confirmation.is_some())?);
+    desk.update_in(cx, |d, w, cx| d.answer_close(true, w, cx))?;
+    until_root(desk, cx, "explicit confirmation", |d| d.tabs.len() == 3).await?;
+    selected(desk, cx, TabId(5))?;
+    settle(cx).await;
+    let keystroke = Keystroke::parse(CLOSE)?;
+    cx.update(|w, cx| {
+        w.dispatch_event(
+            PlatformInput::KeyDown(KeyDownEvent {
+                keystroke,
+                is_held: true,
+                prefer_character_input: false,
+            }),
+            cx,
+        )
+    })?;
+    settle(cx).await;
+    ensure!(desk.read_with(cx, |d, _| d.tabs.len() == 3)?);
+    selected(desk, cx, TabId(5))
+}
+
+async fn close_selected(desk: &Desk, cx: &mut Cx) -> Result<()> {
+    let n = desk.read_with(cx, |d, _| d.tabs.len())?;
+    let old = active(desk, cx)?;
+    press(cx, CLOSE).await?;
+    until_root(desk, cx, "close selected", |d| d.tabs.len() == n - 1).await?;
+    settle(cx).await;
+    // GPUI may retain the old native input handler until the next frame.
+    until_root(desk, cx, "release closed tab", |_| old.upgrade().is_none()).await?;
+    Ok(())
+}
+
+async fn baseline(desk: &Desk, cx: &mut Cx, count: usize) -> Result<()> {
+    until_root(desk, cx, "workers back to baseline", |d| {
+        d.runtime.metrics().num_alive_tasks() <= count
+    })
+    .await
+}
+
+async fn local(desk: &Desk, cx: &mut Cx, root: &Path, out: &Path, demo: bool) -> Result<String> {
+    let start = desk.read_with(cx, |d, _| d.runtime.metrics().num_alive_tasks())?;
+    println!("Tokio tasks at baseline: {start}");
+    let tabs = open_five(desk, cx, root).await?;
+    if demo {
+        return Ok("interactive".into());
+    }
+    println!("Five tabs opened, duplicate profile and background authentication OK");
+    isolation(desk, cx, &tabs, out).await?;
+    println!("Focus, path draft, IME, hidden PTY, paste and scrollback isolation OK");
+    transfers(desk, cx, &tabs, root, out).await?;
+    println!("Parallel transfer, FIFO, cancellation, retry, conflicts and background close OK");
+    reconnect(desk, cx, &tabs).await?;
+    reconnect_busy(desk, cx, &tabs, root).await?;
+    println!("Reconnect rejected stale PTY, directory, progress, close and retry callbacks");
+    denied_cleanup(desk, cx, &tabs[3], root, out).await?;
+    println!("Cleanup failure survived close and clear, repeat key ignored");
+    desk.update_in(cx, |d, w, cx| d.quit(w, cx))?;
+    ensure!(desk.read_with(cx, |d, _| d.confirmation.is_some())?);
+    press(cx, "escape").await?;
+    for _ in 0..3 {
+        close_selected(desk, cx).await?;
+    }
+    ensure!(desk.read_with(cx, |d, _| d.in_profiles() && d.selected.is_none())?);
+    baseline(desk, cx, start).await?;
+    let mut samples = Vec::new();
+    for i in 0..20 {
+        let t = open(desk, cx, root, "开发机", false).await?;
+        ready(&t, cx).await?;
+        ensure!(t.read_with(cx, |t, _| t.id.0 == 6 + i
+            && t.files.rows().next().is_none()
+            && t.generation == 1)?);
+        close_selected(desk, cx).await?;
+        baseline(desk, cx, start).await?;
+        samples.push(desk.read_with(cx, |d, _| d.runtime.metrics().num_alive_tasks())?);
+    }
+    // Leave two real transfers and two pending requests to the window close
+    // coordinator. The test driver must not close them individually.
+    let a = open(desk, cx, root, "开发机", false).await?;
+    ready(&a, cx).await?;
+    let second = root.join("second");
+    let b = open(desk, cx, &second, "归档节点", false).await?;
+    ready(&b, cx).await?;
+    start_pair(&a, cx, root, FILE).await?;
+    start_pair(&b, cx, &second, FILE).await?;
+    ensure!(a.read_with(cx, |t, _| t.files.outstanding() == 2)?);
+    desk.update_in(cx, |d, _, cx| {
+        d.profiles.collapsed.insert("运维".to_owned());
+        d.profiles.search.update(cx, |f, cx| f.set("开发", cx));
+        cx.notify();
+    })?;
+    Ok(format!(
+        "Five tabs on two hosts, duplicates, keyboard/mouse switching, isolated focus and input, parallel FIFO, targeted cancellation/retry, guarded close, idle and busy reconnect without replay, rejected late events.\nTokio tasks before login: {start}, after 20 individual open/close cycles: {samples:?}"
+    ))
+}
+
+async fn linux(desk: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> {
+    let a = open(desk, cx, root, "开发机", true).await?;
+    approve(&a, cx, root).await?;
+    ready(&a, cx).await?;
+    shell(
+        &a,
+        cx,
+        "export M4=alpha; cd /tmp; echo test=$M4",
+        "test=alpha",
+    )
+    .await?;
+    let b = open(desk, cx, root, "开发机", true).await?;
+    ready(&b, cx).await?;
+    shell(&b, cx, "export M4=beta; echo test=$M4", "test=beta").await?;
+    enter_path(cx, "/tmp").await?;
+    directory(&b, cx, "/tmp").await?;
+    let tabs = [a, b];
+    for (n, t) in tabs.iter().enumerate() {
+        select(desk, cx, n, TabId(n as u64 + 1)).await?;
+        pick(t, cx, Some(root.join(format!("测试 {n}.bin"))), None).await?;
+    }
+    for (n, t) in tabs.iter().enumerate() {
+        select(desk, cx, n, TabId(n as u64 + 1)).await?;
+        drain(t, cx).await?;
+        let file = format!("测试 {n}.bin");
+        let path = if n == 0 { "/home/demo" } else { "/tmp" };
+        directory(t, cx, path).await?;
+        entry(t, cx, &file).await?;
+        let expected = fs::read_to_string(root.join(format!("sha-{n}")))?;
+        shell(
+            t,
+            cx,
+            "echo state=$M4@$PWD",
+            if n == 0 {
+                "state=alpha@/tmp"
+            } else {
+                "state=beta@/home/demo"
+            },
+        )
+        .await?;
+        shell(t, cx, &format!("sha256sum '{path}/{file}'"), &expected).await?;
+        t.update_in(cx, |t, _, cx| {
+            t.transfer(root.join(format!("下载 {n}.bin")), Some(file))?;
+            cx.notify();
+            Ok::<_, anyhow::Error>(())
+        })??;
+    }
+    for tab in &tabs {
+        drain(tab, cx).await?;
+        ensure!(tab.read_with(cx, |t, _| {
+            t.files
+                .rows()
+                .filter(|r| r.stage == Stage::Done(Status::Success))
+                .count()
+                == 2
+        })?);
+    }
+    capture(cx, out, "linux.png").await?;
+    press(cx, QUEUE).await?;
+    capture(cx, out, "linux-queue.png").await?;
+    press(cx, "escape").await?;
+    close_selected(desk, cx).await?;
+    close_selected(desk, cx).await?;
+    Ok("Linux OpenSSH: two logins to the same profile, isolated shell variables, working directories and SFTP directories, both round trips matched server SHA-256.".into())
+}
+
+async fn benchmark(desk: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> {
+    let [a, b, _, _, foreground] = open_five(desk, cx, root).await?;
+    let mut samples = String::from("phase\tindex\tmilliseconds\n");
+    let mut summary = super::sample_echo(&foreground, &[&a, &b], cx, "idle", &mut samples).await?;
+    select(desk, cx, 0, TabId(1)).await?;
+    pick(&a, cx, Some(root.join(FILE)), None).await?;
+    progress(&a, cx).await?;
+    select(desk, cx, 1, TabId(2)).await?;
+    pick(&b, cx, Some(root.join("second").join(FILE)), None).await?;
+    progress(&b, cx).await?;
+    select(desk, cx, 4, TabId(5)).await?;
+    summary.push_str(
+        &super::sample_echo(&foreground, &[&a, &b], cx, "two-uploads", &mut samples).await?,
+    );
+    drain(&a, cx).await?;
+    drain(&b, cx).await?;
+    report(&a, cx, Status::Success).await?;
+    report(&b, cx, Status::Success).await?;
+    for _ in 0..5 {
+        close_selected(desk, cx).await?;
+    }
+    fs::write(out.join("tabs-latency.tsv"), samples)?;
+    Ok(summary)
+}

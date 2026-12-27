@@ -1,0 +1,495 @@
+//! The editable form, the committed book and a running login are distinct.
+//! Changing a profile never redirects a live terminal or a reconnect.
+use std::{collections::HashSet, path::PathBuf};
+
+use anyhow::{Context as _, Result};
+use gpui::{prelude::*, *};
+use nexterm_session::profile::{Change, ListState, Method, Profile, ProfileBook, ProfileId};
+
+use crate::{
+    field::{Edited, Field},
+    workspace::Workspace,
+};
+
+pub(super) struct Editor {
+    pub id: ProfileId,
+    pub name: Entity<Field>,
+    pub group: Entity<Field>,
+    pub host: Entity<Field>,
+    pub port: Entity<Field>,
+    pub user: Entity<Field>,
+    pub secret: Entity<Field>,
+    pub method: Method,
+    pub identity: Option<PathBuf>,
+}
+
+impl Editor {
+    fn new(cx: &mut Context<Workspace>) -> Self {
+        let value = Self {
+            id: ProfileId::new_v4(),
+            name: Field::new(cx, 1, "默认使用 用户名@主机", "", false),
+            group: Field::new(cx, 2, "未分组", "", false),
+            host: Field::new(cx, 3, "主机名或 IP 地址", "", false),
+            port: Field::new(cx, 4, "22", "22", false),
+            user: Field::new(cx, 5, "用户名", "", false),
+            secret: Field::new(cx, 6, "", "", true),
+            method: Method::Password,
+            identity: None,
+        };
+        for field in [
+            &value.name,
+            &value.group,
+            &value.host,
+            &value.port,
+            &value.user,
+        ] {
+            cx.observe(field, |_, _, cx| cx.notify()).detach();
+        }
+        // Do not silently submit a credential to a different host or account.
+        for field in [&value.host, &value.port, &value.user] {
+            cx.subscribe(field, |ui, _, _: &Edited, cx| {
+                if !ui.profiles.editor.secret.read(cx).text().is_empty() {
+                    ui.profiles.editor.clear_secret(cx);
+                }
+                ui.profiles.error = None;
+            })
+            .detach();
+        }
+        value
+    }
+
+    pub fn profile(&self, cx: &App) -> Result<Profile> {
+        let host = self.host.read(cx).text().trim();
+        let host = host
+            .strip_prefix('[')
+            .and_then(|s| s.strip_suffix(']'))
+            .unwrap_or(host);
+        let port = self
+            .port
+            .read(cx)
+            .text()
+            .trim()
+            .parse::<u16>()
+            .context("端口范围为 1–65535")?;
+        let mut profile = Profile {
+            id: self.id,
+            name: self.name.read(cx).text().trim().to_owned(),
+            group: self.group.read(cx).text().trim().to_owned(),
+            host: host.to_owned(),
+            port,
+            user: self.user.read(cx).text().trim().to_owned(),
+            auth: self.method,
+            key_path: match self.method {
+                Method::Password => None,
+                Method::Key => self.identity.clone(),
+            },
+        };
+        if profile.name.is_empty() {
+            profile.name = profile.address();
+        }
+        profile.validate()?;
+        Ok(profile)
+    }
+
+    fn install(&mut self, item: Option<&Profile>, cx: &mut App) {
+        let port = item.map_or(22, |p| p.port).to_string();
+        for (field, text) in [
+            (&self.name, item.map_or("", |p| p.name.as_str())),
+            (&self.group, item.map_or("", |p| p.group.as_str())),
+            (&self.host, item.map_or("", |p| p.host.as_str())),
+            (&self.port, &port),
+            (&self.user, item.map_or("", |p| p.user.as_str())),
+        ] {
+            field.update(cx, |f, cx| f.set(text, cx));
+        }
+        self.clear_secret(cx);
+        self.id = item.map_or_else(ProfileId::new_v4, |p| p.id);
+        self.method = item.map_or(Method::Password, |p| p.auth);
+        self.identity = item.and_then(|p| p.key_path.clone());
+    }
+
+    pub fn clear_secret(&self, cx: &mut App) {
+        self.secret.update(cx, |f, cx| {
+            f.take(cx);
+        });
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Navigation {
+    New,
+    Select(ProfileId),
+    Duplicate,
+    Delete,
+    Reload,
+    Quit,
+}
+
+pub(super) enum ProfileRow<'a> {
+    Group {
+        name: &'a str,
+        count: usize,
+        collapsed: bool,
+    },
+    Entry(&'a Profile),
+}
+
+pub(super) struct Profiles {
+    initial_filter: Option<ListState>,
+    pub book: ProfileBook,
+    pub editor: Editor,
+    pub search: Entity<Field>,
+    pub collapsed: HashSet<String>,
+    pub highlighted: Option<ProfileId>,
+    pub scroll: ScrollHandle,
+    pub pending: Option<Navigation>,
+    pub busy: bool,
+    pub load_error: Option<String>,
+    pub error: Option<String>,
+    pub notice: Option<String>,
+}
+
+impl Profiles {
+    pub fn new(cx: &mut Context<Workspace>) -> Self {
+        let search = Field::new(cx, 0, "搜索名称、主机或分组", "", false);
+        cx.observe(&search, |_, _, cx| cx.notify()).detach();
+        cx.subscribe(&search, |ui, _, _: &Edited, _| ui.profiles.reset_results())
+            .detach();
+        Self {
+            book: ProfileBook::default(),
+            initial_filter: None,
+            editor: Editor::new(cx),
+            search,
+            collapsed: HashSet::new(),
+            highlighted: None,
+            scroll: ScrollHandle::new(),
+            pending: None,
+            busy: false,
+            load_error: None,
+            error: None,
+            notice: None,
+        }
+    }
+
+    pub fn modified(&self, cx: &App) -> bool {
+        let editor = &self.editor;
+        if let Some(saved) = self.book.get(editor.id) {
+            return editor.profile(cx).as_ref().ok() != Some(saved);
+        }
+        [&editor.name, &editor.group, &editor.host, &editor.user]
+            .into_iter()
+            .any(|field| !field.read(cx).text().is_empty())
+            || editor.port.read(cx).text() != "22"
+            || editor.method != Method::Password
+    }
+
+    pub fn reset_results(&mut self) {
+        self.highlighted = None;
+        self.scroll.scroll_to_top_of_item(0);
+    }
+
+    pub fn clear_search(&mut self, cx: &mut App) {
+        self.reset_results();
+        self.search.update(cx, |f, cx| f.set("", cx));
+    }
+
+    /// Navigation and rendering must agree on which entries are visible.
+    pub fn rows(&self, cx: &App) -> (usize, Vec<ProfileRow<'_>>) {
+        let search = self.search.read(cx).text().trim();
+        let matches = self.book.filtered(search);
+        let mut rows = Vec::new();
+        for group in matches.chunk_by(|a, b| a.group == b.group) {
+            let name = &group[0].group;
+            let collapsed = search.is_empty() && self.collapsed.contains(name);
+            rows.push(ProfileRow::Group {
+                name,
+                count: group.len(),
+                collapsed,
+            });
+            if !collapsed {
+                rows.extend(group.iter().copied().map(ProfileRow::Entry));
+            }
+        }
+        (matches.len(), rows)
+    }
+
+    pub fn move_highlight(&mut self, direction: isize, cx: &App) -> Option<ProfileId> {
+        let (_, rows) = self.rows(cx);
+        let entries: Vec<_> = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, row)| match row {
+                ProfileRow::Entry(p) => Some((index, p.id)),
+                ProfileRow::Group { .. } => None,
+            })
+            .collect();
+        let count = entries.len();
+        if count == 0 {
+            self.highlighted = None;
+            return None;
+        }
+        let current = entries
+            .iter()
+            .position(|(_, id)| Some(*id) == self.highlighted);
+        let next = match current {
+            Some(i) => (i as isize + direction).rem_euclid(count as isize) as usize,
+            None if direction < 0 => count - 1,
+            None => 0,
+        };
+        let (row, id) = entries[next];
+        self.scroll
+            .scroll_to_item(row + usize::from(self.load_error.is_some()));
+        self.highlighted = Some(id);
+        Some(id)
+    }
+
+    fn clear_feedback(&mut self) {
+        self.error = None;
+        self.notice = None;
+        self.pending = None;
+    }
+}
+
+impl Workspace {
+    // Only save the final filter when the window closes. The worker is
+    // drained during runtime shutdown, independent of the GPUI window.
+    pub(crate) fn save_filter(&self, cx: &App) {
+        let (Some(directory), Some(initial)) =
+            (self.directory.clone(), self.profiles.initial_filter.clone())
+        else {
+            return;
+        };
+        let current = ListState {
+            query: self.profiles.search.read(cx).text().to_owned(),
+            collapsed: self.profiles.collapsed.iter().cloned().collect(),
+        };
+        if current != initial {
+            self.runtime.spawn_blocking(move || {
+                if current.save(&directory, &initial).is_err() {
+                    eprintln!("本次会话筛选条件未保存，原文件保持不变");
+                }
+            });
+        }
+    }
+
+    pub(super) fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let editor = &self.profiles.editor;
+        let field = if editor.host.read(cx).text().trim().is_empty() {
+            &editor.host
+        } else if editor.user.read(cx).text().trim().is_empty() {
+            &editor.user
+        } else {
+            &editor.secret
+        };
+        field.read(cx).clone_focus().focus(window, cx);
+    }
+
+    pub(super) fn navigate(
+        &mut self,
+        action: Navigation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let profiles = &mut self.profiles;
+        if profiles.busy {
+            return;
+        }
+        profiles.highlighted = None;
+        if action == Navigation::Select(profiles.editor.id) {
+            profiles.pending = None;
+            self.focus_editor(window, cx);
+        } else if action == Navigation::Delete
+            || (action != Navigation::Duplicate && profiles.modified(cx))
+        {
+            profiles.pending = Some(action);
+        } else {
+            profiles.pending = Some(action);
+            self.confirm_navigation(window, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn confirm_navigation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let p = &mut self.profiles;
+        let Some(action) = p.pending.take() else {
+            return;
+        };
+        if p.busy {
+            return;
+        }
+        p.clear_feedback();
+        match action {
+            Navigation::Quit => self.quit(window, cx),
+            Navigation::Delete => {
+                let id = p.editor.id;
+                self.sync_profiles(Some(Change::Delete(id)), window, cx);
+            }
+            Navigation::Reload => self.sync_profiles(None, window, cx),
+            Navigation::New => {
+                p.editor.install(None, cx);
+                p.clear_search(cx);
+                self.focus_editor(window, cx);
+            }
+            Navigation::Select(id) => {
+                if let Some(item) = p.book.get(id) {
+                    p.editor.install(Some(item), cx);
+                    self.focus_editor(window, cx);
+                }
+            }
+            Navigation::Duplicate => {
+                if let Some(item) = p.book.get(p.editor.id) {
+                    let name = p.editor.name.read(cx).text().trim();
+                    let name = format!("{} 副本", if name.is_empty() { &item.name } else { name });
+                    p.editor.id = ProfileId::new_v4();
+                    p.editor.clear_secret(cx);
+                    p.editor.name.update(cx, |field, cx| field.set(&name, cx));
+                    p.editor.name.read(cx).clone_focus().focus(window, cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub(super) fn save_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.profiles.busy || self.profiles.pending.is_some() {
+            return;
+        }
+        match self.profiles.editor.profile(cx) {
+            Ok(profile) => self.sync_profiles(Some(Change::Save(profile)), window, cx),
+            Err(e) => {
+                self.profiles.error = Some(e.to_string());
+                self.profiles.notice = None;
+            }
+        }
+        cx.notify();
+    }
+
+    pub(super) fn sync_profiles(
+        &mut self,
+        change: Option<Change>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(directory) = self.directory.clone() else {
+            self.profiles.load_error = Some("找不到用户配置目录".to_string());
+            return;
+        };
+        let p = &mut self.profiles;
+        if p.busy || (change.is_some() && p.load_error.is_some()) {
+            return;
+        }
+        p.busy = true;
+        p.clear_feedback();
+        let original = p.book.clone();
+        let id = p.editor.id;
+        let reload = change.is_none();
+        let delete = matches!(change, Some(Change::Delete(_)));
+        let replace_editor = reload && (original.get(id).is_some() || p.modified(cx));
+        let load_filter = reload && p.initial_filter.is_none();
+        let job = self.runtime.spawn_blocking(move || {
+            let filter = load_filter
+                .then(|| ListState::load(&directory).ok())
+                .flatten();
+            (
+                filter,
+                match change {
+                    None => ProfileBook::load(&directory),
+                    Some(edit) => original.commit(&directory, edit),
+                },
+            )
+        });
+        cx.spawn_in(window, async move |view, cx| {
+            let (filter, result) = job
+                .await
+                .context("配置任务未完成")
+                .unwrap_or_else(|err| (None, Err(err)));
+            let _ = view.update_in(cx, |ui, window, cx| {
+                let p = &mut ui.profiles;
+                p.busy = false;
+                if let Some(state) = filter {
+                    if p.search.read(cx).text().is_empty() {
+                        p.search.update(cx, |f, cx| f.set(&state.query, cx));
+                    }
+                    p.collapsed = state.collapsed.iter().cloned().collect();
+                    p.initial_filter = Some(state);
+                }
+                match result {
+                    Ok(book) => {
+                        p.load_error = None;
+                        p.book = book;
+                        p.highlighted = None;
+                        if delete {
+                            p.editor.install(None, cx);
+                            p.notice = Some("会话已删除".into());
+                            if ui.in_profiles() {
+                                ui.focus_editor(window, cx);
+                            }
+                        } else if reload {
+                            if replace_editor {
+                                p.editor.install(p.book.get(id), cx);
+                            }
+                        } else if let Some(saved) = p.book.get(id) {
+                            // Saving metadata must not consume an in-progress login password.
+                            if p.editor.name.read(cx).text().trim().is_empty() {
+                                p.editor.name.update(cx, |f, cx| f.set(&saved.name, cx));
+                            }
+                            p.collapsed.remove(&saved.group);
+                            if p.book
+                                .filtered(p.search.read(cx).text())
+                                .iter()
+                                .all(|entry| entry.id != id)
+                            {
+                                p.clear_search(cx);
+                            }
+                            if let Some(index) = p.rows(cx).1.iter().position(
+                                |row| matches!(row, ProfileRow::Entry(item) if item.id == id),
+                            ) {
+                                p.scroll.scroll_to_item(index);
+                            }
+                            p.notice = Some("会话已保存".into());
+                        }
+                    }
+                    Err(err) if reload => p.load_error = Some(format!("{err:#}")),
+                    Err(err) => p.error = Some(format!("{err:#}")),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(super) fn choose_identity(&mut self, cx: &mut Context<Self>) {
+        let id = self.profiles.editor.id;
+        let generation = self.navigation_id;
+        let pick = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("选择私钥".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let result = pick.await.context("未能打开选择器").and_then(|r| r);
+            let _ = this.update(cx, |ui, cx| {
+                if ui.navigation_id != generation
+                    || !ui.in_profiles()
+                    || ui.profiles.editor.id != id
+                    || ui.profiles.editor.method != Method::Key
+                {
+                    return;
+                }
+                match result {
+                    Ok(Some(paths)) => {
+                        ui.profiles.editor.identity = paths.into_iter().next();
+                        ui.profiles.editor.clear_secret(cx);
+                        ui.profiles.clear_feedback();
+                    }
+                    Err(err) => ui.profiles.error = Some(err.to_string()),
+                    _ => {}
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}

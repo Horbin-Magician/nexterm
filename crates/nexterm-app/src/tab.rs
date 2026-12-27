@@ -1,0 +1,540 @@
+//! One entity owns exactly one SSH target. The entity identity stays stable
+//! across reconnects, while each connection has its own event generation.
+mod view;
+use crate::{field::Field, files::Explorer, host_key::HostKey, terminal_view::Surface};
+use gpui::{prelude::*, *};
+use nexterm_session::{Event, Frame, Input, Session, Size as GridSize, Trust, profile::Profile};
+use std::sync::Arc;
+use tokio::runtime::Handle;
+use zeroize::Zeroizing;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct TabId(pub u64);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Connecting,
+    Live,
+    Finishing,
+    Closed,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Page {
+    Terminal,
+    Reconnect,
+}
+
+/// The endpoint is a snapshot, independent of later edits.
+/// Neither password nor key passphrase is retained.
+#[derive(Clone)]
+pub(super) struct Target {
+    pub profile: Profile,
+    pub trust: Trust,
+    pub ask_secret: bool,
+}
+
+pub(super) struct Login {
+    pub target: Target,
+    pub secret: Zeroizing<String>,
+}
+
+struct Attempt {
+    retry: bool,
+    first_frame: Option<Arc<Frame>>,
+}
+
+enum Closing {
+    Disconnect,
+    Reconnect(Zeroizing<String>),
+    Remove { allow_decision_loss: bool },
+}
+
+pub(crate) enum TabEvent {
+    Remove,
+    Retain,
+    FirstLoginFailed(Option<String>),
+}
+
+pub(crate) struct Tab {
+    pub id: TabId,
+    pub foreground: bool,
+    runtime: Handle,
+    pub target: Target,
+    pub page: Page,
+    pub retry_secret: Entity<Field>,
+    pub retry_error: Option<String>,
+    attempt: Option<Attempt>,
+    task: Option<Task<()>>,
+    closing: Option<Closing>,
+    confirming_close: bool,
+    resume_field: bool,
+    pub pending_host: Option<HostKey>,
+    pub phase: Phase,
+    pub session: Option<Session>,
+    pub generation: u64,
+    pub frame: Option<Arc<Frame>>,
+    pub surface: Surface,
+    pub files: Explorer,
+    pub focus: FocusHandle,
+    // Releasing a tab must also remove its window listeners, including
+    // when the window stays active through many open/close cycles.
+    _listeners: [Subscription; 3],
+    pub message: Option<String>,
+}
+
+impl EventEmitter<TabEvent> for Tab {}
+
+impl Tab {
+    pub fn new(
+        id: TabId,
+        runtime: Handle,
+        target: Target,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let focus = cx.focus_handle();
+        let listeners = [
+            cx.observe_window_activation(window, Self::terminal_activity),
+            cx.on_focus(&focus, window, Self::terminal_activity),
+            cx.on_blur(&focus, window, Self::terminal_activity),
+        ];
+        Self {
+            id,
+            runtime,
+            target,
+            foreground: false,
+            page: Page::Terminal,
+            retry_secret: Field::new(cx, 1, "", "", true),
+            retry_error: None,
+            attempt: None,
+            focus,
+            _listeners: listeners,
+            task: None,
+            pending_host: None,
+            closing: None,
+            confirming_close: false,
+            resume_field: false,
+            session: None,
+            generation: 0,
+            phase: Phase::Closed,
+            frame: None,
+            surface: Surface::default(),
+            files: Explorer::default(),
+            message: None,
+        }
+    }
+
+    pub fn blocked(&self) -> bool {
+        self.closing.is_some() || self.confirming_close
+    }
+
+    pub fn set_foreground(&mut self, visible: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.foreground == visible {
+            return;
+        }
+        self.foreground = visible;
+        if visible {
+            self.restore_focus(window, cx);
+        } else {
+            self.resume_field = self
+                .files
+                .editor_focus(cx)
+                .is_some_and(|f| f.is_focused(window));
+            self.retry_secret.update(cx, |field, cx| {
+                field.take(cx);
+            });
+            self.surface.reset_input();
+        }
+        self.terminal_activity(window, cx);
+        cx.notify();
+    }
+
+    pub fn restore_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.foreground {
+            return;
+        }
+        if self.page == Page::Reconnect {
+            self.retry_secret.read(cx).clone_focus().focus(window, cx);
+        } else if self.resume_field
+            && let Some(field) = self.files.editor_focus(cx)
+        {
+            field.focus(window, cx);
+        } else {
+            self.focus.focus(window, cx);
+        }
+    }
+
+    pub(super) fn toggle_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.files.dismiss_editor();
+        self.files.hidden = !self.files.hidden;
+        if self.foreground {
+            self.focus.focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn show_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.blocked() {
+            return;
+        }
+        self.clear_retry(cx);
+        self.page = Page::Terminal;
+        if self.foreground {
+            self.focus.focus(window, cx);
+        }
+        self.terminal_activity(window, cx);
+        cx.notify();
+    }
+
+    pub fn start_login(
+        &mut self,
+        secret: Zeroizing<String>,
+        retry: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.session.is_some() || self.blocked() {
+            return;
+        }
+        self.generation += 1;
+        let generation = self.generation;
+        let result = self
+            .target
+            .profile
+            .connection(secret, self.target.trust.clone())
+            .and_then(|config| {
+                Session::start(
+                    &self.runtime,
+                    config,
+                    self.surface.size.unwrap_or(GridSize::new(90, 26)),
+                )
+            });
+        let (session, mut updates) = match result {
+            Ok(pair) => pair,
+            Err(error) => {
+                self.login_failed(retry, Some(error.to_string()), window, cx);
+                return;
+            }
+        };
+        self.phase = Phase::Connecting;
+        self.page = Page::Terminal;
+        self.attempt = Some(Attempt {
+            retry,
+            first_frame: None,
+        });
+        self.pending_host = None;
+        self.message = None;
+        self.clear_retry(cx);
+        session.set_visible(self.foreground);
+        self.session = Some(session);
+        if self.foreground {
+            self.focus.focus(window, cx);
+        }
+        self.task = Some(cx.spawn_in(window, async move |view, cx| {
+            while let Some(event) = updates.next().await {
+                let keep = view.update_in(cx, |this, window, cx| {
+                    this.route_event(generation, event, window, cx)
+                });
+                if !matches!(keep, Ok(true)) {
+                    return;
+                }
+            }
+            // A producer failure must not leave a permanently closing tab.
+            let _ = view.update_in(cx, |this, window, cx| {
+                this.route_event(
+                    generation,
+                    Event::Closed(Err(anyhow::anyhow!("SSH 事件通道已关闭"))),
+                    window,
+                    cx,
+                )
+            });
+        }));
+        cx.notify();
+    }
+
+    pub(crate) fn route_event(
+        &mut self,
+        generation: u64,
+        event: Event,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.generation != generation || self.session.is_none() {
+            return false;
+        }
+        let finished = matches!(event, Event::Closed(_));
+        // Ready can follow login before the new child is tracked by the
+        // window. Mark the window dirty at lifecycle boundaries even if
+        // there is no next PTY frame. Ordinary output stays incremental.
+        let transition = matches!(
+            event,
+            Event::HostKey { .. } | Event::Ready | Event::ShellExited | Event::Closed(_)
+        );
+        self.event(event, window, cx);
+        if transition {
+            window.refresh();
+        }
+        !finished
+    }
+
+    fn login_failed(
+        &mut self,
+        retry: bool,
+        error: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.phase = Phase::Closed;
+        self.message = error.clone();
+        if !retry {
+            cx.emit(TabEvent::FirstLoginFailed(error));
+        } else if let Some(error) = error {
+            self.retry_error = Some(error);
+            self.page = Page::Reconnect;
+            self.restore_focus(window, cx);
+        } else {
+            self.show_terminal(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn event(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
+        // A lost transport or a normal shell exit both remove the file
+        // editor. Keep this tab's key bindings accessible after it disappears.
+        if matches!(event, Event::ShellExited | Event::Closed(_))
+            && self.foreground
+            && self
+                .files
+                .editor_focus(cx)
+                .is_some_and(|f| f.is_focused(window))
+        {
+            self.focus.focus(window, cx);
+        }
+        match event {
+            Event::HostKey {
+                host,
+                port,
+                algorithm,
+                fingerprint,
+                reply,
+            } => {
+                if self.closing.is_none() {
+                    self.pending_host = Some(HostKey {
+                        host,
+                        port,
+                        algorithm,
+                        fingerprint,
+                        reply,
+                    });
+                }
+            }
+            Event::Ready => {
+                if self.closing.is_some() {
+                    return;
+                }
+                let Some(attempt) = self.attempt.take() else {
+                    return;
+                };
+                self.phase = Phase::Live;
+                // A watch update may arrive before the Ready event. Publish only
+                // this attempt's first frame and discard the previous screen.
+                self.frame = attempt.first_frame;
+                self.files.connected(attempt.retry);
+                self.surface.reset_session();
+                if self.foreground {
+                    self.focus.focus(window, cx);
+                }
+                self.terminal_activity(window, cx);
+                self.list_directory(".".into());
+            }
+            Event::ShellExited => {
+                self.phase = Phase::Finishing;
+                self.files.cancel_waiting();
+                self.files.dismiss_editor();
+                if self.files.transferring() {
+                    self.files.hidden = false;
+                }
+            }
+            Event::PasteCancelled => self.paste_cancelled(cx),
+            Event::Scrollback(history) => {
+                if self.attempt.is_none() {
+                    self.frame = Some(self.surface.stop(history));
+                }
+            }
+            Event::Frame(frame) => {
+                if let Some(attempt) = self.attempt.as_mut() {
+                    attempt.first_frame = Some(frame);
+                    return;
+                } else {
+                    self.check_paste_mode(frame.mode, cx);
+                    self.frame = Some(frame);
+                    if !self.foreground || self.page != Page::Terminal {
+                        // An in-flight frame can cross a visibility change.
+                        return;
+                    }
+                }
+            }
+            file @ (Event::Directory(_)
+            | Event::FileError(_)
+            | Event::TransferStarted { .. }
+            | Event::Progress { .. }
+            | Event::Finalizing { .. }
+            | Event::Transferred { .. }) => {
+                self.file_event(file, cx);
+                if self.closing.is_some()
+                    && !self.files.transferring()
+                    && let Some(session) = &self.session
+                {
+                    session.close();
+                }
+            }
+
+            Event::Closed(result) => {
+                self.pending_host.take();
+                self.session = None;
+                self.files.stop(self.closing.is_some());
+                let attempt = self.attempt.take();
+                let action = self.closing.take();
+                self.phase = Phase::Closed;
+                self.message = None;
+                match action {
+                    Some(Closing::Remove {
+                        allow_decision_loss,
+                    }) => {
+                        if !allow_decision_loss && self.files.needs_decision() {
+                            self.message = Some("关闭前请核对文件任务".into());
+                            self.page = Page::Terminal;
+                            self.restore_focus(window, cx);
+                            cx.emit(TabEvent::Retain);
+                        } else {
+                            cx.emit(TabEvent::Remove);
+                        }
+                    }
+                    Some(Closing::Reconnect(secret)) => self.start_login(secret, true, window, cx),
+                    action if attempt.is_some() => {
+                        let err = if action.is_some() {
+                            None
+                        } else {
+                            result.err().map(|e| format!("{e:#}"))
+                        };
+                        self.login_failed(attempt.unwrap().retry, err, window, cx);
+                    }
+                    Some(Closing::Disconnect) => self.message = Some("连接已断开".into()),
+                    None => self.message = result.err().map(|e| format!("{e:#}")),
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn send(&mut self, input: Input) {
+        if self.foreground
+            && self.phase == Phase::Live
+            && self.page == Page::Terminal
+            && self.closing.is_none()
+            && let Some(session) = &self.session
+            && let Err(e) = session.send(input)
+        {
+            self.message = Some(e.to_string());
+        }
+    }
+
+    pub fn disconnect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.blocked() {
+            return;
+        }
+        if !self.files.busy() {
+            self.begin_close(Closing::Disconnect, cx);
+            return;
+        }
+        self.confirming_close = true;
+        let generation = self.generation;
+        let message = if self.files.committing() {
+            "文件已进入提交阶段，将等待提交结果，再取消排队任务并断开。"
+        } else {
+            "将取消此标签内的传输和排队任务。已提交的文件会保留。"
+        };
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            "文件仍在传输",
+            Some(message),
+            &[PromptButton::cancel("返回"), PromptButton::new("断开连接")],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let approved = answer.await == Ok(1);
+            let _ = this.update_in(cx, |ui, _, cx| {
+                ui.confirming_close = false;
+                if approved
+                    && ui.generation == generation
+                    && ui.session.is_some()
+                    && ui.closing.is_none()
+                {
+                    ui.begin_close(Closing::Disconnect, cx);
+                } else {
+                    ui.pump_queue();
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn replace_session(
+        &mut self,
+        secret: Zeroizing<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.session.is_some() {
+            self.begin_close(Closing::Reconnect(secret), cx);
+        } else {
+            self.start_login(secret, true, window, cx);
+        }
+    }
+
+    pub fn remove(&mut self, allow_decision_loss: bool, cx: &mut Context<Self>) {
+        if self.session.is_none() {
+            cx.emit(TabEvent::Remove);
+            return;
+        }
+        self.begin_close(
+            Closing::Remove {
+                allow_decision_loss,
+            },
+            cx,
+        );
+    }
+
+    fn begin_close(&mut self, action: Closing, cx: &mut Context<Self>) {
+        self.pending_host.take();
+        self.closing = Some(action);
+        self.surface.reset_input();
+        self.message = Some("正在关闭会话…".into());
+        self.files.cancel_waiting();
+        // Let the worker finish cleanup, or learn the result of a publication
+        // which already won the cancellation race, before closing SSH.
+        if self.files.transferring() {
+            self.cancel_transfer();
+        } else if let Some(session) = &self.session {
+            session.close();
+        }
+        cx.notify();
+    }
+
+    pub fn status(&self) -> &'static str {
+        if self.closing.is_some() {
+            "正在断开"
+        } else if self.pending_host.is_some() {
+            "等待核对指纹"
+        } else {
+            match self.phase {
+                Phase::Live => "已连接",
+                Phase::Finishing => "终端已退出",
+                Phase::Connecting => "连接中",
+                Phase::Closed => "已断开",
+            }
+        }
+    }
+}

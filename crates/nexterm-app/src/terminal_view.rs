@@ -1,0 +1,327 @@
+//! The GPUI surface renders cell coordinates, including wide glyphs and
+//! selection spans. Network I/O and VT parsing stay in nexterm-session.
+mod commands;
+mod ime;
+mod menu;
+mod pointer;
+
+use std::sync::Arc;
+
+use gpui::{prelude::*, *};
+use nexterm_session::{CursorShape, Frame, Input, Scrollback, Size as GridSize, ViewAction};
+
+use crate::{tab::Tab, ui::*};
+use commands::QueuedPaste;
+use ime::Composition;
+use menu::Menu;
+use pointer::Drag;
+
+const FONT_SIZE: f32 = 15.;
+
+#[derive(Clone, Copy)]
+pub(super) struct Geometry {
+    pub bounds: Bounds<Pixels>,
+    pub cell: Pixels,
+    pub height: Pixels,
+    pub size: GridSize,
+}
+
+impl Geometry {
+    pub fn point(self, col: usize, row: usize) -> Point<Pixels> {
+        point(
+            self.bounds.left() + self.cell * col as f32,
+            self.bounds.top() + self.height * row as f32,
+        )
+    }
+}
+
+#[derive(Default)]
+pub struct Surface {
+    pub size: Option<GridSize>,
+    pub(super) grid: Option<Geometry>,
+    ime: Composition,
+    history: Option<Box<Scrollback>>,
+    drag: Option<Drag>,
+    drag_scroll: Option<Task<()>>,
+    last_mouse: Option<nexterm_session::Mouse>,
+    scroll: f32,
+    zoom: i32,
+    pending_paste: Option<QueuedPaste>,
+    menu: Option<Menu>,
+    pub(super) notice: Option<String>,
+    notice_timer: Option<Task<()>>,
+    focused: bool,
+    #[cfg(feature = "ui-smoke")]
+    pub painted: Option<(Arc<Frame>, std::time::Instant)>,
+    // Only the M2 test driver opts in. Automated checks never read from or
+    // replace the user's system clipboard.
+    #[cfg(feature = "ui-smoke")]
+    pub(super) test_clipboard: Option<String>,
+}
+
+impl Surface {
+    #[cfg(feature = "ui-smoke")]
+    pub(crate) fn waiting_for_paste(&self) -> bool {
+        self.pending_paste.is_some()
+    }
+
+    fn font_size(&self) -> f32 {
+        FONT_SIZE + self.zoom as f32
+    }
+
+    fn end_drag(&mut self) {
+        self.drag = None;
+        self.drag_scroll = None;
+    }
+
+    pub(super) fn reset_input(&mut self) {
+        self.ime.clear();
+        self.end_drag();
+        self.last_mouse = None;
+        self.pending_paste = None;
+        self.menu = None;
+        self.scroll = 0.;
+        self.notice = None;
+        self.notice_timer = None;
+    }
+
+    pub(super) fn reset_session(&mut self) {
+        let zoom = self.zoom;
+        *self = Self {
+            zoom,
+            #[cfg(feature = "ui-smoke")]
+            test_clipboard: self.test_clipboard.as_ref().map(|_| String::new()),
+            ..Self::default()
+        };
+    }
+
+    pub(super) fn stop(&mut self, mut history: Box<Scrollback>) -> Arc<Frame> {
+        self.reset_input();
+        if let Some(size) = self.size {
+            history.resize(size);
+        }
+        let frame = Arc::new(history.frame());
+        self.history = Some(history);
+        frame
+    }
+}
+
+impl Tab {
+    pub(super) fn view_action(&mut self, action: ViewAction, cx: &mut Context<Self>) {
+        if let Some(history) = &mut self.surface.history {
+            if history.view(action) {
+                self.frame = Some(Arc::new(history.frame()));
+                cx.notify();
+            }
+        } else {
+            self.send(Input::View(action));
+        }
+    }
+
+    pub(super) fn terminal_view(&self, cx: &mut Context<Self>) -> Div {
+        let entity = cx.entity();
+        div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .bg(rgb(BG))
+            .px(px(18.))
+            .py(px(15.))
+            .overflow_hidden()
+            .cursor(CursorStyle::IBeam)
+            .on_any_mouse_down(cx.listener(Self::terminal_down))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::terminal_up))
+            .on_mouse_up(MouseButton::Right, cx.listener(Self::terminal_up))
+            .on_mouse_up(MouseButton::Middle, cx.listener(Self::terminal_up))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::terminal_up))
+            .on_mouse_up_out(MouseButton::Right, cx.listener(Self::terminal_up))
+            .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::terminal_up))
+            .on_mouse_move(cx.listener(Self::terminal_move))
+            .on_scroll(cx.listener(Self::terminal_wheel))
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, cx| {
+                        entity.update(cx, |ui, cx| ui.paint_terminal(bounds, window, cx));
+                    },
+                )
+                .size_full(),
+            )
+            .when(self.surface.pending_paste.is_some(), |s| {
+                s.child(self.paste_prompt(cx))
+            })
+            .when_some(self.surface.menu.as_ref(), |s, menu| {
+                s.child(menu.render(cx))
+            })
+    }
+
+    fn paint_terminal(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let font_size = self.surface.font_size();
+        let face = font(MONO);
+        let cell = line(window, "M", face.clone(), font_size, TEXT, None)
+            .width
+            .max(px(1.));
+        let height = px((font_size * 1.45).round());
+        let dimensions = GridSize::new(
+            (bounds.size.width / cell) as u16,
+            (bounds.size.height / height) as u16,
+        );
+        let grid = Geometry {
+            bounds,
+            cell,
+            height,
+            size: dimensions,
+        };
+        self.surface.grid = Some(grid);
+        if self.surface.size != Some(dimensions) {
+            self.surface.end_drag();
+            self.surface.last_mouse = None;
+            self.surface.scroll = 0.;
+            self.surface.size = Some(dimensions);
+            if let Some(history) = &mut self.surface.history {
+                history.resize(dimensions);
+                self.frame = Some(Arc::new(history.frame()));
+                cx.notify();
+            } else if let Some(session) = &self.session {
+                session.resize(dimensions);
+            }
+        }
+        let accepts = self.accepts_text() && self.focus.is_focused(window);
+        if accepts {
+            window.handle_input(
+                &self.focus,
+                ElementInputHandler::new(bounds, cx.entity()),
+                cx,
+            );
+        }
+        let Some(frame) = &self.frame else { return };
+        let previous_caret = self.surface.ime.caret();
+        // Explicit masking avoids a stale wide frame spilling into the file
+        // pane during the round trip for SSH window-change.
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            paint_cells(frame, grid, &face, font_size, window, cx);
+            let (x, y) = frame.input_position;
+            let origin = grid.point(
+                x.min(dimensions.cols() as usize - 1),
+                y.min(dimensions.rows() as usize - 1),
+            );
+            let caret = Bounds::new(origin, size(cell * frame.cursor_width as f32, height));
+            self.surface.ime.set_caret(Some(caret));
+            if accepts && frame.offset == 0 {
+                if self.surface.ime.active() {
+                    self.surface
+                        .ime
+                        .paint(grid, caret.origin, font_size, window, cx);
+                } else if frame.cursor.is_some() && frame.size == dimensions {
+                    paint_cursor(caret, frame.cursor_shape, window);
+                }
+            }
+        });
+        if accepts && window.is_window_active() && previous_caret != self.surface.ime.caret() {
+            // Native candidate panels need the freshly shaped caret after a
+            // resize, a PTY echo or a partial change to the marked text.
+            window.invalidate_character_coordinates();
+        }
+        if let Some(bar) = grid.thumb(frame) {
+            let active = frame.offset > 0 || matches!(self.surface.drag, Some(Drag::Scrollbar(_)));
+            window.paint_quad(
+                fill(bar, if active { rgb(ACCENT) } else { rgb(0x435062) }).corner_radii(px(3.)),
+            );
+        }
+        #[cfg(feature = "ui-smoke")]
+        if self
+            .surface
+            .painted
+            .as_ref()
+            .is_none_or(|(old, _)| !Arc::ptr_eq(old, frame))
+        {
+            self.surface.painted = Some((frame.clone(), std::time::Instant::now()));
+        }
+    }
+}
+
+fn paint_cells(
+    frame: &Frame,
+    grid: Geometry,
+    face: &Font,
+    font_size: f32,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    for (y, spans) in frame
+        .rows
+        .iter()
+        .take(grid.size.rows() as usize)
+        .enumerate()
+    {
+        for span in spans {
+            let origin = grid.point(span.column, y);
+            let width = grid.cell * span.width as f32;
+            let style = span.style;
+            if style.background != BG {
+                window.paint_quad(fill(
+                    Bounds::new(origin, size(width, grid.height)),
+                    rgb(style.background),
+                ));
+            }
+            let mut font = face.clone();
+            if style.bold {
+                font = font.bold();
+            }
+            if style.italic {
+                font = font.italic();
+            }
+            let force = span.text.is_ascii().then_some(grid.cell);
+            let glyphs = line(window, &span.text, font, font_size, style.foreground, force);
+            let _ = glyphs.paint(origin, grid.height, TextAlign::Left, None, window, cx);
+            for offset in [
+                style.underline.then_some(grid.height - px(3.)),
+                style.strike.then_some(grid.height * 0.5),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                window.paint_quad(fill(
+                    Bounds::new(point(origin.x, origin.y + offset), size(width, px(1.))),
+                    rgb(style.foreground),
+                ));
+            }
+        }
+        if let Some(range) = &frame.highlights[y] {
+            window.paint_quad(fill(
+                Bounds::new(
+                    grid.point(range.start, y),
+                    size(grid.cell * range.len() as f32, grid.height),
+                ),
+                rgba(0x68add96e),
+            ));
+        }
+    }
+}
+
+fn paint_cursor(bounds: Bounds<Pixels>, shape: CursorShape, window: &mut Window) {
+    let mut caret = bounds;
+    if !window.is_window_active() || shape == CursorShape::HollowBlock {
+        window.paint_quad(outline(bounds, rgb(ACCENT), BorderStyle::Solid));
+        return;
+    }
+    match shape {
+        CursorShape::Block => {
+            window.paint_quad(fill(bounds, rgba(0x72e2c38a)));
+            window.paint_quad(outline(bounds, rgb(ACCENT), BorderStyle::Solid));
+            return;
+        }
+        CursorShape::Underline => {
+            caret.origin.y = bounds.bottom() - px(2.);
+            caret.size.height = px(2.);
+        }
+        CursorShape::Beam => caret.size.width = px(2.),
+        _ => return,
+    }
+    window.paint_quad(fill(caret, rgb(ACCENT)));
+}

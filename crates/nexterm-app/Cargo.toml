@@ -1,0 +1,22 @@
+[package]
+name = "nexterm-app"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nexterm"
+path = "src/main.rs"
+
+[features]
+ui-smoke = ["gpui_platform/test-support"]
+
+[dependencies]
+nexterm-session.workspace = true
+anyhow.workspace = true
+directories.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true
+tokio.workspace = true
+unicode-segmentation.workspace = true
+zeroize.workspace = true

@@ -1,0 +1,572 @@
+//! Native test driver used only by tests/m1.py. Each stage runs in a new
+//! process with its own GPUI window and the same disposable profile folder.
+use anyhow::{Result, bail, ensure};
+use gpui::*;
+use nexterm_session::{
+    Input,
+    profile::{Method, ProfileId},
+};
+use std::{fs, path::Path};
+use zeroize::Zeroizing;
+
+use super::{Cx, Desk, Ui, active, capture, login_form, press, settle, text, until, until_root};
+use crate::{
+    profiles::Navigation,
+    tab::{Page, Phase},
+};
+
+const RECONNECT: &str = if cfg!(target_os = "macos") {
+    "cmd-shift-r"
+} else {
+    "ctrl-shift-r"
+};
+const FIND: &str = if cfg!(target_os = "macos") {
+    "cmd-f"
+} else {
+    "ctrl-f"
+};
+const SAVE: &str = if cfg!(target_os = "macos") {
+    "cmd-s"
+} else {
+    "ctrl-s"
+};
+
+async fn saved(ui: &Desk, cx: &mut Cx, count: usize) -> Result<()> {
+    until_root(ui, cx, "save", |app| !app.profiles.busy).await?;
+    ui.read_with(cx, |app, cx| {
+        let p = &app.profiles;
+        ensure!(
+            p.error.is_none() && p.load_error.is_none(),
+            "profile save failed"
+        );
+        ensure!(
+            p.book.entries().len() == count,
+            "unexpected profile count {} (expected {count})",
+            p.book.entries().len()
+        );
+        ensure!(!p.modified(cx), "form still dirty after save");
+        Ok::<_, anyhow::Error>(())
+    })?
+}
+
+fn navigate(ui: &Desk, cx: &mut Cx, action: Navigation) -> Result<()> {
+    ui.update_in(cx, |app, w, cx| app.navigate(action, w, cx))?;
+    Ok(())
+}
+
+async fn setup(ui: &Desk, cx: &mut Cx, root: &Path, demo: bool) -> Result<()> {
+    let form = login_form(ui, cx, root).await?;
+    ensure!(
+        form.host == "127.0.0.1" && form.user == "demo",
+        "form entry failed"
+    );
+    ui.update_in(cx, |app, _, cx| {
+        let e = &mut app.profiles.editor;
+        e.name.update(cx, |f, cx| {
+            f.set(
+                if demo {
+                    "本机 SSH 演示"
+                } else {
+                    "开发机"
+                },
+                cx,
+            )
+        });
+        e.group.update(cx, |f, cx| f.set("开发环境", cx));
+        if demo {
+            e.method = Method::Key;
+            e.identity = Some(root.join("client_key"));
+            e.clear_secret(cx);
+        }
+        cx.notify();
+    })?;
+    press(cx, SAVE).await?;
+    saved(ui, cx, 1).await?;
+    if demo {
+        return Ok(());
+    }
+    ui.update_in(cx, |app, _, cx| {
+        app.profiles
+            .editor
+            .name
+            .update(cx, |f, cx| f.set("开发机 Web", cx));
+    })?;
+    navigate(ui, cx, Navigation::New)?;
+    ensure!(
+        ui.read_with(cx, |app, _| app.profiles.pending == Some(Navigation::New))?,
+        "unsaved changes not protected"
+    );
+    press(cx, "escape").await?;
+    press(cx, SAVE).await?;
+    saved(ui, cx, 1).await?;
+    press(cx, "shift-tab").await?;
+    press(cx, "left").await?;
+    press(cx, "right").await?;
+    ensure!(
+        ui.read_with(cx, |app, cx| !app
+            .profiles
+            .editor
+            .secret
+            .read(cx)
+            .text()
+            .is_empty())?,
+        "saving or moving the cursor consumed the credential"
+    );
+    text(cx, "x").await?;
+    ensure!(
+        ui.read_with(cx, |app, cx| app.profiles.editor.user.read(cx).text()
+            == "demox"
+            && app.profiles.editor.secret.read(cx).text().is_empty())?,
+        "credential followed the edited account"
+    );
+    navigate(ui, cx, Navigation::Quit)?;
+    ensure!(
+        ui.read_with(cx, |app, _| app.profiles.pending == Some(Navigation::Quit))?,
+        "closing did not protect the draft"
+    );
+    press(cx, "escape").await?;
+    press(cx, "backspace").await?;
+    press(cx, "tab").await?;
+    text(cx, "test-only-credential").await?;
+    saved(ui, cx, 1).await?;
+    for (idx, (name, group, key)) in [
+        ("构建节点", "开发环境", "client_key"),
+        ("归档服务器", "运维", "protected_key"),
+        ("待删除", "运维", "client_key"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        navigate(ui, cx, Navigation::Duplicate)?;
+        ui.update_in(cx, |app, _, cx| {
+            let e = &mut app.profiles.editor;
+            ensure!(
+                e.secret.read(cx).text().is_empty(),
+                "duplicate kept old password"
+            );
+            e.name.update(cx, |f, cx| f.set(name, cx));
+            e.group.update(cx, |f, cx| f.set(group, cx));
+            e.method = Method::Key;
+            e.identity = Some(root.join(key));
+            if key == "protected_key" {
+                let password = Zeroizing::new(fs::read_to_string(root.join("secret"))?);
+                e.secret.update(cx, |f, cx| f.set(&password, cx));
+            }
+            cx.notify();
+            Ok::<_, anyhow::Error>(())
+        })??;
+        press(cx, SAVE).await?;
+        saved(ui, cx, idx + 2).await?;
+    }
+    navigate(ui, cx, Navigation::Delete)?;
+    press(cx, "escape").await?;
+    saved(ui, cx, 4).await?;
+    navigate(ui, cx, Navigation::Delete)?;
+    ui.update_in(cx, |app, w, cx| app.confirm_navigation(w, cx))?;
+    saved(ui, cx, 3).await?;
+    ensure!(
+        root.join("client_key").exists(),
+        "deleting metadata removed a key"
+    );
+    Ok(())
+}
+
+fn find_profile(ui: &Desk, cx: &mut Cx, name: &str) -> Result<ProfileId> {
+    ui.read_with(cx, |app, _| {
+        app.profiles
+            .book
+            .entries()
+            .iter()
+            .find(|p| p.name == name)
+            .map(|p| p.id)
+    })?
+    .ok_or_else(|| anyhow::anyhow!("missing saved profile {name}"))
+}
+
+async fn live(ui: &Ui, cx: &mut Cx) -> Result<()> {
+    until(ui, cx, "fresh shell and SFTP", |app| {
+        app.phase == Phase::Live
+            && app.files.directory.is_some()
+            && app
+                .frame
+                .as_ref()
+                .is_some_and(|f| f.text().contains("你好 123"))
+    })
+    .await?;
+    ensure!(
+        ui.read_with(cx, |app, cx| app.retry_secret.read(cx).text().is_empty()
+            && app.target.profile.user == "demo"
+            && !app.frame.as_ref().unwrap().text().contains("m1-only-once"))?,
+        "stale identity, secret or frame"
+    );
+    Ok(())
+}
+
+fn send(ui: &Ui, cx: &mut Cx, command: &str) -> Result<()> {
+    ui.update_in(cx, |app, _, _| {
+        app.send(Input::Text(format!("{command}\r")))
+    })?;
+    Ok(())
+}
+
+async fn closed(ui: &Ui, cx: &mut Cx) -> Result<()> {
+    until(ui, cx, "closed", |app| {
+        app.phase == Phase::Closed && app.session.is_none()
+    })
+    .await
+}
+
+async fn retry_prompt(ui: &Ui, cx: &mut Cx) -> Result<()> {
+    press(cx, RECONNECT).await?;
+    until(ui, cx, "reconnect prompt", |app| {
+        app.page == Page::Reconnect
+    })
+    .await?;
+    ensure!(
+        ui.read_with(cx, |app, cx| app.retry_secret.read(cx).text().is_empty())?,
+        "cached retry password"
+    );
+    Ok(())
+}
+
+async fn test_password(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    let secret = Zeroizing::new(fs::read_to_string(root.join("secret"))?);
+    let expected = fs::read_to_string(root.join("fingerprint"))?;
+    let selected = find_profile(ui, cx, "开发机 Web")?;
+    press(cx, FIND).await?;
+    ui.update_in(cx, |app, _, cx| {
+        app.profiles.collapsed.insert("开发环境".into());
+        cx.notify();
+    })?;
+    press(cx, "down").await?;
+    let archive = find_profile(ui, cx, "归档服务器")?;
+    ensure!(
+        ui.read_with(cx, |app, _| app.profiles.highlighted == Some(archive))?,
+        "keyboard selected a collapsed profile"
+    );
+    text(cx, "demo").await?;
+    press(cx, "down").await?;
+    press(cx, "down").await?;
+    let build = find_profile(ui, cx, "构建节点")?;
+    ensure!(
+        ui.read_with(cx, |app, _| app.profiles.highlighted == Some(build))?,
+        "keyboard navigation did not follow the filtered list"
+    );
+    press(cx, "up").await?;
+    ensure!(
+        ui.read_with(cx, |app, _| app.profiles.highlighted == Some(selected))?,
+        "up arrow selected the wrong profile"
+    );
+    press(cx, "escape").await?;
+    ui.update_in(cx, |app, _, cx| {
+        app.profiles.collapsed.clear();
+        cx.notify();
+    })?;
+    text(cx, "no-matching-host").await?;
+    press(cx, FIND).await?;
+    text(cx, "web").await?;
+    ensure!(
+        ui.read_with(cx, |app, cx| {
+            let p = &app.profiles;
+            let search = p.search.read(cx).text();
+            search == "web" && p.book.filtered(search).len() == 1
+        })?,
+        "search failed"
+    );
+    press(cx, "enter").await?;
+    ui.update_in(cx, |app, _, cx| {
+        ensure!(
+            app.profiles.editor.id == selected
+                && app.profiles.editor.secret.read(cx).text().is_empty(),
+            "search selected wrong profile or restored credentials"
+        );
+        app.profiles.clear_search(cx);
+        Ok::<_, anyhow::Error>(())
+    })??;
+    capture(cx, out, "profiles.png").await?;
+    cx.update(|window, _| window.resize(size(px(760.), px(550.))))?;
+    capture(cx, out, "compact.png").await?;
+    let key_id = find_profile(ui, cx, "构建节点")?;
+    navigate(ui, cx, Navigation::Select(key_id))?;
+    capture(cx, out, "compact-key.png").await?;
+    navigate(ui, cx, Navigation::Select(selected))?;
+    cx.update(|window, _| window.resize(size(px(1120.), px(700.))))?;
+    text(cx, &secret).await?;
+    press(cx, "enter").await?;
+    let desk = ui;
+    ensure!(
+        desk.read_with(cx, |app, cx| app
+            .profiles
+            .editor
+            .secret
+            .read(cx)
+            .text()
+            .is_empty())?,
+        "login password retained"
+    );
+    let ui = &active(desk, cx)?;
+    until(ui, cx, "first-use confirmation", |app| {
+        app.pending_host.is_some()
+    })
+    .await?;
+    ui.update_in(cx, |app, _, cx| {
+        ensure!(
+            app.pending_host
+                .as_ref()
+                .is_some_and(|p| p.fingerprint == expected && p.host == "127.0.0.1"),
+            "unexpected host fingerprint"
+        );
+        app.decide_host_key(true, cx);
+        Ok::<_, anyhow::Error>(())
+    })??;
+    live(ui, cx).await?;
+    send(ui, cx, "echo m1-only-once")?;
+    until(ui, cx, "once-only echo", |app| {
+        app.frame
+            .as_ref()
+            .is_some_and(|f| f.text().contains("reply=m1-only-once"))
+    })
+    .await?;
+    retry_prompt(ui, cx).await?;
+    press(cx, "escape").await?;
+    ensure!(
+        ui.read_with(cx, |app, _| app.phase == Phase::Live
+            && app.page == Page::Terminal)?,
+        "cancel broke live session"
+    );
+    desk.update_in(cx, |app, w, cx| {
+        app.show_profiles(w, cx);
+        app.profiles
+            .editor
+            .user
+            .update(cx, |f, cx| f.set("edited-user", cx));
+    })?;
+    press(cx, SAVE).await?;
+    saved(desk, cx, 3).await?;
+    press(cx, "escape").await?;
+    send(ui, cx, "exit")?;
+    closed(ui, cx).await?;
+    ensure!(
+        ui.read_with(cx, |app, _| app
+            .frame
+            .as_ref()
+            .is_some_and(|f| f.text().contains("reply=m1-only-once")))?,
+        "lost the last screen"
+    );
+    capture(cx, out, "closed.png").await?;
+    retry_prompt(ui, cx).await?;
+    capture(cx, out, "reconnect.png").await?;
+    press(cx, "enter").await?;
+    ensure!(
+        ui.read_with(cx, |app, _| app.retry_error.is_some()
+            && app.session.is_none())?,
+        "submitted empty retry password"
+    );
+    text(cx, "not-the-test-secret").await?;
+    press(cx, "enter").await?;
+    until(ui, cx, "rejected login", |app| {
+        app.retry_error
+            .as_ref()
+            .is_some_and(|e| e.contains("认证失败"))
+    })
+    .await?;
+    ensure!(
+        ui.read_with(cx, |app, cx| app.retry_secret.read(cx).text().is_empty()
+            && app
+                .frame
+                .as_ref()
+                .is_some_and(|f| f.text().contains("reply=m1-only-once")))?,
+        "failed retry lost the last screen"
+    );
+    text(cx, &secret).await?;
+    press(cx, "enter").await?;
+    live(ui, cx).await?;
+    let generation = ui.read_with(cx, |app, _| app.generation)?;
+    fs::copy(root.join("sample.bin"), root.join("interrupted.bin"))?;
+    ui.update_in(cx, |app, _, cx| {
+        app.transfer(root.join("interrupted.bin"), None)?;
+        cx.notify();
+        Ok::<_, anyhow::Error>(())
+    })??;
+    until(ui, cx, "active upload", |app| {
+        app.files.progress().is_some()
+    })
+    .await?;
+    retry_prompt(ui, cx).await?;
+    text(cx, &secret).await?;
+    ensure!(
+        ui.read_with(cx, |app, _| app.files.transferring())?,
+        "upload ended before reconnect"
+    );
+    press(cx, "enter").await?;
+    until(ui, cx, "live reconnect", |app| app.generation > generation).await?;
+    live(ui, cx).await?;
+    ensure!(
+        ui.read_with(cx, |app, _| !app.files.transferring()
+            && app.files.error.is_none())?,
+        "previous transfer leaked"
+    );
+    ui.update_in(cx, |app, _, cx| {
+        app.transfer(root.join("sample.bin"), None)?;
+        cx.notify();
+        Ok::<_, anyhow::Error>(())
+    })??;
+    until(ui, cx, "new SFTP upload", |app| {
+        app.files.directory.as_ref().is_some_and(|dir| {
+            dir.entries
+                .iter()
+                .any(|file| file.name == "sample.bin" && file.size == Some(2_097_152))
+        })
+    })
+    .await?;
+    ui.update_in(cx, |app, _, cx| {
+        app.transfer(
+            root.join("after-reconnect.bin"),
+            Some("sample.bin".to_owned()),
+        )?;
+        cx.notify();
+        Ok::<_, anyhow::Error>(())
+    })??;
+    until(ui, cx, "new SFTP download", |app| !app.files.transferring()).await?;
+    send(ui, cx, "echo 重连成功")?;
+    until(ui, cx, "echo after reconnect", |app| {
+        app.frame
+            .as_ref()
+            .is_some_and(|f| f.text().contains("reply=重连成功"))
+    })
+    .await?;
+    capture(cx, out, "connected.png").await?;
+    ui.update_in(cx, |app, w, cx| app.disconnect(w, cx))?;
+    closed(ui, cx).await?;
+    Ok(())
+}
+
+async fn test_key(ui: &Desk, cx: &mut Cx, root: &Path, protected: bool) -> Result<()> {
+    let name = if protected {
+        "归档服务器"
+    } else {
+        "构建节点"
+    };
+    let id = find_profile(ui, cx, name)?;
+    ui.update_in(cx, |app, w, cx| app.show_profiles(w, cx))?;
+    navigate(ui, cx, Navigation::Select(id))?;
+    let secret = Zeroizing::new(fs::read_to_string(root.join("secret"))?);
+    if protected {
+        press(cx, "enter").await?;
+        until_root(ui, cx, "local passphrase prompt", |app| {
+            app.in_profiles()
+                && app
+                    .profiles
+                    .error
+                    .as_ref()
+                    .is_some_and(|e| e.contains("请输入私钥口令"))
+        })
+        .await?;
+        text(cx, &secret).await?;
+    }
+    press(cx, "enter").await?;
+    let ui = &active(ui, cx)?;
+    live(ui, cx).await?;
+    send(ui, cx, if protected { "exit" } else { "drop-connection" })?;
+    closed(ui, cx).await?;
+    if protected {
+        retry_prompt(ui, cx).await?;
+        text(cx, &secret).await?;
+        press(cx, "enter").await?;
+    } else {
+        ensure!(
+            ui.read_with(cx, |app, _| app.message.is_some())?,
+            "lost connection was not reported"
+        );
+        press(cx, RECONNECT).await?;
+    }
+    live(ui, cx).await?;
+    send(ui, cx, "exit")?;
+    closed(ui, cx).await?;
+    if !protected {
+        // Only touch the fixture's freshly created database.
+        let path = root.join("known_hosts");
+        let original = fs::read_to_string(&path)?;
+        let port = fs::read_to_string(root.join("port"))?;
+        let public = fs::read_to_string(root.join("server_key.pub"))?;
+        ensure!(
+            original.trim() == format!("[127.0.0.1]:{port} {}", public.trim()),
+            "unexpected known_hosts"
+        );
+        let other = fs::read_to_string(root.join("client_key.pub"))?;
+        let wrong = format!("[127.0.0.1]:{port} {other}");
+        fs::write(&path, &wrong)?;
+        press(cx, RECONNECT).await?;
+        until(ui, cx, "changed host key", |app| {
+            app.retry_error
+                .as_ref()
+                .is_some_and(|e| e.contains("主机密钥已变更"))
+        })
+        .await?;
+        ensure!(
+            fs::read_to_string(&path)? == wrong,
+            "changed host key replaced old record"
+        );
+        fs::write(&path, original)?;
+        press(cx, "escape").await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn run(mode: &str, ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    until_root(ui, cx, "read profile store", |app| !app.profiles.busy).await?;
+    settle(cx).await;
+    let step = mode.strip_prefix("--profile-").unwrap();
+    // Every address used by the test driver must match this loopback fixture.
+    let port: u16 = fs::read_to_string(root.join("port"))?.parse()?;
+    ensure!(
+        ui.read_with(cx, |app, _| app.profiles.book.entries().iter().all(|p| p
+            .host
+            == "127.0.0.1"
+            && p.port == port
+            && p.key_path
+                .as_ref()
+                .is_none_or(|path| path.parent() == Some(root))))?,
+        "not the expected test store"
+    );
+    match step {
+        "save" | "demo" => setup(ui, cx, root, step == "demo").await?,
+        "demo-check" => {
+            setup(ui, cx, root, true).await?;
+            press(cx, "enter").await?;
+            let ui = &active(ui, cx)?;
+            live(ui, cx).await?;
+            send(ui, cx, "exit")?;
+            closed(ui, cx).await?;
+            press(cx, RECONNECT).await?;
+            live(ui, cx).await?;
+            send(ui, cx, "exit")?;
+            closed(ui, cx).await?;
+        }
+        "run" => {
+            test_password(ui, cx, root, out).await?;
+            test_key(ui, cx, root, false).await?;
+        }
+        "check" => test_key(ui, cx, root, true).await?,
+        "invalid" => {
+            ensure!(
+                ui.read_with(cx, |app, _| app
+                    .profiles
+                    .load_error
+                    .as_ref()
+                    .is_some_and(|e| e.contains("777")))?,
+                "unsupported version accepted"
+            );
+            login_form(ui, cx, root).await?;
+            press(cx, SAVE).await?;
+            ensure!(
+                ui.read_with(cx, |app, _| app.profiles.book.entries().is_empty()
+                    && !app.profiles.busy)?,
+                "overwrote unsupported profile data"
+            );
+        }
+        _ => bail!("unknown profile smoke step"),
+    }
+    fs::write(root.join(format!("{step}.passed")), "ok")?;
+    Ok(())
+}

@@ -1,0 +1,549 @@
+//! Only compiled with ui-smoke. The launcher generates a disposable local
+//! SSH server, credentials, paths and binary test file for this run.
+use anyhow::{Result, bail, ensure};
+use gpui::{prelude::*, *};
+use nexterm_session::{
+    Input, Trust,
+    profile::{Method, Profile, ProfileId},
+};
+use std::{
+    fs,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+use crate::{
+    tab::{Login, Phase, Tab, Target},
+    workspace::Workspace,
+};
+
+mod files;
+mod profiles;
+mod tabs;
+mod terminal;
+
+/// Redirect the entire profile store before loading or drawing the first
+/// page. No local configuration participates in automated tests or demos.
+pub(super) fn test_directory() -> Option<std::path::PathBuf> {
+    let args = std::env::args_os().collect::<Vec<_>>();
+    let [_, mode, root, _] = args.as_slice() else {
+        return None;
+    };
+    matches!(
+        mode.to_str()?,
+        "--demo"
+            | "--bench"
+            | "--smoke"
+            | "--terminal"
+            | "--terminal-linux"
+            | "--terminal-demo"
+            | "--file-demo"
+            | "--file-check"
+            | "--file-linux"
+            | "--file-large"
+            | "--tabs-check"
+            | "--tabs-restore"
+            | "--tabs-bench"
+            | "--tabs-linux"
+            | "--tabs-demo"
+            | "--profile-save"
+            | "--profile-run"
+            | "--profile-check"
+            | "--profile-invalid"
+            | "--profile-demo-check"
+            | "--profile-demo"
+    )
+    .then(|| root.into())
+}
+
+pub fn start(window: &Window, cx: &mut Context<Workspace>) {
+    let args = std::env::args_os().collect::<Vec<_>>();
+    let [_, mode, root, output] = args.as_slice() else {
+        return;
+    };
+    let demo = mode == "--demo"
+        || mode == "--tabs-demo"
+        || mode == "--profile-demo"
+        || mode == "--terminal-demo"
+        || mode == "--file-demo";
+    let bench = mode == "--bench";
+    if test_directory().is_none() {
+        return;
+    }
+    let mode = mode.to_string_lossy().into_owned();
+    let root = std::path::PathBuf::from(root);
+    let output = std::path::PathBuf::from(output);
+    cx.spawn_in(window, async move |ui, cx| {
+        let result = if mode.starts_with("--tabs-") {
+            tabs::run(&mode, &ui, cx, &root, &output).await
+        } else if mode.starts_with("--file-") {
+            files::run(&mode, &ui, cx, &root, &output).await
+        } else if mode.starts_with("--terminal") {
+            terminal::run(&mode, &ui, cx, &root, &output).await
+        } else if mode.starts_with("--profile-") {
+            profiles::run(&mode, &ui, cx, &root, &output).await
+        } else {
+            run(&ui, cx, &root, &output, demo, bench).await
+        };
+        if let Err(err) = &result {
+            eprintln!("GUI smoke failure: {err:#}");
+        }
+        // M4's main scenario must exit through Workspace's real shutdown
+        // path with two uploads still running. Never short-circuit it here.
+        if result.is_err() || (!demo && mode != "--tabs-check") {
+            let _ = cx.update(|_, cx| cx.quit());
+        }
+    })
+    .detach();
+}
+
+type Desk = WeakEntity<Workspace>;
+type Ui = WeakEntity<Tab>;
+
+fn active(ui: &Desk, cx: &mut Cx) -> Result<Ui> {
+    ui.read_with(cx, |ui, cx| ui.active(cx).map(|tab| tab.downgrade()))?
+        .ok_or_else(|| anyhow::anyhow!("no active tab"))
+}
+
+async fn until_root(
+    ui: &Desk,
+    cx: &mut Cx,
+    name: &str,
+    ok: impl Fn(&Workspace) -> bool,
+) -> Result<()> {
+    let start = Instant::now();
+    loop {
+        if ui.read_with(cx, |ui, _| ok(ui))? {
+            return Ok(());
+        }
+        if start.elapsed().as_secs() >= 15 {
+            let message = ui.read_with(cx, |ui, _| {
+                ui.profiles
+                    .error
+                    .clone()
+                    .or_else(|| ui.profiles.load_error.clone())
+            })?;
+            bail!("timeout at {name} {message:?}");
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(15))
+            .await;
+    }
+}
+type Cx = AsyncWindowContext;
+
+async fn until(ui: &Ui, cx: &mut Cx, name: &str, ok: impl Fn(&Tab) -> bool) -> Result<()> {
+    let start = Instant::now();
+    loop {
+        if ui.read_with(cx, |app, _| ok(app))? {
+            return Ok(());
+        }
+        if start.elapsed().as_secs() >= 15 {
+            let status = ui.read_with(cx, |app, _| {
+                app.retry_error
+                    .as_ref()
+                    .or(app.message.as_ref())
+                    .or(app.files.error.as_ref())
+                    .cloned()
+                    .unwrap_or_default()
+            })?;
+            bail!("timeout at {name} {status}");
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(15))
+            .await;
+    }
+}
+
+async fn settle(cx: &mut Cx) {
+    cx.background_executor()
+        .timer(Duration::from_millis(95))
+        .await;
+}
+
+async fn press(cx: &mut Cx, key: &'static str) -> Result<()> {
+    settle(cx).await;
+    let stroke = Keystroke::parse(key)?;
+    ensure!(
+        cx.update(|w, cx| w.dispatch_keystroke(stroke, cx))?,
+        "key not handled: {key}"
+    );
+    Ok(())
+}
+
+async fn text(cx: &mut Cx, value: &str) -> Result<()> {
+    settle(cx).await;
+    cx.update(|w, cx| {
+        for ch in value.chars() {
+            let stroke = Keystroke {
+                key: ch.to_string(),
+                key_char: Some(ch.to_string()),
+                ..Default::default()
+            };
+            ensure!(w.dispatch_keystroke(stroke, cx), "text entry not handled");
+        }
+        Ok::<_, anyhow::Error>(())
+    })?
+}
+
+async fn wait_for(
+    ui: &Ui,
+    cx: &mut AsyncWindowContext,
+    name: &str,
+    ok: impl Fn(&Tab) -> bool,
+) -> Result<()> {
+    wait_with_limit(ui, cx, name, Duration::from_secs(12), ok).await
+}
+
+async fn wait_with_limit(
+    ui: &Ui,
+    cx: &mut AsyncWindowContext,
+    name: &str,
+    limit: Duration,
+    ok: impl Fn(&Tab) -> bool,
+) -> Result<()> {
+    let start = Instant::now();
+    loop {
+        let ready = ui.read_with(cx, |ui, _| {
+            if let Some(e) = ui.message.as_ref().or(ui.files.error.as_ref()) {
+                bail!("{name}: {e}");
+            }
+            if ui.phase == Phase::Closed && !ok(ui) {
+                bail!("SSH disconnected during {name}");
+            }
+            Ok(ok(ui))
+        })??;
+        if ready {
+            return Ok(());
+        }
+        ensure!(start.elapsed() < limit, "timeout during {name}");
+        cx.background_executor()
+            .timer(Duration::from_millis(10))
+            .await;
+    }
+}
+
+async fn capture(cx: &mut AsyncWindowContext, output: &Path, filename: &str) -> Result<()> {
+    cx.background_executor()
+        .timer(Duration::from_millis(220))
+        .await;
+    let image = cx.update(|window, _| window.render_to_image())??;
+    ensure!(
+        image.width() > 400 && image.height() > 300,
+        "invalid window dimensions"
+    );
+    ensure!(
+        image.pixels().any(|p| p[1] > 190 && p[2] > 130),
+        "blank frame"
+    );
+    image.save(output.join(filename))?;
+    Ok(())
+}
+
+async fn run(
+    ui: &Desk,
+    cx: &mut AsyncWindowContext,
+    root: &Path,
+    output: &Path,
+    demo: bool,
+    bench: bool,
+) -> Result<()> {
+    cx.background_executor()
+        .timer(Duration::from_millis(180))
+        .await;
+    let expected_fingerprint = fs::read_to_string(root.join("fingerprint"))?
+        .trim()
+        .to_owned();
+    let profile = Profile {
+        id: ProfileId::new_v4(),
+        name: "本机演示".into(),
+        group: String::new(),
+        host: "127.0.0.1".into(),
+        port: fs::read_to_string(root.join("port"))?.trim().parse()?,
+        user: "demo".into(),
+        auth: Method::Key,
+        key_path: Some(root.join("client_key")),
+    };
+    let port = profile.port;
+    until_root(ui, cx, "empty profiles", |ui| !ui.profiles.busy).await?;
+    if !demo && !bench {
+        capture(cx, output, "login.png").await?;
+        let form = login_form(ui, cx, root).await?;
+        ensure!(
+            form.host == profile.host && form.port == port && form.user == profile.user,
+            "login field navigation failed"
+        );
+        cx.update(|w, cx| w.dispatch_keystroke(Keystroke::parse("enter").unwrap(), cx))?;
+    } else {
+        let target = Target {
+            profile,
+            ask_secret: false,
+            trust: Trust::Pinned(expected_fingerprint.clone()),
+        };
+        ui.update_in(cx, |ui, w, cx| {
+            ui.start_login(
+                Login {
+                    target,
+                    secret: Default::default(),
+                },
+                w,
+                cx,
+            )
+        })?;
+    }
+    if demo {
+        return Ok(());
+    }
+    let ui = &active(ui, cx)?;
+    if !bench {
+        wait_for(ui, cx, "host key prompt", |ui| ui.pending_host.is_some()).await?;
+        capture(cx, output, "fingerprint.png").await?;
+        // Match the fixture's independently supplied key before the exact
+        // same action as the trust button. Never affect the user's database.
+        ui.update_in(cx, |ui, _, cx| {
+            ensure!(
+                ui.pending_host
+                    .as_ref()
+                    .is_some_and(|key| key.host == "127.0.0.1"
+                        && key.port == port
+                        && key.fingerprint == expected_fingerprint
+                        && key.algorithm == "ssh-ed25519"),
+                "wrong fingerprint or endpoint shown"
+            );
+            ensure!(!root.join("known_hosts").exists(), "saved before consent");
+            ui.decide_host_key(true, cx);
+            Ok::<_, anyhow::Error>(())
+        })??;
+    }
+    wait_for(ui, cx, "open PTY and SFTP", |ui| {
+        ui.files.directory.is_some()
+            && ui
+                .frame
+                .as_ref()
+                .is_some_and(|f| f.text().contains("你好 123"))
+    })
+    .await?;
+    if bench {
+        return benchmark(ui, cx, root, output).await;
+    }
+    ensure!(
+        fs::read_to_string(root.join("known_hosts"))?
+            .starts_with(&format!("[127.0.0.1]:{port} ssh-ed25519 ")),
+        "unknown saved host"
+    );
+    for (path, entry) in [("/docs", "readme.md"), ("/", "欢迎.txt")] {
+        ui.update_in(cx, |ui, _, cx| {
+            ui.list_directory(path.to_string());
+            cx.notify();
+        })?;
+        wait_for(ui, cx, "directory navigation", |ui| {
+            ui.files
+                .directory
+                .as_ref()
+                .is_some_and(|dir| dir.path == path && dir.entries.iter().any(|e| e.name == entry))
+        })
+        .await?;
+    }
+    wait_for(ui, cx, "initial geometry", |ui| {
+        ui.surface.size.is_some()
+            && ui.surface.painted.as_ref().map(|(frame, _)| frame.size) == ui.surface.size
+    })
+    .await?;
+    ui.update_in(cx, |ui, _, cx| {
+        let result = ui.transfer(root.join("sample.bin"), None);
+        cx.notify();
+        result
+    })??;
+    wait_for(ui, cx, "upload started", |ui| ui.files.progress().is_some()).await?;
+    let sent = Instant::now();
+    cx.update(|window, cx| {
+        for key in ["e", "c", "h", "o", "space"] {
+            ensure!(
+                window.dispatch_keystroke(Keystroke::parse(key)?, cx),
+                "unhandled {key}"
+            );
+        }
+        Ok::<_, anyhow::Error>(())
+    })??;
+    ui.update_in(cx, |ui, w, cx| {
+        ui.replace_and_mark_text_in_range(None, "nex", None, w, cx);
+        ui.replace_text_in_range(None, "中文回显", w, cx);
+    })?;
+    cx.update(|w, cx| w.dispatch_keystroke(Keystroke::parse("enter").unwrap(), cx))?;
+    wait_for(ui, cx, "IME echo during transfer", |ui| {
+        ui.frame.as_ref().is_some_and(|f| {
+            f.text().contains("reply=中文回显") && !f.text().contains("nex中文回显")
+        })
+    })
+    .await?;
+    ensure!(
+        ui.read_with(cx, |ui, _| ui.files.transferring())?,
+        "upload ended before echo"
+    );
+    println!("GPUI key -> remote echo -> frame in {:?}", sent.elapsed());
+    wait_for(ui, cx, "uploaded directory entry", |ui| {
+        ui.files.directory.as_ref().is_some_and(|d| {
+            d.entries
+                .iter()
+                .any(|e| e.name == "sample.bin" && e.size == Some(2_097_152))
+        })
+    })
+    .await?;
+    ui.update_in(cx, |ui, _, cx| {
+        let result = ui.transfer(root.join("download.bin"), Some("sample.bin".into()));
+        cx.notify();
+        result
+    })??;
+    wait_for(ui, cx, "download", |ui| !ui.files.transferring()).await?;
+    ui.update_in(cx, |ui, _, _| ui.send(Input::Text("ls\r".into())))?;
+    wait_for(ui, cx, "directory reflected in shell", |ui| {
+        ui.frame
+            .as_ref()
+            .is_some_and(|f| f.text().contains("sample.bin"))
+    })
+    .await?;
+    capture(cx, output, "workspace.png").await?;
+    let initial = ui.read_with(cx, |ui, _| ui.surface.size.unwrap())?;
+    cx.update(|w, _| w.resize(size(px(940.), px(600.))))?;
+    wait_for(ui, cx, "resize", |ui| {
+        ui.surface.size != Some(initial)
+            && ui.surface.painted.as_ref().map(|(frame, _)| frame.size) == ui.surface.size
+    })
+    .await?;
+    let size = ui.read_with(cx, |ui, _| ui.surface.size.unwrap())?;
+    let expected = format!("size={}x{}", size.rows(), size.cols());
+    ui.update_in(cx, |ui, _, _| ui.send(Input::Text("stty size\r".into())))?;
+    wait_for(ui, cx, "server-side dimensions", |ui| {
+        ui.frame
+            .as_ref()
+            .is_some_and(|f| f.text().contains(&expected))
+    })
+    .await?;
+    capture(cx, output, "resized.png").await?;
+    ensure!(
+        ui.read_with(cx, |ui, _| ui.surface.size == Some(size)
+            && ui.surface.painted.as_ref().is_some_and(
+                |(f, _)| f.size == size && f.text().contains(&expected)
+            ))?,
+        "local/remote size mismatch after resize"
+    );
+    ui.update_in(cx, |ui, _, _| ui.send(Input::Text("exit\r".into())))?;
+    wait_for(ui, cx, "end session", |ui| ui.phase == Phase::Closed).await?;
+    fs::write(
+        root.join("passed"),
+        format!(
+            "{}x{} -> {}x{} (cols × rows), PTY {expected}",
+            initial.cols(),
+            initial.rows(),
+            size.cols(),
+            size.rows()
+        ),
+    )?;
+    Ok(())
+}
+
+async fn login_form(ui: &Desk, cx: &mut AsyncWindowContext, root: &Path) -> Result<Profile> {
+    let port = fs::read_to_string(root.join("port"))?;
+    let secret = zeroize::Zeroizing::new(fs::read_to_string(root.join("secret"))?);
+    for (i, text) in ["127.0.0.1", &port, "demo", secret.as_str()]
+        .into_iter()
+        .enumerate()
+    {
+        if i != 0 {
+            cx.update(|w, cx| w.dispatch_keystroke(Keystroke::parse("tab").unwrap(), cx))?;
+            cx.background_executor()
+                .timer(Duration::from_millis(90))
+                .await;
+        }
+        cx.update(|w, cx| {
+            if i == 1 {
+                let select_all = if cfg!(target_os = "macos") {
+                    "cmd-a"
+                } else {
+                    "ctrl-a"
+                };
+                w.dispatch_keystroke(Keystroke::parse(select_all).unwrap(), cx);
+            }
+            for c in text.chars() {
+                let k = Keystroke {
+                    key: c.to_string(),
+                    key_char: Some(c.to_string()),
+                    ..Default::default()
+                };
+                ensure!(w.dispatch_keystroke(k, cx), "unhandled login text");
+            }
+            Ok::<_, anyhow::Error>(())
+        })??;
+    }
+    ui.update_in(cx, |ui, _, cx| ui.profiles.editor.profile(cx))?
+}
+
+// Timestamp at the end of the paint callback, not at network receipt.
+async fn benchmark(ui: &Ui, cx: &mut AsyncWindowContext, root: &Path, output: &Path) -> Result<()> {
+    let mut raw = String::from("phase\tindex\tmilliseconds\n");
+    let mut summary = String::new();
+    for phase in ["idle", "upload"] {
+        if phase == "upload" {
+            ui.update_in(cx, |ui, _, cx| {
+                ui.transfer(root.join("sample.bin"), None)?;
+                cx.notify();
+                Ok::<_, anyhow::Error>(())
+            })??;
+            wait_for(ui, cx, "transfer start", |ui| ui.files.progress().is_some()).await?;
+        }
+        summary.push_str(&sample_echo(ui, &[ui], cx, phase, &mut raw).await?);
+    }
+    // This fixture deliberately slows every server write. At 512 packets the
+    // Windows timer granularity can stretch the full upload past 16 seconds.
+    wait_with_limit(ui, cx, "upload completion", Duration::from_secs(35), |ui| {
+        !ui.files.transferring()
+    })
+    .await?;
+    ui.update_in(cx, |ui, _, _| ui.send(Input::Text("exit\r".into())))?;
+    wait_for(ui, cx, "end session", |ui| ui.phase == Phase::Closed).await?;
+    fs::write(output.join("latency.tsv"), raw)?;
+    fs::write(root.join("passed"), summary)?;
+    Ok(())
+}
+
+async fn sample_echo(
+    ui: &Ui,
+    sources: &[&Ui],
+    cx: &mut Cx,
+    phase: &str,
+    raw: &mut String,
+) -> Result<String> {
+    let mut values = Vec::new();
+    for n in 0..100 {
+        let token = format!("{phase}-{n:03}");
+        let marker = format!("reply={token}");
+        let start = Instant::now();
+        ui.update_in(cx, |ui, w, cx| {
+            ui.replace_text_in_range(None, &format!("echo {token}"), w, cx)
+        })?;
+        cx.update(|w, cx| w.dispatch_keystroke(Keystroke::parse("enter").unwrap(), cx))?;
+        wait_for(ui, cx, "painted reply", |ui| {
+            ui.surface
+                .painted
+                .as_ref()
+                .is_some_and(|(f, _)| f.text().contains(&marker))
+        })
+        .await?;
+        let end = ui.read_with(cx, |t, _| t.surface.painted.as_ref().unwrap().1)?;
+        for source in sources {
+            let busy = source.read_with(cx, |t, _| t.files.transferring())?;
+            ensure!(
+                busy == (phase != "idle"),
+                "unexpected transfer state for sample {n}"
+            );
+        }
+        let milliseconds = (end - start).as_secs_f64() * 1000.;
+        values.push(milliseconds);
+        raw.push_str(&format!("{phase}\t{n}\t{milliseconds:.3}\n"));
+    }
+    values.sort_by(f64::total_cmp);
+    Ok(format!(
+        "{phase} n=100 p50={:.1}ms p95={:.1}ms max={:.1}ms\n",
+        values[49], values[94], values[99]
+    ))
+}

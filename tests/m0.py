@@ -1,0 +1,292 @@
+"""Loopback-only SSH/SFTP peer and native smoke-test launcher. No OS shell."""
+import argparse
+import asyncio
+from contextlib import asynccontextmanager
+from hashlib import sha256
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import asyncssh
+
+PROJECT = Path(__file__).resolve().parents[1]
+CARGO = shutil.which("cargo") or str(
+    Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo")) / "bin"
+    / ("cargo.exe" if os.name == "nt" else "cargo")
+)
+
+
+@asynccontextmanager
+async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003):
+    remote = root / "remote"
+    remote.mkdir()
+    (remote / "docs").mkdir()
+    (remote / "logs").mkdir()
+    (remote / "欢迎.txt").write_text("Nexterm 你好 123\n", encoding="utf-8")
+    (remote / "docs" / "readme.md").write_text("# Nexterm\n", encoding="utf-8")
+    (root / "sample.bin").write_bytes(bytes(range(256)) * (65536 if bench else 8192))
+    host_key = asyncssh.generate_private_key("ssh-ed25519")
+    user_key = asyncssh.generate_private_key("ssh-ed25519")
+    password = secrets.token_urlsafe(24)
+    (root / "secret").write_text(password)
+    (root / "fingerprint").write_text(host_key.get_fingerprint("sha256"))
+    host_key.write_public_key(root / "server_key.pub")
+    sftp_channel = None
+    user_key.write_private_key(root / "client_key")
+    user_key.write_private_key(root / "protected_key", passphrase=password, rounds=64)
+    user_key.write_public_key(root / "client_key.pub")
+
+    def record(event):
+        with (root / "events").open("a", encoding="ascii") as log:
+            print(event, file=log)
+
+    class Server(asyncssh.SSHServer):
+        def connection_made(self, conn):
+            record("connection")
+
+        def connection_lost(self, exc):
+            record("disconnected")
+
+        def begin_auth(self, username):
+            record("begin_auth")
+            return True
+
+        def public_key_auth_supported(self):
+            return True
+
+        def password_auth_supported(self):
+            return True
+
+        async def validate_password(self, username, candidate):
+            if (root / "stall-password").exists():
+                record("stalled-auth")
+                await asyncio.sleep(45)
+            return username == "demo" and candidate == password
+
+        def validate_public_key(self, username, key):
+            return username == "demo" and key == user_key.convert_to_public()
+
+        def auth_completed(self):
+            record("authenticated")
+
+    class Files(asyncssh.SFTPServer):
+        def __init__(self, channel):
+            nonlocal sftp_channel
+            super().__init__(channel, chroot=str(remote))
+            sftp_channel = channel
+            record("sftp")
+
+        # Integration tests enable individual faults with marker files in
+        # the parent of the SFTP root. A demo client cannot create them.
+        def open(self, path, pflags, attrs):
+            if (root / "read-only").exists() and pflags & asyncssh.FXF_WRITE:
+                raise asyncssh.SFTPPermissionDenied("fixture is read-only")
+            return super().open(path, pflags, attrs)
+
+        async def realpath(self, path):
+            if path == b"/logs" and (root / "slow-listing").exists():
+                record("slow-listing")
+                await asyncio.sleep(0.2)
+            if path == b"/private" and (root / "deny-listing").exists():
+                raise asyncssh.SFTPPermissionDenied("fixture directory denied")
+            return super().realpath(path)
+
+        async def read(self, file_obj, offset, size):
+            if offset >= 4 * 1024**2 and (root / "pause-once").exists():
+                # Leave a deterministic cancellation window even when the
+                # server accepts large, pipelined reads on a fast loopback.
+                (root / "pause-once").unlink()
+                await asyncio.sleep(2.5)
+            if (root / "slow-read").exists():
+                await asyncio.sleep(0.004)
+            return super().read(file_obj, offset, size)
+
+        async def write(self, file_obj, offset, data):
+            # Make overlap with the terminal observable even on fast loopback.
+            if bench or write_delay:
+                await asyncio.sleep(0.017 if bench else write_delay)
+            if offset >= 65536 and (root / "disk-full").exists():
+                raise asyncssh.SFTPFailure("No space left on device")
+            return super().write(file_obj, offset, data)
+
+        def remove(self, path):
+            if (root / "deny-cleanup").exists():
+                raise asyncssh.SFTPPermissionDenied("fixture cleanup denied")
+            return super().remove(path)
+
+        def close(self, file_obj):
+            name = getattr(file_obj, "name", None)
+            result = super().close(file_obj)
+            if name and (root / "append-source").exists():
+                path = Path(os.fsdecode(name))
+                if path == remote / "mutable.log":
+                    with path.open("ab") as log:
+                        log.write(b"new line\n")
+            if name and (root / "replace-stage").exists():
+                path = Path(os.fsdecode(name))
+                if path.parent == remote and path.match(".nexterm-*.part"):
+                    path.rename(remote / "moved-by-other")
+                    path.write_bytes(b"another process")
+            return result
+
+        def rename(self, oldpath, newpath):
+            if (root / "drop-before-rename").exists():
+                self.connection.abort()
+                raise asyncssh.SFTPFailure("lost before commit")
+            if (root / "competing-writer").exists() and newpath == b"/race.bin":
+                # The target appeared after the last LSTAT, before RENAME.
+                with (remote / "race.bin").open("xb") as output:
+                    output.write(b"other writer")
+            result = super().rename(oldpath, newpath)
+            if (root / "drop-after-rename").exists():
+                self.connection.abort()
+            return result
+
+        def symlink(self, oldpath, newpath):
+            raise asyncssh.SFTPPermissionDenied("links disabled")
+
+        def link(self, oldpath, newpath):
+            raise asyncssh.SFTPPermissionDenied("links disabled")
+
+    async def shell(process):
+        if process.command or process.subsystem or process.term_type != "xterm-256color":
+            process.exit(1)
+            return
+        record("shell")
+        out = process.stdout
+        out.write("\033[1;36mNexterm\033[0m  你好 123\n")
+        out.write("Local SSH test server  •  Type help for commands.\n\n")
+        while True:
+            out.write("\033[32mdemo@loopback\033[0m:\033[34m~\033[0m$ ")
+            while True:
+                try:
+                    line = await process.stdin.readline()
+                    break
+                except asyncssh.TerminalSizeChanged:
+                    record("resized")
+            if not line or line.strip() == "exit":
+                break
+            command = line.strip()
+            if command == "stty size":
+                cols, rows, _, _ = process.get_terminal_size()
+                out.write(f"size={rows}x{cols}\n")
+            elif command == "whoami":
+                out.write("demo\n")
+            elif command == "pwd":
+                out.write("/\n")
+            elif command == "ls":
+                out.write("  ".join(sorted(p.name for p in remote.iterdir())) + "\n")
+            elif command == "m2-history":
+                for i in range(180):
+                    out.write(f"\033[36mrow-{i:03d}\033[0m  中文日志  |  session {i:03d}\n")
+            elif command == "m2-wrap":
+                out.write("wrap-" + "0123456789" * 12 + "中文结尾\n")
+            elif command == "m2-brief-editor":
+                out.write("\033[?1049h\033[?2004h\033[Hbrief-editor")
+                await asyncio.sleep(1)
+                out.write("\033[?2004l\033[?1049l")
+            elif command.startswith("echo "):
+                if command == "echo m1-only-once":
+                    record("single-command")
+                elif command == "echo 中文输入测试":
+                    record("ime-once")
+                elif command == "echo 粘贴内容":
+                    record("paste-once")
+                elif "never-submit" in command:
+                    record("unexpected-input")
+                out.write("reply=" + command[5:] + "\n")
+            elif command == "help":
+                out.write("help   whoami   pwd   ls   echo   stty size   exit\n")
+            elif command == "drop-connection":
+                process.get_extra_info("connection").abort()
+                return
+            elif command == "close-sftp" and sftp_channel is not None:
+                sftp_channel.close()
+                await sftp_channel.wait_closed()
+                out.write("files-closed\n")
+            elif command:
+                out.write("Test shell: use help\n")
+        process.exit(0)
+
+    listener = await asyncssh.create_server(
+        Server, "127.0.0.1", 0, server_host_keys=[host_key], process_factory=shell,
+        sftp_factory=None if deny_sftp else Files, allow_scp=False, encoding="utf-8",
+    )
+    async with listener:
+        (root / "port").write_text(str(listener.get_port()))
+        yield
+
+
+async def gui(args):
+    executable = "nexterm.exe" if os.name == "nt" else "nexterm"
+    target = Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve()
+    binary = target / "debug" / executable
+    out = target / "m0"
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="nexterm-") as temp:
+        root = Path(temp)
+        async with fixture(root, bench=args.bench):
+            mode = "--demo" if args.demo else "--bench" if args.bench else "--smoke"
+            process = await asyncio.create_subprocess_exec(str(binary), mode, str(root), str(out))
+            try:
+                code = await asyncio.wait_for(process.wait(), timeout=None if args.demo else 60)
+            finally:
+                if process.returncode is None:
+                    process.kill()
+                    await process.wait()
+            if code:
+                raise RuntimeError(f"GUI failed with code {code}")
+            if args.demo:
+                return
+            if not (root / "passed").exists():
+                raise RuntimeError("The GPUI smoke run did not complete")
+            events = (root / "events").read_text().splitlines()
+            for key in ("connection", "authenticated", "shell", "sftp"):
+                if events.count(key) != 1:
+                    raise AssertionError(events)
+            copies = [root / "sample.bin", root / "remote" / "sample.bin"]
+            if not args.bench:
+                copies.append(root / "download.bin")
+            hashes = [sha256(f.read_bytes()).hexdigest() for f in copies]
+            if len(set(hashes)) != 1:
+                raise AssertionError("Round-trip content mismatch")
+            print("PASS: 1 SSH connection, 1 authentication, concurrent PTY + SFTP")
+            print("SHA-256:", hashes[0])
+            print((root / "passed").read_text())
+
+
+async def serve(args):
+    async with fixture(args.server, args.deny_sftp):
+        print("READY", flush=True)
+        await asyncio.to_thread(sys.stdin.buffer.read, 1)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--server", type=Path, help=argparse.SUPPRESS)
+    mode.add_argument("--gui", action="store_true", help="native GPUI round-trip and frame capture")
+    mode.add_argument("--bench", action="store_true", help="measure 100 echoes while idle and during upload")
+    mode.add_argument("--demo", action="store_true", help="interactive loopback workspace")
+    parser.add_argument("--deny-sftp", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.server:
+        # No subprocesses in the fixture. A selector also handles deliberate
+        # TCP resets (e.g. a rejected host key) cleanly on Windows.
+        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+            runner.run(serve(args))
+    elif args.demo or args.gui or args.bench:
+        subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke"], cwd=PROJECT, check=True)
+        asyncio.run(gui(args))
+    else:
+        subprocess.run([CARGO, "test", "--locked", "-p", "nexterm-session", "--test", "loopback",
+                        "--", "--ignored", "--nocapture"], cwd=PROJECT, check=True,
+                       env=dict(os.environ, NEXTERM_TEST_PYTHON=sys.executable))
+
+
+if __name__ == "__main__":
+    main()

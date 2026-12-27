@@ -1,0 +1,4 @@
+[env]
+# AWS-LC's packaged assembler objects are a fallback on Windows x86_64
+# when NASM isn't installed. An existing environment value takes precedence.
+AWS_LC_SYS_PREBUILT_NASM = "1"

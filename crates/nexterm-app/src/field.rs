@@ -1,0 +1,437 @@
+//! A single-line field. GPUI input-method ranges are UTF-16. Internally
+//! positions are UTF-8 byte boundaries. Secrets are shaped only as bullets.
+use std::ops::Range;
+
+use gpui::{prelude::*, *};
+use unicode_segmentation::UnicodeSegmentation;
+use zeroize::Zeroizing;
+
+use crate::ui::*;
+
+pub struct Field {
+    focus: FocusHandle,
+    value: Zeroizing<String>,
+    hint: &'static str,
+    secret: bool,
+    cursor: usize,
+    anchor: usize,
+    marked: Option<Range<usize>>,
+    layout: Option<(Point<Pixels>, ShapedLine)>,
+}
+
+/// User edits only. Cursor movements, focus and programmatic loads are not edits.
+pub struct Edited;
+impl EventEmitter<Edited> for Field {}
+
+fn to_byte(s: &str, utf16: usize) -> usize {
+    let mut units = 0;
+    for (byte, ch) in s.char_indices() {
+        units += ch.len_utf16();
+        if units > utf16 {
+            return byte;
+        }
+    }
+    s.len()
+}
+
+impl Field {
+    pub fn new(
+        cx: &mut App,
+        index: isize,
+        hint: &'static str,
+        value: &str,
+        secret: bool,
+    ) -> Entity<Self> {
+        cx.new(|cx| Self {
+            focus: cx.focus_handle().tab_index(index).tab_stop(true),
+            value: Zeroizing::new(value.to_string()),
+            hint,
+            secret,
+            cursor: value.len(),
+            anchor: value.len(),
+            marked: None,
+            layout: None,
+        })
+    }
+
+    pub fn clone_focus(&self) -> FocusHandle {
+        self.focus.clone()
+    }
+    pub fn text(&self) -> &str {
+        &self.value
+    }
+
+    pub fn select_all(&mut self, cx: &mut Context<Self>) {
+        self.anchor = 0;
+        self.cursor = self.value.len();
+        cx.notify();
+    }
+
+    pub fn set(&mut self, value: &str, cx: &mut Context<Self>) {
+        self.value = Zeroizing::new(value.to_owned());
+        self.cursor = value.len();
+        self.anchor = self.cursor;
+        self.marked = None;
+        self.layout = None;
+        cx.notify();
+    }
+
+    pub fn take(&mut self, cx: &mut Context<Self>) -> Zeroizing<String> {
+        self.marked = None;
+        self.cursor = 0;
+        self.anchor = 0;
+        self.layout = None;
+        cx.notify();
+        std::mem::take(&mut self.value)
+    }
+
+    fn selection(&self) -> Range<usize> {
+        self.anchor.min(self.cursor)..self.anchor.max(self.cursor)
+    }
+
+    fn units(&self, offset: usize) -> usize {
+        self.value[..offset].encode_utf16().count()
+    }
+    fn utf16(&self, range: Range<usize>) -> Range<usize> {
+        self.units(range.start)..self.units(range.end)
+    }
+    fn bytes(&self, range: Range<usize>) -> Range<usize> {
+        let start = to_byte(&self.value, range.start);
+        start..to_byte(&self.value, range.end).max(start)
+    }
+
+    fn replace(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> Range<usize> {
+        let dest = range
+            .map(|r| self.bytes(r))
+            .or_else(|| self.marked.clone())
+            .unwrap_or_else(|| self.selection());
+        let clean = Zeroizing::new(
+            text.chars()
+                .filter(|c| !c.is_control())
+                .take(4096)
+                .collect::<String>(),
+        );
+        let mut next = Zeroizing::new(String::with_capacity(self.value.len() + clean.len()));
+        next.push_str(&self.value[..dest.start]);
+        next.push_str(&clean);
+        next.push_str(&self.value[dest.end..]);
+        if next != self.value {
+            cx.emit(Edited);
+        }
+        self.value = next;
+        self.cursor = dest.start + clean.len();
+        self.anchor = self.cursor;
+        self.marked = None;
+        self.layout = None;
+        dest.start..self.cursor
+    }
+
+    fn key_down(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.marked.is_some() {
+            if e.keystroke.key == "enter" {
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if e.prefer_character_input {
+            return;
+        }
+        let key = &e.keystroke;
+        let cmd = if cfg!(target_os = "macos") {
+            key.modifiers.platform
+        } else {
+            key.modifiers.control
+        };
+        let name = key.key.as_str();
+        let prev = self.value[..self.cursor]
+            .grapheme_indices(true)
+            .next_back()
+            .map_or(0, |(i, _)| i);
+        let next = self.value[self.cursor..]
+            .graphemes(true)
+            .next()
+            .map_or(self.cursor, |s| self.cursor + s.len());
+        match name {
+            "a" if cmd => self.select_all(cx),
+            "v" if cmd => {
+                if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                    self.replace(None, &text, cx);
+                }
+            }
+            "x" | "c" if cmd => {
+                if !self.secret && !self.selection().is_empty() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(
+                        self.value[self.selection()].to_owned(),
+                    ));
+                    if name == "x" {
+                        self.replace(None, "", cx);
+                    }
+                }
+            }
+            "backspace" | "delete" => {
+                if self.cursor == self.anchor {
+                    self.anchor = if name == "backspace" { prev } else { next };
+                }
+                self.replace(None, "", cx);
+            }
+            "home" | "end" | "left" | "right" => {
+                self.cursor = match name {
+                    "home" => 0,
+                    "end" => self.value.len(),
+                    "left" if !key.modifiers.shift && self.cursor != self.anchor => {
+                        self.selection().start
+                    }
+                    "right" if !key.modifiers.shift && self.cursor != self.anchor => {
+                        self.selection().end
+                    }
+                    "left" => prev,
+                    _ => next,
+                };
+                if !key.modifiers.shift {
+                    self.anchor = self.cursor;
+                }
+            }
+            "tab" => {
+                if key.modifiers.shift {
+                    window.focus_prev(cx);
+                } else {
+                    window.focus_next(cx);
+                }
+            }
+            _ => return,
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+        window.notify_text_input_changed(&self.focus);
+        cx.notify();
+    }
+
+    fn display_pos(&self, offset: usize) -> usize {
+        if self.secret {
+            self.value[..offset].chars().count() * '•'.len_utf8()
+        } else {
+            offset
+        }
+    }
+
+    fn hit(&self, point: Point<Pixels>) -> usize {
+        if let Some((origin, line)) = &self.layout {
+            let i = line.closest_index_for_x(point.x - origin.x);
+            if self.secret {
+                return self
+                    .value
+                    .char_indices()
+                    .nth(i / '•'.len_utf8())
+                    .map_or(self.value.len(), |(j, _)| j);
+            }
+            return i.min(self.value.len());
+        }
+        self.value.len()
+    }
+
+    fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let focused = self.focus.is_focused(window);
+        if focused {
+            window.handle_input(
+                &self.focus,
+                ElementInputHandler::new(bounds, cx.entity()),
+                cx,
+            );
+        }
+        let empty = self.value.is_empty();
+        let content = if empty {
+            self.hint.to_owned()
+        } else if self.secret {
+            "•".repeat(self.value.chars().count())
+        } else {
+            self.value.to_string()
+        };
+        let shaped = line(
+            window,
+            &content,
+            window.text_style().font(),
+            14.,
+            if empty { MUTED } else { TEXT },
+            None,
+        );
+        let caret = shaped.x_for_index(self.display_pos(self.cursor));
+        let offset = (caret - bounds.size.width + px(3.)).max(px(0.));
+        let origin = point(bounds.left() - offset, bounds.top());
+        if focused {
+            let anchor = shaped.x_for_index(self.display_pos(self.anchor));
+            let x1 = origin.x + anchor.min(caret);
+            let x2 = origin.x + anchor.max(caret);
+            let top = bounds.center().y - px(10.);
+            if x1 != x2 {
+                window.paint_quad(fill(
+                    Bounds::new(point(x1, top), size(x2 - x1, px(20.))),
+                    rgb(0x295455),
+                ));
+            }
+            window.paint_quad(fill(
+                Bounds::new(point(origin.x + caret, top), size(px(1.5), px(20.))),
+                rgb(ACCENT),
+            ));
+        }
+        let _ = shaped.paint(
+            origin,
+            bounds.size.height,
+            TextAlign::Left,
+            None,
+            window,
+            cx,
+        );
+        self.layout = Some((origin, shaped));
+    }
+}
+
+impl Render for Field {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let field = cx.entity();
+        div()
+            .track_focus(&self.focus)
+            .h(px(39.))
+            .w_full()
+            .px(px(11.))
+            .border_1()
+            .border_color(rgb(if self.focus.is_focused(window) {
+                ACCENT
+            } else {
+                RULE
+            }))
+            .rounded(px(7.))
+            .bg(rgb(BG))
+            .cursor(CursorStyle::IBeam)
+            .on_key_down(cx.listener(Self::key_down))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|field, e: &MouseDownEvent, window, cx| {
+                    field.focus.focus(window, cx);
+                    field.cursor = field.hit(e.position);
+                    field.anchor = field.cursor;
+                    if e.click_count > 1 {
+                        field.anchor = 0;
+                        field.cursor = field.value.len();
+                    }
+                    cx.notify();
+                }),
+            )
+            .child(
+                div().size_full().overflow_hidden().child(
+                    canvas(
+                        |_, _, _| (),
+                        move |bounds, _, window, cx| {
+                            field.update(cx, |field, cx| field.paint(bounds, window, cx));
+                        },
+                    )
+                    .size_full(),
+                ),
+            )
+    }
+}
+
+impl EntityInputHandler for Field {
+    fn text_for_range(
+        &mut self,
+        range: Range<usize>,
+        actual: &mut Option<Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<String> {
+        let range = self.bytes(range);
+        *actual = Some(self.utf16(range.clone()));
+        if self.secret {
+            return Some("•".repeat(self.value[range].encode_utf16().count()));
+        }
+        Some(self.value[range].into())
+    }
+    fn selected_text_range(
+        &mut self,
+        _: bool,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        Some(UTF16Selection {
+            range: self.utf16(self.selection()),
+            reversed: self.cursor < self.anchor,
+        })
+    }
+    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
+        self.marked.clone().map(|r| self.utf16(r))
+    }
+    fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.marked = None;
+        window.notify_text_input_changed(&self.focus);
+        cx.notify();
+    }
+    fn replace_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // A platform input handler may outlive the frame that installed it.
+        // Never let a late IME commit change a hidden form or a cleared secret.
+        if !self.focus.is_focused(window) {
+            return;
+        }
+        self.replace(range, text, cx);
+        window.notify_text_input_changed(&self.focus);
+        cx.notify();
+    }
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        selection: Option<Range<usize>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.focus.is_focused(window) {
+            return;
+        }
+        let inserted = self.replace(range, text, cx);
+        if !inserted.is_empty() {
+            if let Some(r) = selection {
+                let s = &self.value[inserted.clone()];
+                self.anchor = inserted.start + to_byte(s, r.start);
+                self.cursor = inserted.start + to_byte(s, r.end);
+            }
+            self.marked = Some(inserted);
+        }
+        window.notify_text_input_changed(&self.focus);
+        cx.notify();
+    }
+    fn bounds_for_range(
+        &mut self,
+        range: Range<usize>,
+        bounds: Bounds<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        let Some((origin, layout)) = &self.layout else {
+            return Some(bounds);
+        };
+        let r = self.bytes(range);
+        let start = origin.x + layout.x_for_index(self.display_pos(r.start));
+        let end = origin.x + layout.x_for_index(self.display_pos(r.end));
+        Some(Bounds::new(
+            point(start, origin.y),
+            size((end - start).max(px(1.)), bounds.size.height),
+        ))
+    }
+    fn character_index_for_point(
+        &mut self,
+        p: Point<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<usize> {
+        Some(self.units(self.hit(p)))
+    }
+}

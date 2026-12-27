@@ -1,0 +1,279 @@
+//! A profile contains only connection metadata. Authentication secrets are
+//! accepted by `connection` once and are never part of the serialized types.
+mod list_state;
+pub use list_state::ListState;
+use std::{
+    collections::HashSet,
+    fs::{self, File, OpenOptions},
+    io::{ErrorKind, Read, Write},
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use anyhow::{Context, Result, bail, ensure};
+use serde::{Deserialize, Serialize};
+use tempfile::NamedTempFile;
+pub use uuid::Uuid as ProfileId;
+use zeroize::Zeroizing;
+
+use crate::{Auth, Connection, Trust, validate_target};
+
+const SCHEMA: u32 = 1;
+const MAX_BYTES: u64 = 4 * 1024 * 1024;
+pub const FILENAME: &str = "profiles.toml";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Method {
+    Password,
+    Key,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Profile {
+    pub id: ProfileId,
+    pub name: String,
+    #[serde(default)]
+    pub group: String,
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    pub auth: Method,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_path: Option<PathBuf>,
+}
+
+impl Profile {
+    pub fn validate(&self) -> Result<()> {
+        validate_target(&self.host, self.port, &self.user)?;
+        ensure!(!self.id.is_nil(), "会话标识无效");
+        ensure!(!self.name.trim().is_empty(), "请输入会话名称");
+        ensure!(
+            !self.name.contains(char::is_control) && !self.group.contains(char::is_control),
+            "名称和分组不能包含控制字符"
+        );
+        match (self.auth, &self.key_path) {
+            (Method::Password, None) => {}
+            (Method::Password, Some(_)) => bail!("密码会话不能保存私钥路径"),
+            (Method::Key, None) => bail!("请选择 OpenSSH 私钥文件"),
+            (Method::Key, Some(path)) => {
+                ensure!(
+                    path.is_absolute()
+                        && path.to_str().is_some_and(|s| !s.contains(char::is_control)),
+                    "私钥需要使用有效的 UTF-8 绝对路径"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Paths may cease to be readable between launches. Validate the file on
+    /// save and again before dialing, without blocking access to other profiles.
+    pub fn connection(&self, secret: Zeroizing<String>, trust: Trust) -> Result<Connection> {
+        self.validate()?;
+        let auth = match self.auth {
+            Method::Password => Auth::Password(secret),
+            Method::Key => Auth::Key {
+                path: self.key_path.clone().context("请选择私钥文件")?,
+                passphrase: (!secret.is_empty()).then_some(secret),
+            },
+        };
+        Ok(Connection {
+            host: self.host.clone(),
+            port: self.port,
+            user: self.user.clone(),
+            auth,
+            trust,
+        })
+    }
+
+    pub fn address(&self) -> String {
+        let host = if self.host.contains(':') {
+            format!("[{}]", self.host)
+        } else {
+            self.host.clone()
+        };
+        if self.port == 22 {
+            format!("{}@{host}", self.user)
+        } else {
+            format!("{}@{host}:{}", self.user, self.port)
+        }
+    }
+}
+
+pub(crate) fn check_key_file(path: &Path) -> Result<()> {
+    let meta = fs::metadata(path).context("无法读取私钥文件，请重新选择")?;
+    ensure!(meta.is_file() && meta.len() > 0, "请选择非空的私钥文件");
+    File::open(path).context("无法打开私钥文件，请检查权限")?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct Header {
+    schema_version: u32,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Data {
+    schema_version: u32,
+    profiles: Vec<Profile>,
+}
+
+pub enum Change {
+    Save(Profile),
+    Delete(ProfileId),
+}
+
+/// Only publish a new snapshot to the UI after the atomic replacement succeeds.
+/// Keep the original bytes so another instance's edits can never be lost.
+#[derive(Default, Clone)]
+pub struct ProfileBook {
+    profiles: Vec<Profile>,
+    original: Option<Arc<str>>,
+}
+
+impl ProfileBook {
+    pub fn load(directory: &Path) -> Result<Self> {
+        let Some(raw) = read_file(&directory.join(FILENAME))? else {
+            return Ok(Self::default());
+        };
+        // Do not echo TOML parser diagnostics: they may include untrusted file contents.
+        let header: Header = toml::from_str(&raw).map_err(parse_error)?;
+        ensure!(
+            header.schema_version == SCHEMA,
+            "不支持 profiles.toml 版本 {}。请使用匹配的版本打开",
+            header.schema_version
+        );
+        let data: Data = toml::from_str(&raw).map_err(parse_error)?;
+        let mut seen = HashSet::new();
+        for (index, profile) in data.profiles.iter().enumerate() {
+            profile
+                .validate()
+                .with_context(|| format!("profiles.toml 中的第 {} 项无效", index + 1))?;
+            ensure!(seen.insert(profile.id), "profiles.toml 含重复的会话标识");
+        }
+        Ok(Self {
+            profiles: data.profiles,
+            original: Some(raw.into()),
+        })
+    }
+
+    pub fn entries(&self) -> &[Profile] {
+        &self.profiles
+    }
+
+    pub fn get(&self, id: ProfileId) -> Option<&Profile> {
+        self.profiles.iter().find(|p| p.id == id)
+    }
+
+    pub fn filtered(&self, query: &str) -> Vec<&Profile> {
+        let query = query.to_lowercase();
+        let mut result = self
+            .profiles
+            .iter()
+            .filter(|item| {
+                if query.trim().is_empty() {
+                    return true;
+                }
+                let all = format!(
+                    "{}\n{}\n{}\n{}",
+                    item.group,
+                    item.name,
+                    item.address(),
+                    item.port
+                )
+                .to_lowercase();
+                query.split_whitespace().all(|word| all.contains(word))
+            })
+            .collect::<Vec<_>>();
+        result.sort_by_cached_key(|p| {
+            (
+                p.group.is_empty(),
+                p.group.clone(),
+                p.name.to_lowercase(),
+                p.address(),
+            )
+        });
+        result
+    }
+
+    /// Run on a blocking worker. All Nexterm writers lock the same sibling
+    /// file because replacing the TOML also changes its file identity.
+    pub fn commit(&self, directory: &Path, change: Change) -> Result<Self> {
+        let mut profiles = self.profiles.clone();
+        match change {
+            Change::Save(profile) => {
+                profile.validate()?;
+                if let Some(key) = &profile.key_path {
+                    check_key_file(key)?;
+                }
+                if let Some(old) = profiles.iter_mut().find(|p| p.id == profile.id) {
+                    *old = profile;
+                } else {
+                    profiles.push(profile);
+                }
+            }
+            Change::Delete(id) => {
+                ensure!(self.get(id).is_some(), "找不到要删除的会话，请刷新列表");
+                profiles.retain(|p| p.id != id);
+            }
+        }
+
+        let data = Data {
+            schema_version: SCHEMA,
+            profiles,
+        };
+        let raw = toml::to_string_pretty(&data).context("无法编码会话配置")?;
+        ensure!(raw.len() as u64 <= MAX_BYTES, "会话配置超过 4 MiB");
+        fs::create_dir_all(directory).context("无法创建 Nexterm 配置目录")?;
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(directory.join("profiles.lock"))
+            .context("无法打开会话配置锁")?;
+        lock.try_lock().context("另一个窗口正在保存，请稍后重试")?;
+
+        let path = directory.join(FILENAME);
+        let mut temp = NamedTempFile::new_in(directory).context("无法创建临时配置文件")?;
+        temp.write_all(raw.as_bytes()).context("写入临时配置失败")?;
+        temp.as_file().sync_all().context("刷新临时配置失败")?;
+        ensure!(
+            read_file(&path)?.as_deref() == self.original.as_deref(),
+            "会话配置已被其他程序修改，请刷新列表后重试"
+        );
+        temp.persist(path).context("保存失败，原会话配置已保留")?;
+        Ok(Self {
+            profiles: data.profiles,
+            original: Some(raw.into()),
+        })
+    }
+}
+
+fn parse_error(err: toml::de::Error) -> anyhow::Error {
+    match err.span() {
+        Some(span) => anyhow::anyhow!(
+            "profiles.toml 格式异常（字节 {} 附近），请检查后刷新",
+            span.start + 1
+        ),
+        None => anyhow::anyhow!("profiles.toml 格式异常，请检查后刷新"),
+    }
+}
+
+fn read_file(path: &Path) -> Result<Option<String>> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).context("无法检查 profiles.toml"),
+        Ok(meta) => ensure!(meta.is_file(), "profiles.toml 必须是普通文件"),
+    }
+    let file = File::open(path).context("无法打开 profiles.toml")?;
+    let mut raw = String::new();
+    file.take(MAX_BYTES + 1)
+        .read_to_string(&mut raw)
+        .context("无法读取 UTF-8 会话配置")?;
+    ensure!(raw.len() as u64 <= MAX_BYTES, "会话配置超过 4 MiB");
+    Ok(Some(raw))
+}

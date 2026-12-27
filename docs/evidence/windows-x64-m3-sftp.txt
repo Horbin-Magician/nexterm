@@ -1,0 +1,105 @@
+running 24 tests
+test closing_during_host_confirmation_does_not_trust_or_authenticate ... ok
+test missing_key_stops_before_connecting_to_the_server ... ok
+test disabled_subsystem_keeps_shell ... ok
+test abrupt_network_loss_never_reports_success ... ok
+test keep_both_preserves_existing_names_and_reports_the_selected_paths ... ok
+test a_stale_editor_paste_is_not_delivered_to_the_shell ... ok
+test closing_a_live_session_cleans_up_the_upload ... ok
+test hidden_terminal_advances_without_publishing_intermediate_grids ... ok
+test cancel_download_and_protect_a_late_local_file ... ok
+test bad_credentials_never_open_channels_or_leak_into_errors ... ok
+test exiting_the_shell_preserves_an_active_transfer ... ok
+test changing_sources_do_not_publish_a_mixed_version ... ok
+test lost_rename_with_no_published_file_still_requires_review ... ok
+test concurrent_creation_and_permission_denial_protect_the_target ... ok
+test no_clobber_cancel_cleanup_and_zero_bytes ... ok
+test authentication_and_host_key_lifecycle ... ok
+test disk_full_cleanup_is_scoped_and_manual_retry_gets_a_new_ticket ... ok
+test refresh_reopens_an_expired_file_channel_without_reauthenticating ... ok
+PTY echoed during upload in 21.52ms
+test missing_rename_ack_requires_reconciliation_even_if_the_file_arrived ... ok
+test replaced_remote_staging_file_is_neither_renamed_nor_removed ... ok
+test same_connection_round_trip ... ok
+test slow_navigation_is_coalesced_and_transfer_progress_stays_routed ... ok
+test slow_authentication_times_out_and_a_fresh_login_still_works ... ok
+test repeated_connect_close_releases_both_channels ... ok
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.36s
+
+*** tests/m0.py --gui
+GPUI key -> remote echo -> frame in 48.5528ms
+PASS: 1 SSH connection, 1 authentication, concurrent PTY + SFTP
+SHA-256: 91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938
+93x26 -> 71x22 (cols × rows), PTY size=22x71
+*** tests/m1.py --demo-check
+PASS: local demo profile, Enter, exit and reconnect
+*** tests/m1.py
+PASS: persistent profiles, validation, secret isolation and reconnect
+Server counts: {'connection': 9, 'begin_auth': 8, 'authenticated': 7, 'shell': 7, 'sftp': 7, 'resized': 2, 'single-command': 1, 'disconnected': 9}
+*** tests/m2.py
+PASS: composition, selection, paste, zoom, history, offline review
+PTY 93x26 -> 75x22, offline copy OK
+*** tests/m2.py --linux
+Ready: disposable Linux / OpenSSH on loopback
+PASS: OpenSSH PTY 93x26
+Vim mode Mode { application_cursor: true, bracketed_paste: true, alternate: true, alternate_scroll: true, focus_reporting: true, mouse: Drag, mouse_encoding: Sgr, newline: false }
+PASS: Shift drag copied CJK, normal click moved Vim cursor, arrow advanced by two cells
+PASS: OpenSSH PTY 71x22
+PASS: Vim edit and SFTP file
+PASS: less pages, wheel and search
+PASS: OpenSSH PTY 74x22
+PASS: OpenSSH PTY 112x22
+PASS: OpenSSH PTY 105x21
+PASS: Vim saved exact UTF-8, SFTP verified, less and top interactive
+Vim + less + top verified via a single SSH session
+*** tests/m3.py
+0 B SHA-256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+8 MiB SHA-256 0a9a625a262c90325dfd3da14eb444b87e8f356bfe1c6ca558632cb27a72c679
+PASS: Navigation, cancelled picker, concurrent PTY, upload/download progress, cancel + retry, skip/keep both/rename, disk full, empty file, lost RENAME acknowledgement, explicit reconnect and review
+Client peak working set (Windows, debug, GPUI included): 102.1 MiB
+*** tests/m3.py --linux
+PASS: OpenSSH internal-sftp: parent/home, Chinese and space names, upload, download, numbered copy, empty file, original untouched, one login
+Client peak working set (Windows, debug, GPUI included): 97.9 MiB
+OpenSSH SFTP round trip SHA-256 30badd5b70d2ef6d629735984f601cfee1aae5433f8c6f1bb9e17642a6317c52
+*** tests/m3.py --large
+Upload 64 MiB in 0.9s
+Upload 128 MiB in 1.7s
+Upload 192 MiB in 2.3s
+Upload 256 MiB in 3.2s
+Upload 320 MiB in 3.9s
+Upload 384 MiB in 4.7s
+Upload 448 MiB in 5.4s
+Upload 512 MiB in 6.1s
+Upload 576 MiB in 6.8s
+Upload 640 MiB in 7.5s
+Upload 704 MiB in 8.2s
+Upload 768 MiB in 9.0s
+Upload 832 MiB in 9.8s
+Upload 896 MiB in 10.6s
+Upload 960 MiB in 11.5s
+Download 64 MiB in 1.8s
+Download 128 MiB in 3.2s
+Download 192 MiB in 4.7s
+Download 256 MiB in 6.2s
+Download 320 MiB in 7.7s
+Download 384 MiB in 9.2s
+Download 448 MiB in 10.7s
+Download 512 MiB in 12.2s
+Download 576 MiB in 13.7s
+Download 640 MiB in 15.2s
+Download 704 MiB in 16.7s
+Download 768 MiB in 18.2s
+Download 832 MiB in 19.8s
+Download 896 MiB in 21.2s
+Download 960 MiB in 22.6s
+PASS: Loopback SFTP: 1 GiB round trip, one SSH connection.
+Upload: 12.76 s, 116 distinct progress observations
+Download: 24.15 s, 213 distinct progress observations
+Client peak working set by ~64 MiB uploaded: 82.4 MiB
+Client peak working set (Windows, debug, GPUI included): 82.4 MiB
+1 GiB source / server / download SHA-256 a78d52d2eba3d8c7bf8f222d74f2bd68ac25c61de6901d03a4e500a015b265c8
+*** tests/m0.py --bench
+PASS: 1 SSH connection, 1 authentication, concurrent PTY + SFTP
+SHA-256: 341aacac661ccb210720bedaa9ead5d668fe5ea41a73532fc147c71e34040df1
+idle n=100 p50=27.0ms p95=32.3ms max=33.0ms
+upload n=100 p50=28.5ms p95=32.7ms max=33.9ms

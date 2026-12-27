@@ -1,0 +1,35 @@
+[workspace]
+members = ["crates/nexterm-app", "crates/nexterm-session", "crates/nexterm-terminal"]
+default-members = ["crates/nexterm-app"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0-dev"
+publish = false
+
+[workspace.dependencies]
+nexterm-session = { path = "crates/nexterm-session" }
+nexterm-terminal = { path = "crates/nexterm-terminal" }
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["font-kit"] }
+alacritty_terminal = { version = "=0.26.0", default-features = false }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "fs", "io-util", "sync", "time", "macros"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+russh = "=0.67.1"
+russh-sftp = { version = "=4.0.0", features = ["raw-string"] }
+anyhow = "1"
+tempfile = "3"
+same-file = "1"
+zeroize = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+directories = "6"
+unicode-segmentation = "1"
+
+[profile.dev]
+debug = 1
+
+[profile.dev.package."*"]
+debug = false
