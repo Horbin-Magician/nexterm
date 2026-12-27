@@ -19,7 +19,7 @@ def exercise(window, root, wait, events):
         if current != state:
             print("AppKit panel state", current, flush=True)
             state = current
-        return state
+        return state.split()[0]
 
     if panel() == "unavailable":
         print("::notice::SKIP file panels. No permission to inspect the application's dialogs.")

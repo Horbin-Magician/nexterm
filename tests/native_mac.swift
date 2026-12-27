@@ -52,13 +52,31 @@ if action == "panel" {
     }
     let target = AXUIElementCreateApplication(pid)
     let list = attribute(target, "AXWindows") as? [AXUIElement] ?? []
-    let dialog = list.contains { window in
-        let kind = attribute(window, "AXSubrole") as? String ?? ""
+    // GPUI uses beginWithCompletionHandler, so a file panel may be a
+    // separate non-modal AXWindow rather than an AXDialog or a sheet.
+    // Do not log window titles, filenames, or any field contents.
+    var shape: [String] = []
+    var dialog = false
+    for window in list {
+        let role = attribute(window, "AXRole") as? String ?? "-"
+        let kind = attribute(window, "AXSubrole") as? String ?? "-"
         let sheets = attribute(window, "AXSheets") as? [AXUIElement] ?? []
-        return kind == "AXDialog" || kind == "AXSystemDialog" || !sheets.isEmpty
-            || (attribute(window, "AXModal") as? Bool == true)
+        let hasButtons = attribute(window, "AXCancelButton") != nil
+            && attribute(window, "AXDefaultButton") != nil
+        let modal = attribute(window, "AXModal") as? Bool == true
+        shape.append("\(role)/\(kind)/buttons=\(hasButtons)/modal=\(modal)")
+        if role == "AXSheet" || kind == "AXDialog" || kind == "AXSystemDialog"
+            || !sheets.isEmpty || hasButtons || modal {
+            dialog = true
+        }
     }
-    print(dialog ? "open" : list.count == 1 ? "closed" : "unknown-\(list.count)")
+    // The only additional window in this fresh one-client job can be
+    // the picker requested by the preceding keystroke. The caller must
+    // observe its disappearance and verify the actual filesystem effects.
+    let count = clients().count
+    let extra = list.count == 2 && count == 1
+    let status = dialog || extra ? "open" : list.count == 1 && count == 1 ? "closed" : "unknown"
+    print(status, "clients=\(count)", shape.joined(separator: ","))
     exit(0)
 }
 if action == "selection" {
