@@ -98,6 +98,7 @@ impl TerminalIo {
         }
         let mut dirty = true;
         let mut next_paint = Instant::now();
+        let mut next_view = next_paint;
         loop {
             let visible = *self.visible.borrow_and_update();
             if dirty && visible && Instant::now() >= next_paint {
@@ -105,7 +106,12 @@ impl TerminalIo {
                 dirty = false;
                 // A key echo and its command result can arrive in separate
                 // packets. Let both fit inside a 60 Hz display interval.
-                next_paint = Instant::now() + Duration::from_millis(8);
+                let now = Instant::now();
+                next_paint = now + Duration::from_millis(8);
+                // A wheel notch every 8 ms can arrive just before the
+                // output deadline, delaying alternate positions by a full
+                // tick. Allow a changed viewport a shorter, bounded wait.
+                next_view = now + Duration::from_millis(6);
             }
             let sync = term.sync_deadline().map(Instant::from_std);
             let bytes = tokio::select! {
@@ -176,7 +182,10 @@ impl TerminalIo {
                             continue;
                         }
                         Input::View(action) => {
-                            dirty |= term.view(action);
+                            if term.view(action) {
+                                dirty = true;
+                                next_paint = next_view;
+                            }
                             continue;
                         }
                         Input::Snapshot(reply) => {
