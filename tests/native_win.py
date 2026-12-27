@@ -1,6 +1,7 @@
 """Window messages to the single disposable Nexterm window, never global input."""
 import ctypes
 from ctypes import wintypes
+import os
 import time
 
 from window_check import owned_win
@@ -19,6 +20,21 @@ class Window:
         self.api, self.hwnd, w, h = owned_win(proc)
         self.api.GetDpiForWindow.argtypes = [wintypes.HWND]
         self.scale = self.api.GetDpiForWindow(self.hwnd) / 96
+        if os.getenv("NEXTERM_SMOKE_COMPACT"):
+            border = wintypes.RECT()
+            user.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+            user.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                                          ctypes.c_int, ctypes.c_int, wintypes.UINT]
+            if not user.GetWindowRect(self.hwnd, ctypes.byref(border)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            width = round(1024 * self.scale) + border.right - border.left - w
+            height = round(653 * self.scale) + border.bottom - border.top - h
+            # Keep position, stacking order and activation unchanged.
+            if not user.SetWindowPos(self.hwnd, None, 0, 0, width, height, 0x02 | 0x04 | 0x10):
+                raise ctypes.WinError(ctypes.get_last_error())
+            self.api, self.hwnd, w, h = owned_win(proc)
+            if abs(w - 1024 * self.scale) > 1 or abs(h - 653 * self.scale) > 1:
+                raise AssertionError("wrong compact client dimensions")
         self.width, self.height = w / self.scale, h / self.scale
         if not (760 <= self.width <= 1140 and 550 <= self.height <= 720):
             raise ValueError("unexpected client size")
@@ -58,6 +74,13 @@ class Window:
         self.click(self.width - 214, 19)
         self.text("File manager")
         self.key("enter")
+
+    def preview(self, upload):
+        self.click(self.width * (.25 if upload else .7), 214)
+        self.click(57, self.height - 77)
+
+    def confirm(self):
+        self.click(self.width - 68, self.height - 58)
 
     def close(self):
         self.post(0x10)

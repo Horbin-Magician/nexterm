@@ -73,16 +73,9 @@ case "echo":
     }
 case "exit":
     for code: CGKeyCode in [14, 7, 34, 17] { key(code) }
-case "click":
-    let at = CGPoint(x: view.minX + CGFloat(Double(CommandLine.arguments[3])!),
-                     y: view.minY + CGFloat(Double(CommandLine.arguments[4])!))
-    guard view.contains(at) else { stop("Point outside Nexterm client") }
-    for kind: CGEventType in [.mouseMoved, .leftMouseDown, .leftMouseUp] {
-        let event = CGEvent(mouseEventSource: nil, mouseType: kind,
-                            mouseCursorPosition: at, mouseButton: .left)
-        event?.flags = []
-        event?.setIntegerValueField(.mouseEventClickState, value: 1)
-        post(event)
-    }
+case "local": key(123)
+case "remote": key(124)
+case "down": key(125)
+case "confirm": key(36, [.maskCommand])
 default: stop("Unknown action")
 }

@@ -149,6 +149,7 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
             super().__init__(channel, chroot=str(remote))
             sftp_channel = channel
             self.read_pass = 0
+            self.native_input = (root / "native-input").exists()
             self.sftp_due = 0.
             record("sftp")
 
@@ -180,7 +181,14 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
         def fstat(self, file_obj):
             return self.stage_attributes(super().fstat(file_obj), getattr(file_obj, "name", None))
 
+        def scandir(self, path):
+            if self.native_input:
+                record("scan-root" if path.strip(b"/") in (b"", b".") else "scan-folder")
+            return super().scandir(path)
+
         def lstat(self, path):
+            if self.native_input and path.strip(b"/").startswith(b"00-nexterm-"):
+                record("check-target")
             return self.stage_attributes(super().lstat(path), path)
 
         async def realpath(self, path):

@@ -66,6 +66,7 @@ def listing(downloads):
 
 
 def prepare(root, packaged):
+    (root / "native-input").touch()
     token = "00-nexterm-" + uuid.uuid4().hex
     remote = root / "remote" / token
     (root / "remote/docs").rename(remote)
@@ -105,14 +106,8 @@ def exercise(app, root, packaged):
     else:
         from native_mac import Window
     cfg, args, profiles, target, digest = prepare(root, packaged)
-    env = dict(os.environ)
-    if packaged:
-        paths = ([Path(env["SystemRoot"]) / "System32", Path(env["SystemRoot"])] if WIN
-                 else ["/usr/bin", "/bin", "/usr/sbin", "/sbin"])
-        env["PATH"] = os.pathsep.join(map(str, paths))
-        for key in ("CARGO_HOME", "RUSTUP_HOME", "SSH_AUTH_SOCK", "SSH_AGENT_PID"):
-            env.pop(key, None)
-    else:
+    env = window_check.app_environment()
+    if not packaged:
         env["NEXTERM_SMOKE_BACKGROUND"] = "1"
     proc = subprocess.Popen([app, *args], cwd=app.parent, env=env)
 
@@ -124,6 +119,17 @@ def exercise(app, root, packaged):
                 return
             time.sleep(.1)
         raise RuntimeError(f"timeout at {label}, events {trace(root)}")
+
+    def preview(window, *, upload):
+        scans = trace(root).count("scan-root")
+        window.files()
+        wait("File manager opened", lambda: trace(root).count("scan-root") > scans)
+        time.sleep(1.)
+        event = "check-target" if upload else "scan-folder"
+        checks = trace(root).count(event)
+        window.preview(upload)
+        wait("SFTP transfer preview requested", lambda: trace(root).count(event) > checks)
+        time.sleep(.8)
 
     try:
         window = Window(proc, root)
@@ -144,16 +150,10 @@ def exercise(app, root, packaged):
         window.text("echo m1-only-once")
         window.key("enter")
         wait("Terminal input delivered", lambda: "single-command" in trace(root))
-        window.files()
-        time.sleep(1.5)
-        # Select the first folder in the remote column. Validate the
-        # preview boundary before allowing the local download.
-        window.click(window.width * .7, 214)
-        window.click(57, window.height - 77)
-        time.sleep(.8)
+        preview(window, upload=False)
         if target.parent.exists():
             raise AssertionError("download before confirmation")
-        window.click(window.width - 68, window.height - 58)
+        window.confirm()
         wait("SFTP directory download", target.is_file)
         if sha256(target.read_bytes()).digest() != digest:
             raise AssertionError("downloaded contents differ")
@@ -169,14 +169,10 @@ def exercise(app, root, packaged):
         if remote.resolve().parent != (root / "remote").resolve():
             raise AssertionError("unexpected remote directory")
         remote.rename(remote.with_name("source-" + remote.name))
-        window.files()
-        time.sleep(1.5)
-        window.click(window.width * .25, 214)
-        window.click(57, window.height - 77)
-        time.sleep(.8)
+        preview(window, upload=True)
         if remote.exists():
             raise AssertionError("upload before confirmation")
-        window.click(window.width - 68, window.height - 58)
+        window.confirm()
         restored = remote / target.name
         wait("SFTP directory upload", restored.is_file)
         if sha256(restored.read_bytes()).digest() != digest:

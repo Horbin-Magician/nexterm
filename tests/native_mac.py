@@ -29,9 +29,13 @@ class Window:
     def text(self, value):
         self.key({"echo m1-only-once": "echo", "exit": "exit"}[value])
 
-    def click(self, x, y):
-        self.call("click", str(x), str(y))
-        time.sleep(.45)
+    def preview(self, upload):
+        self.key("local" if upload else "remote")
+        self.key("down")
+        self.key("confirm")
+
+    def confirm(self):
+        self.key("confirm")
 
     def files(self):
         self.key("files")

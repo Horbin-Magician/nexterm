@@ -88,11 +88,7 @@ def check_win(proc):
         raise ctypes.WinError(ctypes.get_last_error())
 
 
-def exercise(binary):
-    if not hosted():
-        return
-    preserved()
-    print("Testing packaged window", binary.name, flush=True)
+def app_environment():
     # Only the app directory and the system paths needed by the platform
     # participate. There is no Cargo toolchain, build tree or SSH setup on PATH.
     if WIN:
@@ -103,6 +99,15 @@ def exercise(binary):
     env = dict(os.environ, PATH=os.pathsep.join(map(str, paths)))
     for key in ("CARGO_HOME", "RUSTUP_HOME", "SSH_AUTH_SOCK", "SSH_AGENT_PID"):
         env.pop(key, None)
+    return env
+
+
+def exercise(binary):
+    if not hosted():
+        return
+    preserved()
+    print("Testing packaged window", binary.name, flush=True)
+    env = app_environment()
     proc = subprocess.Popen([binary], cwd=binary.parent, env=env)
     try:
         if WIN:
