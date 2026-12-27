@@ -17,6 +17,8 @@ async def check(args):
     with tempfile.TemporaryDirectory(prefix="nexterm-roadmap-") as directory:
         root = Path(directory).resolve()
         async with fixture(root):
+            if args.suite == "m6":
+                (root / "moving.bin").write_bytes(b"M" * (16 * 1024 * 1024))
             proc = subprocess.Popen([binary, "--" + args.suite, root, output])
             try:
                 code = await asyncio.to_thread(proc.wait, timeout=120)
@@ -33,12 +35,26 @@ async def check(args):
                 assert (root / "secret").read_bytes() not in prefs
                 assert b"never-submit" not in prefs
                 assert "unexpected-input" not in (root / "events").read_text()
+            if args.suite == "m6":
+                data = (root / "workspaces.toml").read_bytes()
+                assert b"127.0.0.1" not in data and b"client_key" not in data
+                assert (root / "secret").read_bytes() not in data
+                assert b"moving.bin" not in data and b"pane-marker" not in data
+                layout = tomllib.loads(data.decode())["settings"]
+                assert layout["restore_on_start"] and "开发" in layout["named"]
+                assert layout["named"]["开发"]["groups"][0]["title"] == "四个窗格"
+                assert not (root / "remote" / "moving.bin").exists()
+                events = (root / "events").read_text().splitlines()
+                assert events.count("shell") == events.count("authenticated") == 4, events
+                await asyncio.to_thread(subprocess.run, [binary, "--m6-restore", root, output], timeout=40, check=True)
+                assert (root / "restore.passed").is_file()
+                assert (root / "events").read_text().splitlines().count("connection") == 4
             print("PASS", marker.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=["m5"])
+    parser.add_argument("suite", choices=["m5","m6"])
     parser.add_argument("--release", action="store_true")
     options = parser.parse_args()
     subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke"] +

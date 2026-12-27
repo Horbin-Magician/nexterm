@@ -37,6 +37,8 @@ pub(super) fn test_directory() -> Option<std::path::PathBuf> {
             | "--bench"
             | "--smoke"
             | "--m5"
+            | "--m6"
+            | "--m6-restore"
             | "--terminal"
             | "--terminal-linux"
             | "--terminal-demo"
@@ -90,6 +92,8 @@ pub fn start(window: &Window, cx: &mut Context<Workspace>) {
     cx.spawn_in(window, async move |ui, cx| {
         let result = if mode == "--m5" {
             roadmap::terminal(&ui, cx, &root, &output).await
+        } else if mode == "--m6" || mode == "--m6-restore" {
+            roadmap::panes(&ui, cx, &root, &output, mode == "--m6-restore").await
         } else if mode.starts_with("--tabs-") {
             tabs::run(&mode, &ui, cx, &root, &output).await
         } else if mode.starts_with("--file-") {

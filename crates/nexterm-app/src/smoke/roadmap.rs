@@ -82,3 +82,137 @@ pub(super) async fn terminal(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) ->
     )?;
     Ok(())
 }
+
+pub(super) async fn panes(
+    ui: &Desk,
+    cx: &mut Cx,
+    root: &Path,
+    out: &Path,
+    restore: bool,
+) -> Result<()> {
+    use super::until_root;
+    use targets::Target::Button;
+    if restore {
+        until_root(ui, cx, "restore", |d| !d.profiles.busy && d.tabs.len() == 4).await?;
+        ensure!(ui.read_with(cx, |d, cx| d.tabs.iter().all(|tab| {
+            let t = tab.read(cx);
+            t.phase == Phase::Closed
+                && t.generation == 0
+                && t.target.profile.host.is_empty()
+                && !t.files.busy()
+        }))?);
+        capture(cx, out, "missing.png").await?;
+        fs::write(root.join("restore.passed"), "offline")?;
+        return Ok(());
+    }
+    let mac = cfg!(target_os = "macos");
+    let x = if mac { "cmd-shift-d" } else { "ctrl-shift-d" };
+    let y = if mac { "cmd-shift-e" } else { "ctrl-shift-e" };
+    let zoom = if mac { "cmd-shift-m" } else { "ctrl-shift-m" };
+    let layout = if mac { "cmd-shift-b" } else { "ctrl-shift-b" };
+    let next = if mac { "cmd-shift-]" } else { "ctrl-shift-]" };
+    run(ui, cx, root, out, true, false).await?;
+    let mut tabs = Vec::new();
+    for (index, key) in [None, Some(x), Some(y), Some(y)].into_iter().enumerate() {
+        if index == 3 {
+            press(cx, next).await?;
+        }
+        if let Some(key) = key {
+            press(cx, key).await?;
+        }
+        until_root(ui, cx, "new pane", |d| d.tabs.len() == index + 1).await?;
+        let tab = active(ui, cx)?;
+        until(&tab, cx, "independent shell", |t| {
+            t.phase == Phase::Live && t.files.directory.is_some() && t.frame.is_some()
+        })
+        .await?;
+        text(cx, &format!("echo pane-marker-{index}")).await?;
+        press(cx, "enter").await?;
+        until(&tab, cx, "mark", |t| {
+            t.frame
+                .as_ref()
+                .is_some_and(|f| f.text().contains(&format!("reply=pane-marker-{index}")))
+        })
+        .await?;
+        tabs.push(tab);
+    }
+    for (index, tab) in tabs.iter().enumerate() {
+        let screen = tab.read_with(cx, |t, _| t.frame.as_ref().unwrap().text())?;
+        ensure!(
+            !(0..4).any(|i| i != index && screen.contains(&format!("pane-marker-{i}"))),
+            "cross-pane input"
+        );
+    }
+    capture(cx, out, "split.png").await?;
+    press(cx, zoom).await?;
+    capture(cx, out, "zoom.png").await?;
+    press(cx, zoom).await?;
+    press(cx, layout).await?;
+    text(cx, "四个窗格").await?;
+    press(cx, "tab").await?;
+    text(cx, "333").await?;
+    targets::click(cx, Button("apply-tab")).await?;
+    press(cx, layout).await?;
+    press(cx, "tab").await?;
+    press(cx, "tab").await?;
+    text(cx, "开发").await?;
+    capture(cx, out, "workspace.png").await?;
+    targets::click(cx, Button("save-workspace")).await?;
+    until_root(ui, cx, "named workspace", |d| {
+        d.layouts.data.named.contains_key("开发")
+    })
+    .await?;
+    press(cx, layout).await?;
+    targets::click(cx, Button("restore-layout")).await?;
+    until_root(ui, cx, "remember last", |d| d.layouts.data.restore_on_start).await?;
+    press(cx, if mac { "cmd-w" } else { "ctrl-shift-w" }).await?;
+    until_root(ui, cx, "only close one", |d| d.tabs.len() == 3).await?;
+    let owner = active(ui, cx)?;
+    owner.update_in(cx, |t, _, cx| {
+        t.transfer(root.join("moving.bin"), None)?;
+        cx.notify();
+        Ok::<_, anyhow::Error>(())
+    })??;
+    super::files::progress(&owner, cx).await?;
+    press(cx, layout).await?;
+    targets::click(cx, Button("detach-tab")).await?;
+    until_root(ui, cx, "move out", |d| d.tabs.is_empty()).await?;
+    let destination = cx
+        .update(|w, cx| {
+            cx.windows()
+                .into_iter()
+                .find(|handle| *handle != w.window_handle())
+                .and_then(|h| h.downcast::<crate::workspace::Workspace>())
+        })?
+        .expect("missing second window");
+    let (id, generation) = owner.read_with(cx, |t, _| (t.id, t.generation))?;
+    let cancelled = cx.update(|_, cx| {
+        destination.update(cx, |moved, _, cx| {
+            if moved.selected != Some(id) || moved.tabs.len() != 3 {
+                return false;
+            }
+            moved.tab(id, cx).unwrap().update(cx, |t, cx| {
+                if t.generation != generation || !t.files.busy() {
+                    return false;
+                }
+                t.cancel_transfer();
+                cx.notify();
+                true
+            })
+        })
+    })??;
+    ensure!(cancelled, "transfer did not follow pane");
+    until(&owner, cx, "cancel in new window", |t| {
+        !t.files.busy()
+            && t.files
+                .report
+                .as_ref()
+                .is_some_and(|r| r.status == crate::files::Status::Cancelled)
+    })
+    .await?;
+    fs::write(
+        root.join("m6.passed"),
+        "M6 nested independent panes, zoom, close, title, named layout, live move, targeted cancellation and offline restoration",
+    )?;
+    Ok(())
+}
