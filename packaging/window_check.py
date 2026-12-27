@@ -40,7 +40,7 @@ def preserved():
         print("Configuration retained byte-for-byte, no unclean exit marker", flush=True)
 
 
-def check_win(proc):
+def owned_win(proc):
     import ctypes
     from ctypes import wintypes as win
 
@@ -75,11 +75,17 @@ def check_win(proc):
             api.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
             if owner.value != proc.pid or proc.poll() is not None:
                 raise RuntimeError("packaged window closed unexpectedly")
-            if not api.PostMessageW(hwnd, 0x0010, 0, 0):  # WM_CLOSE
-                raise ctypes.WinError(ctypes.get_last_error())
-            return
+            return api, hwnd, width, height
         time.sleep(.15)
     raise RuntimeError("packaged app did not show its window")
+
+
+def check_win(proc):
+    import ctypes
+
+    api, hwnd, _, _ = owned_win(proc)
+    if not api.PostMessageW(hwnd, 0x0010, 0, 0):  # WM_CLOSE
+        raise ctypes.WinError(ctypes.get_last_error())
 
 
 def exercise(binary):

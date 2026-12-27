@@ -33,6 +33,7 @@ cargo build --workspace --release --locked
 - `tests/m0.py` 启动受控的 AsyncSSH 和文件服务，按测试分别创建主机和用户密钥。它单独运行依赖该服务的 `loopback` 测试。默认 Rust 测试输出中的忽略项应按用途分开执行。可将环境变量 `RUST_TEST_THREADS` 设为 `4` 限制并行量。
 - 需要图形桌面时运行 `python tests/desktop.py`，或用 `python tests/desktop.py --only m5 m6 m8-manage` 选择一组。`NEXTERM_SMOKE_COMPACT=1` 可复测 1024 × 653 窗口。界面基线另见[设计回归](docs/design/validation.md)。使用受控桌面，避免测试期间操作测试窗口。
 - `python tests/desktop.py --large` 加入 1 和 10 GiB 往返。普通数据约需 31 GiB 临时空间。可选 `--sparse` 降到约 12 GiB，仍会实际传输和校验全部字节。磁盘不足时检查 `results.tsv` 中的跳过记录。
+- Windows 外部输入回归先用 `cargo build --locked --features ui-smoke --bin nexterm`，再运行 `python tests/native_window.py`。脚本仅向自己的测试窗口投递按键和点击，临时目录作为会话配置与下载起点。实际发行 ZIP 的 `--packaged` 路径限单独的 GitHub 托管作业，使用一次性账户。macOS 先[检查事件权限](https://developer.apple.com/documentation/coregraphics/cgpreflightposteventaccess%28%29)再向[本次程序](https://developer.apple.com/documentation/coregraphics/cgevent/posttopid%28_%3A%29)投递。权限缺失时只确认 CLI 启动没有自动登录、程序退出并保留配置，额外操作明确记录为跳过。
 - 性能、稳定性、Windows Credential Manager 与 macOS Keychain、受限 QEMU Linux 来宾复测见[平台验证](docs/verification.md)。凭据库用例仅在可用的隔离账户中执行。`--fetch` 需要联网下载固定摘要的来宾资源。
 - 窗口脚本会重新构建启用 `ui-smoke` 的可执行文件。`--prebuilt` 只接受同版本的 Release 测试程序。`tests/quality.py` 还需要以相同参数构建 `--example key_echo`。发布前重新执行普通的 `cargo build --workspace --release --locked`。
 

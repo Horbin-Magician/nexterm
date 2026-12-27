@@ -248,6 +248,40 @@ jobs:
           compression-level: 0
           retention-days: 14
 
+  # Keep system input and OS defaults isolated from both the build job
+  # and the MSI transaction tests. Recheck the exact downloadable ZIP.
+  packaged-desktop:
+    if: >-
+      ${{ (github.event_name == 'workflow_dispatch' && inputs.desktop_metrics) ||
+        (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') &&
+        contains(github.event.head_commit.message, '[desktop-metrics]')) }}
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    env:
+      PYTHONUTF8: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-release
+          path: dist
+      - name: Install isolated SSH test fixture
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: -r tests/requirements.txt
+      - name: Verify ZIP and drive its own window through the OS
+        run: python tests/native_window.py --packaged
+
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: verify

@@ -52,6 +52,7 @@ pub(super) fn test_directory() -> Option<std::path::PathBuf> {
             | "--m7-outage"
             | "--m6-organize"
             | "--m11-language"
+            | "--native-window"
             | "--m11-tray"
             | "--m11-update"
             | "--m11-recover"
@@ -110,7 +111,9 @@ pub fn start(window: &Window, cx: &mut Context<Workspace>) {
         || mode == "--terminal-demo"
         || mode == "--file-demo";
     let bench = mode == "--bench";
-    if test_directory().is_none() {
+    // External platform events drive this test. Only the profile root and
+    // local file panel start directory are redirected by the test build.
+    if test_directory().is_none() || mode == "--native-window" {
         return;
     }
     let mode = mode.to_string_lossy().into_owned();

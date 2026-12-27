@@ -1,0 +1,221 @@
+"""Confirm CLI selection and exercise SSH/SFTP using OS events, with no personal data.
+
+Only the instrumented build can run locally. The normal ZIP runs in a new
+GitHub-hosted job, after the archive and its exact contents are checked.
+"""
+import argparse
+import asyncio
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+import uuid
+import zipfile
+
+from m0 import PROJECT, fixture
+
+sys.path.insert(0, str(PROJECT / "packaging"))
+import window_check
+
+SESSION = "5ef34150-29da-4b05-aad6-9676ab154ec5"
+VERSION = tomllib.loads((PROJECT / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
+WIN = sys.platform == "win32"
+
+
+def trace(root):
+    f = root / "events"
+    return f.read_text(encoding="ascii").splitlines() if f.is_file() else []
+
+
+def executable(root, packaged):
+    if packaged:
+        if not window_check.hosted():
+            raise RuntimeError("packaged test requires a disposable GitHub runner")
+        from verify import verify
+        dist = PROJECT / "dist"
+        verify(dist)
+        label = "windows-x64" if WIN else "macos-arm64"
+        archive = dist / f"Nexterm-{VERSION}-{label}.zip"
+        if WIN:
+            with zipfile.ZipFile(archive) as z:
+                z.extractall(root)
+            app = root / "Nexterm/nexterm.exe"
+        else:
+            subprocess.run(["ditto", "-x", "-k", archive, root], check=True)
+            app = root / "Nexterm.app/Contents/MacOS/nexterm"
+        version = f"Nexterm {VERSION}"
+    else:
+        target = Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve()
+        app = target / "debug" / ("nexterm.exe" if WIN else "nexterm")
+        version = f"Nexterm {VERSION} (ui-smoke)"
+    if subprocess.check_output([app, "--version"], timeout=15, text=True).strip() != version:
+        raise RuntimeError("wrong build for native input test")
+    print(version, sha256(app.read_bytes()).hexdigest(), flush=True)
+    return app
+
+
+def listing(downloads):
+    # These files can be created by the desktop on initial setup.
+    return {f for f in downloads.iterdir()
+            if not (f.is_file() and f.name.lower() in {".localized", ".ds_store", "desktop.ini"})}
+
+
+def prepare(root, packaged):
+    token = "00-nexterm-" + uuid.uuid4().hex
+    remote = root / "remote" / token
+    (root / "remote/docs").rename(remote)
+    payload = b"Nexterm\r\n" + os.urandom(192 * 1024)
+    file = remote / "readme.md"
+    file.write_bytes(payload)
+
+    if packaged:
+        cfg = window_check.config().parent
+        cfg.mkdir(parents=True, exist_ok=False)
+        downloads = Path.home() / "Downloads"
+        downloads.mkdir(exist_ok=True)
+        args = ["--session", SESSION]
+    else:
+        cfg = root
+        downloads = root / "source"
+        downloads.mkdir()
+        (root / "request.argv").write_text("--session\n" + SESSION)
+        args = ["--native-window", root, root]
+    if listing(downloads):
+        raise RuntimeError("native test requires an empty download directory")
+
+    port = int((root / "port").read_text())
+    hostkey = (root / "server_key.pub").read_text().strip()
+    (cfg / "known_hosts").write_text(f"[127.0.0.1]:{port} {hostkey}\n")
+    (cfg / "language.toml").write_text('schema_version = 1\n[settings]\nlanguage = "en"\n')
+    profiles = (f'schema_version = 1\n[[profiles]]\nid = "{SESSION}"\nname = "Native test"\n'
+                f'group = "test"\nhost = "127.0.0.1"\nport = {port}\nuser = "demo"\n'
+                f'auth = "key"\nkey_path = {json.dumps(str(root / "client_key"), ensure_ascii=False)}\n').encode()
+    (cfg / "profiles.toml").write_bytes(profiles)
+    return cfg, args, profiles, downloads / token / file.name, sha256(payload).digest()
+
+
+def exercise(app, root, packaged):
+    if WIN:
+        from native_win import Window
+    else:
+        from native_mac import Window
+    cfg, args, profiles, target, digest = prepare(root, packaged)
+    env = dict(os.environ)
+    if packaged:
+        paths = ([Path(env["SystemRoot"]) / "System32", Path(env["SystemRoot"])] if WIN
+                 else ["/usr/bin", "/bin", "/usr/sbin", "/sbin"])
+        env["PATH"] = os.pathsep.join(map(str, paths))
+        for key in ("CARGO_HOME", "RUSTUP_HOME", "SSH_AUTH_SOCK", "SSH_AGENT_PID"):
+            env.pop(key, None)
+    else:
+        env["NEXTERM_SMOKE_BACKGROUND"] = "1"
+    proc = subprocess.Popen([app, *args], cwd=app.parent, env=env)
+
+    def wait(label, ok):
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline and proc.poll() is None:
+            if ok():
+                print(label, flush=True)
+                return
+            time.sleep(.1)
+        raise RuntimeError(f"timeout at {label}, events {trace(root)}")
+
+    try:
+        window = Window(proc, root)
+        if trace(root):
+            raise AssertionError("CLI selected session connected before Enter")
+        if not window.available:
+            window.close()
+            assert proc.wait(timeout=20) == 0 and not trace(root)
+            assert (cfg / "profiles.toml").read_bytes() == profiles
+            assert not list((cfg / "runs").glob("*.run"))
+            print("PASS ZIP, session selection without login, clean exit")
+            print("::notice::SKIP native SSH and transfer. No permission to post input events.")
+            return
+        window.key("enter")
+        wait("SSH authenticated, PTY and SFTP opened",
+             lambda: {"shell", "authenticated", "sftp"}.issubset(trace(root)))
+        time.sleep(.75)
+        window.text("echo m1-only-once")
+        window.key("enter")
+        wait("Terminal input delivered", lambda: "single-command" in trace(root))
+        window.files()
+        time.sleep(1.5)
+        # Select the first folder in the remote column. Validate the
+        # preview boundary before allowing the local download.
+        window.click(window.width * .7, 214)
+        window.click(57, window.height - 77)
+        time.sleep(.8)
+        if target.parent.exists():
+            raise AssertionError("download before confirmation")
+        window.click(window.width - 68, window.height - 58)
+        wait("SFTP directory download", target.is_file)
+        if sha256(target.read_bytes()).digest() != digest:
+            raise AssertionError("downloaded contents differ")
+        print("Downloaded SHA-256", digest.hex(), flush=True)
+        time.sleep(.8)
+        window.key("escape")
+        window.key("escape")
+        # Keep the original under a new name. The only local row now
+        # contains exactly the fixture just downloaded from this server.
+        remote = root / "remote" / target.parent.name
+        if listing(target.parent.parent) != {target.parent} or set(target.parent.iterdir()) != {target}:
+            raise AssertionError("unexpected item in disposable download directory")
+        if remote.resolve().parent != (root / "remote").resolve():
+            raise AssertionError("unexpected remote directory")
+        remote.rename(remote.with_name("source-" + remote.name))
+        window.files()
+        time.sleep(1.5)
+        window.click(window.width * .25, 214)
+        window.click(57, window.height - 77)
+        time.sleep(.8)
+        if remote.exists():
+            raise AssertionError("upload before confirmation")
+        window.click(window.width - 68, window.height - 58)
+        restored = remote / target.name
+        wait("SFTP directory upload", restored.is_file)
+        if sha256(restored.read_bytes()).digest() != digest:
+            raise AssertionError("uploaded contents differ")
+        print("Uploaded SHA-256", digest.hex(), flush=True)
+        time.sleep(.8)
+        window.key("escape")
+        window.key("escape")
+        window.text("exit")
+        window.key("enter")
+        wait("SSH closed", lambda: "disconnected" in trace(root))
+        window.close()
+        if proc.wait(timeout=20):
+            raise RuntimeError("abnormal exit")
+        events = trace(root)
+        for marker in ["connection", "authenticated", "shell", "single-command"]:
+            assert events.count(marker) == 1, events
+        assert (cfg / "profiles.toml").read_bytes() == profiles
+        assert not list((cfg / "runs").glob("*.run"))
+        print("PASS native input, one login, SFTP round trip, clean exit, profiles preserved")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=15)
+
+
+async def main(packaged):
+    if not WIN and not (sys.platform == "darwin" and packaged and window_check.hosted()):
+        raise RuntimeError("use Windows or a disposable packaged macOS runner")
+    with tempfile.TemporaryDirectory(prefix="nexterm-native-") as tmp:
+        root = Path(tmp).resolve()
+        app = executable(root, packaged)
+        async with fixture(root):
+            await asyncio.to_thread(exercise, app, root, packaged)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--packaged", action="store_true")
+    options = parser.parse_args()
+    with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+        runner.run(main(options.packaged))
