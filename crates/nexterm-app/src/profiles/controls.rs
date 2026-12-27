@@ -283,9 +283,19 @@ impl Workspace {
         let run = next == 0;
         match area {
             Area::Auth => {
+                let methods = [
+                    Method::Password,
+                    Method::Key,
+                    Method::Agent,
+                    Method::Interactive,
+                ];
+                let idx = methods
+                    .iter()
+                    .position(|m| *m == p.editor.method)
+                    .unwrap_or_default();
                 let method = match key {
-                    "left" | "up" => Method::Password,
-                    "right" | "down" => Method::Key,
+                    "left" | "up" => methods[(idx + 3) % 4],
+                    "right" | "down" => methods[(idx + 1) % 4],
                     _ => p.editor.method,
                 };
                 p.change_method(method, cx);

@@ -108,6 +108,7 @@ impl Tab {
             "新连接会重新核验主机密钥，之前的命令不会重发。".to_owned()
         };
         let label = match profile.auth {
+            Method::Agent | Method::Interactive => "",
             Method::Password => "密码",
             Method::Key if target.ask_secret => "私钥口令",
             Method::Key => "私钥口令（可选）",
@@ -152,7 +153,7 @@ impl Tab {
         col().size_full().items_center().justify_center().child(
             decision::panel("retry-title", 456., "refresh", ACCENT, "重新连接")
                 .child(details)
-                .when(self.local.is_none(), |s| {
+                .when(self.local.is_none() && profile.auth.accepts_secret(), |s| {
                     s.child(form::labeled(label, &self.retry_secret, false, w, cx).flex_shrink_0())
                 })
                 .when_else(
@@ -248,6 +249,10 @@ impl Tab {
                 cx.notify();
             }
         } else if self.phase == Phase::Connecting {
+            if self.challenge.is_some() {
+                self.challenge_key(event, window, cx);
+                return true;
+            }
             if let Some(key) = &mut self.pending_host {
                 if let Some(approve) = key.focus.down(event) {
                     self.decide_host_key(approve, cx);

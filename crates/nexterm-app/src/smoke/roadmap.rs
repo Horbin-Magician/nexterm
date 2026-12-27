@@ -260,3 +260,51 @@ pub(super) async fn local(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Re
     )?;
     Ok(())
 }
+
+pub(super) async fn mfa(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    for cancel in [true, false] {
+        run(ui, cx, root, out, true, false).await?;
+        let tab = &active(ui, cx)?;
+        until(tab, cx, "MFA first round", |t| {
+            t.challenge
+                .as_ref()
+                .is_some_and(|r| r.request.prompts[0].echo)
+        })
+        .await?;
+        text(cx, "demo-team").await?;
+        press(cx, "enter").await?;
+        until(tab, cx, "MFA second round", |t| {
+            t.challenge
+                .as_ref()
+                .is_some_and(|r| !r.request.prompts[0].echo)
+        })
+        .await?;
+        text(cx, "discarded").await?;
+        let field = tab.read_with(cx, |t, _| t.challenge.as_ref().unwrap().fields[0].clone())?;
+        ensure!(field.read_with(cx, |f, _| f.text() == "discarded"));
+        tab.update_in(cx, |t, w, cx| {
+            t.set_foreground(false, w, cx);
+            t.set_foreground(true, w, cx)
+        })?;
+        ensure!(field.read_with(cx, |f, _| f.text().is_empty()));
+        if cancel {
+            text(cx, "cancel-me").await?;
+            capture(cx, out, "challenge.png").await?;
+            press(cx, "escape").await?;
+            super::until_root(ui, cx, "MFA cancelled", |d| d.tabs.is_empty()).await?;
+        } else {
+            text(cx, fs::read_to_string(root.join("secret"))?.trim()).await?;
+            targets::click(cx, targets::Target::Button("submit-challenge")).await?;
+            until(tab, cx, "MFA completed", |t| {
+                t.phase == Phase::Live && t.challenge.is_none()
+            })
+            .await?;
+        }
+        ensure!(field.read_with(cx, |f, _| f.text().is_empty()));
+    }
+    fs::write(
+        root.join("m7-mfa.passed"),
+        "SSH challenge focus, clearing on leave, cancel, hidden answer, submit, single login",
+    )?;
+    Ok(())
+}

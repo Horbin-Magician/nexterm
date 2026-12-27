@@ -136,7 +136,7 @@ impl Editor {
             user: self.user.read(cx).text().trim().to_owned(),
             auth: self.method,
             key_path: match self.method {
-                Method::Password => None,
+                Method::Password | Method::Agent | Method::Interactive => None,
                 Method::Key => self.identity.clone(),
             },
         };
@@ -376,7 +376,7 @@ impl Workspace {
         let editor = &self.profiles.editor;
         let field = if editor.host.read(cx).text().trim().is_empty() {
             &editor.host
-        } else if editor.user.read(cx).text().trim().is_empty() {
+        } else if editor.user.read(cx).text().trim().is_empty() || !editor.method.accepts_secret() {
             &editor.user
         } else {
             &editor.secret

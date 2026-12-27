@@ -88,6 +88,7 @@ pub(crate) struct Tab {
     closing: Option<Closing>,
     confirming_close: bool,
     resume_field: bool,
+    pub(crate) challenge: Option<crate::challenge::Round>,
     pub pending_host: Option<HostKey>,
     pub phase: Phase,
     end: End,
@@ -143,6 +144,7 @@ impl Tab {
             _listeners: listeners,
             task: None,
             pending_host: None,
+            challenge: None,
             closing: None,
             confirming_close: false,
             resume_field: false,
@@ -180,6 +182,9 @@ impl Tab {
         if visible {
             self.restore_focus(window, cx);
         } else {
+            if let Some(round) = &self.challenge {
+                round.clear(cx);
+            }
             if let Some(key) = &mut self.pending_host {
                 key.focus = Default::default();
             }
@@ -210,8 +215,10 @@ impl Tab {
         if !self.foreground {
             return;
         }
-        if self.page == Page::Reconnect {
-            if self.local.is_some() {
+        if let Some(round) = &self.challenge {
+            round.focus(window, cx);
+        } else if self.page == Page::Reconnect {
+            if self.local.is_some() || !self.target.profile.auth.accepts_secret() {
                 self.retry_actions[0].focus(window, cx);
             } else {
                 self.retry_secret.read(cx).clone_focus().focus(window, cx);
@@ -303,6 +310,7 @@ impl Tab {
             retry,
             first_frame: None,
         });
+        self.challenge = None;
         self.pending_host = None;
         self.message = None;
         self.clear_retry(cx);
@@ -352,7 +360,11 @@ impl Tab {
         // there is no next PTY frame. Ordinary output stays incremental.
         let transition = matches!(
             event,
-            Event::HostKey { .. } | Event::Ready | Event::ShellExited | Event::Closed(_)
+            Event::Challenge(_)
+                | Event::HostKey { .. }
+                | Event::Ready
+                | Event::ShellExited
+                | Event::Closed(_)
         );
         self.event(event, window, cx);
         if transition {
@@ -403,6 +415,15 @@ impl Tab {
             self.focus.focus(window, cx);
         }
         match event {
+            Event::Challenge(request) => {
+                if self.closing.is_none() {
+                    let round = crate::challenge::Round::new(request, cx);
+                    if self.foreground {
+                        round.focus(window, cx);
+                    }
+                    self.challenge = Some(round);
+                }
+            }
             Event::HostKey {
                 host,
                 port,
@@ -504,6 +525,7 @@ impl Tab {
 
             Event::Closed(result) => {
                 self.pending_host.take();
+                self.challenge.take();
                 self.session = None;
                 self.files.stop(self.closing.is_some());
                 let attempt = self.attempt.take();
@@ -636,6 +658,7 @@ impl Tab {
 
     fn begin_close(&mut self, action: Closing, cx: &mut Context<Self>) {
         self.pending_host.take();
+        self.challenge.take();
         self.closing = Some(action);
         self.surface.reset_input();
         self.message = Some("正在关闭会话…".into());
@@ -658,6 +681,8 @@ impl Tab {
     pub fn status(&self) -> &'static str {
         if self.closing.is_some() {
             "正在断开"
+        } else if self.challenge.is_some() {
+            "等待交互认证"
         } else if self.pending_host.is_some() {
             "等待核对指纹"
         } else {

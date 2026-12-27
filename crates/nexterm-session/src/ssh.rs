@@ -18,6 +18,8 @@ type Shell = Channel<client::Msg>;
 const OPEN_TIMEOUT: Duration = Duration::from_secs(15);
 
 enum Credential {
+    Agent(Option<crate::Agent>),
+    Interactive,
     Password(Zeroizing<String>),
     Key(Arc<keys::PrivateKey>),
 }
@@ -26,6 +28,8 @@ enum Credential {
 // missing passphrase without opening a transport or touching known_hosts.
 async fn prepare(auth: Auth) -> Result<Credential> {
     match auth {
+        Auth::Agent(agent) => Ok(Credential::Agent(agent)),
+        Auth::Interactive => Ok(Credential::Interactive),
         Auth::Password(password) => Ok(Credential::Password(password)),
         Auth::Key { path, passphrase } => {
             tokio::task::spawn_blocking(move || {
@@ -55,7 +59,7 @@ async fn login(
         host: config.host.to_ascii_lowercase(),
         port: config.port,
         trust: config.trust,
-        events,
+        events: events.clone(),
         stop,
     };
     let socket = timeout(
@@ -75,6 +79,27 @@ async fn login(
     .await
     .context("SSH 握手或主机确认超时")??;
     let auth = match credential {
+        Credential::Agent(agent) => {
+            timeout(
+                Duration::from_secs(120),
+                crate::challenge::agent(&mut client, &config.user, agent),
+            )
+            .await
+            .context("等待 SSH Agent 超时")??;
+            return Ok(client);
+        }
+        Credential::Interactive => {
+            crate::challenge::interactive(
+                &mut client,
+                &events,
+                &config.user,
+                &config.host,
+                config.port,
+                OPEN_TIMEOUT,
+            )
+            .await?;
+            return Ok(client);
+        }
         Credential::Password(password) => timeout(
             OPEN_TIMEOUT,
             client.authenticate_password(config.user, password.as_str()),

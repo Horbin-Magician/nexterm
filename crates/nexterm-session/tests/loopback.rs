@@ -1199,3 +1199,97 @@ async fn fifty_independent_shells_release_their_transports() {
         started.elapsed()
     );
 }
+
+async fn challenge(events: &mut Updates) -> nexterm_session::Challenge {
+    let Event::Challenge(value) = wait(events, |v| matches!(v, Event::Challenge(_))).await else {
+        unreachable!()
+    };
+    value
+}
+
+#[tokio::test]
+#[ignore = "run python tests/m0.py"]
+async fn mfa_visible_then_hidden_cancel_and_invalid_response() {
+    let peer = Peer::start(false);
+    fs::write(peer.path("mfa"), []).unwrap();
+    let token = peer.read("secret");
+    for mode in ["cancel", "invalid", "accept"] {
+        let (session, mut events) = start(Connection {
+            auth: Auth::Interactive,
+            ..peer.config()
+        });
+        let first = challenge(&mut events).await;
+        assert_eq!(first.prompts.len(), 1);
+        assert!(first.prompts[0].echo);
+        assert_eq!(first.host, "127.0.0.1");
+        first
+            .reply
+            .send(vec!["demo-team".to_string().into()])
+            .unwrap();
+        let second = challenge(&mut events).await;
+        assert_eq!(second.prompts.len(), 1);
+        assert!(!second.prompts[0].echo);
+        if mode == "cancel" {
+            drop(second);
+            let error = closed(&mut events).await.unwrap_err();
+            assert!(error.to_string().contains("取消"));
+            assert_eq!(peer.count("mfa-finish"), 0);
+        } else if mode == "invalid" {
+            second
+                .reply
+                .send(vec!["wrong-answer".to_string().into()])
+                .unwrap();
+            let error = format!("{:#}", closed(&mut events).await.unwrap_err());
+            assert!(!error.contains("wrong-answer") && !error.contains(&token));
+        } else {
+            assert!(second.reply.send(vec![token.clone().into()]).is_ok());
+            reply(&mut events, "你好 123").await;
+            session.close();
+            closed(&mut events).await.unwrap();
+        }
+    }
+    assert_eq!(peer.count("mfa-team"), 3);
+    assert_eq!(peer.count("mfa-finish"), 2);
+    assert_eq!(peer.count("authenticated"), 1);
+    assert_eq!(peer.count("shell"), 1);
+    assert!(!peer.read("events").contains(&token));
+}
+
+#[tokio::test]
+#[ignore = "run python tests/m0.py"]
+async fn isolated_agent_authenticates_and_declining_or_missing_identity_stops() {
+    use russh::keys::agent::{client::AgentClient, server};
+    #[derive(Clone)]
+    struct Approval(bool);
+    impl server::Agent for Approval {
+        async fn confirm_request(&self, kind: server::MessageType) -> bool {
+            self.0 || !matches!(kind, server::MessageType::Sign)
+        }
+    }
+    let peer = Peer::start(false);
+    let key = russh::keys::load_secret_key(peer.path("client_key"), None).unwrap();
+    for mode in ["empty", "decline", "accept"] {
+        let (stream, server_stream) = tokio::io::duplex(64 * 1024);
+        let listener = futures::stream::iter([Ok(server_stream)]);
+        server::serve(listener, Approval(mode != "decline"))
+            .await
+            .unwrap();
+        let mut agent = AgentClient::connect(stream);
+        if mode != "empty" {
+            agent.add_identity(&key, &[]).await.unwrap();
+        }
+        let (session, mut events) = start(Connection {
+            auth: Auth::Agent(Some(agent.dynamic())),
+            ..peer.config()
+        });
+        if mode == "accept" {
+            reply(&mut events, "你好 123").await;
+            session.close();
+            closed(&mut events).await.unwrap();
+        } else {
+            assert!(closed(&mut events).await.is_err());
+        }
+    }
+    assert_eq!(peer.count("authenticated"), 1);
+    assert_eq!(peer.count("shell"), 1);
+}

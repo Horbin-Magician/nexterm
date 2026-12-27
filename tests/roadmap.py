@@ -21,6 +21,8 @@ async def check(args):
                 (root / "moving.bin").write_bytes(b"M" * (16 * 1024 * 1024))
             if args.suite == "m7":
                 (root / "本地 目录").mkdir()
+            if args.suite == "m7-mfa":
+                (root / "mfa").touch()
             proc = subprocess.Popen([binary, "--" + args.suite, root, output])
             try:
                 code = await asyncio.to_thread(proc.wait, timeout=120)
@@ -53,12 +55,19 @@ async def check(args):
                 assert (root / "events").read_text().splitlines().count("connection") == 4
             if args.suite == "m7":
                 assert not (root / "events").exists()
+            if args.suite == "m7-mfa":
+                events = (root / "events").read_text().splitlines()
+                assert events.count("mfa-team") == 2, events
+                assert events.count("mfa-finish") == events.count("authenticated") == 1, events
+                for log in [root / "events", *root.glob("*.toml")]:
+                    for value in (b"demo-team", b"cancel-me", (root / "secret").read_bytes()):
+                        assert value not in log.read_bytes()
             print("PASS", marker.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=["m5", "m6", "m7"])
+    parser.add_argument("suite", choices=["m5", "m6", "m7", "m7-mfa"])
     parser.add_argument("--release", action="store_true")
     options = parser.parse_args()
     subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke"] +

@@ -27,6 +27,14 @@ pub const FILENAME: &str = "profiles.toml";
 pub enum Method {
     Password,
     Key,
+    Agent,
+    Interactive,
+}
+
+impl Method {
+    pub fn accepts_secret(self) -> bool {
+        matches!(self, Self::Key | Self::Password)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,7 +62,8 @@ impl Profile {
             "名称和分组不能包含控制字符"
         );
         match (self.auth, &self.key_path) {
-            (Method::Password, None) => {}
+            (Method::Password | Method::Interactive | Method::Agent, None) => {}
+            (Method::Interactive | Method::Agent, Some(_)) => bail!("此认证方式无需私钥路径"),
             (Method::Password, Some(_)) => bail!("密码会话不能保存私钥路径"),
             (Method::Key, None) => bail!("请选择 OpenSSH 私钥文件"),
             (Method::Key, Some(path)) => {
@@ -74,6 +83,8 @@ impl Profile {
         self.validate()?;
         let auth = match self.auth {
             Method::Password => Auth::Password(secret),
+            Method::Agent => Auth::Agent(None),
+            Method::Interactive => Auth::Interactive,
             Method::Key => Auth::Key {
                 path: self.key_path.clone().context("请选择私钥文件")?,
                 passphrase: (!secret.is_empty()).then_some(secret),
@@ -339,7 +350,12 @@ impl ProfileBook {
             }
             item => next.apply(item)?,
         }
-        let extended = !next.details.is_empty() || self.version >= 2;
+        let extended = !next.details.is_empty()
+            || self.version >= 2
+            || next
+                .profiles
+                .iter()
+                .any(|p| matches!(p.auth, Method::Interactive | Method::Agent));
         let data = Data {
             schema_version: if extended { SCHEMA } else { 1 },
             profiles: next.profiles,

@@ -81,6 +81,22 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003):
         def validate_public_key(self, username, key):
             return username == "demo" and key == user_key.convert_to_public()
 
+        def kbdint_auth_supported(self):
+            return (root / "mfa").exists()
+
+        def get_kbdint_challenge(self, username, lang, submethods):
+            self.round = 0
+            record("mfa-start")
+            return ("Team", "Enter test team", "", [("Team name", True)])
+
+        def validate_kbdint_response(self, username, responses):
+            if self.round == 0 and responses == ["demo-team"]:
+                self.round = 1
+                record("mfa-team")
+                return ("Verify", "Enter the current code", "", [("One time code", False)])
+            record("mfa-finish")
+            return self.round == 1 and responses == [password] and username == "demo"
+
         def auth_completed(self):
             record("authenticated")
 

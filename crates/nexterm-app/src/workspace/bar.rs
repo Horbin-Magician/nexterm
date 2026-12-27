@@ -19,7 +19,9 @@ impl Tab {
             status: self.status(),
             pending: self.files.outstanding(),
             percent: self.files.percent(),
-            attention: if self.pending_host.is_some() {
+            attention: if self.challenge.is_some() {
+                Some("等待交互认证")
+            } else if self.pending_host.is_some() {
                 Some("等待核对主机指纹")
             } else {
                 self.files

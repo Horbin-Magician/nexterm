@@ -1,5 +1,7 @@
 //! SSH connection, shell and SFTP workers shared by GUI and integration tests.
 
+mod challenge;
+pub use challenge::{Agent, Challenge, Prompt};
 mod local;
 pub use local::{LocalProgram, LocalShell};
 pub mod profile;
@@ -32,6 +34,8 @@ pub use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 pub enum Auth {
+    Agent(Option<Agent>),
+    Interactive,
     Password(Zeroizing<String>),
     Key {
         path: PathBuf,
@@ -96,6 +100,7 @@ impl Default for TerminalOptions {
 }
 
 pub enum Event {
+    Challenge(Challenge),
     HostKey {
         host: String,
         port: u16,

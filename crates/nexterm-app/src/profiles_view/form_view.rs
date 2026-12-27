@@ -65,21 +65,36 @@ impl Workspace {
                     .rounded(px(metrics::CONTROL_RADIUS))
                     .bg(rgb(PANEL))
                     .child(auth(Method::Password, "auth-password", "密码", "lock"))
-                    .child(auth(Method::Key, "auth-key", "私钥", "key")),
+                    .child(auth(Method::Key, "auth-key", "私钥", "key"))
+                    .child(auth(Method::Agent, "auth-agent", "Agent", "key"))
+                    .child(auth(Method::Interactive, "auth-mfa", "交互", "lock")),
             )
             .when(use_key, |s| s.child(line(4, self.key_picker(w, cx))))
-            .child(line(
-                Slot::Secret.row(use_key),
-                field(
-                    if use_key {
-                        "私钥口令（可选）"
-                    } else {
-                        "密码"
-                    },
-                    &e.secret,
-                    Slot::Secret,
-                ),
-            ));
+            .when(e.method.accepts_secret(), |s| {
+                s.child(line(
+                    Slot::Secret.row(use_key),
+                    field(
+                        if use_key {
+                            "私钥口令（可选）"
+                        } else {
+                            "密码"
+                        },
+                        &e.secret,
+                        Slot::Secret,
+                    ),
+                ))
+            })
+            .when(!e.method.accepts_secret(), |s| {
+                s.child(
+                    div()
+                        .text_color(rgb(SUBTLE))
+                        .child(if e.method == Method::Agent {
+                            "使用本机 SSH Agent。请先添加密钥，连接时按系统提示授权。"
+                        } else {
+                            "核对主机后，根据服务器提示逐轮输入密码或验证码。"
+                        }),
+                )
+            });
         col()
             .w_full()
             .max_w(px(metrics::FORM_WIDTH + 12.))
@@ -253,7 +268,9 @@ impl Workspace {
                     .text_size(px(metrics::META))
                     .text_color(rgb(SUBTLE))
                     .child(icon("lock", MUTED, metrics::SMALL_ICON))
-                    .child(if p.editor.method == Method::Key {
+                    .child(if !p.editor.method.accepts_secret() {
+                        "不会保存认证回答或转发本机 Agent。"
+                    } else if p.editor.method == Method::Key {
                         "私钥口令仅用于本次连接，保存配置只记录文件路径。"
                     } else {
                         "密码仅用于本次连接，保存配置不会保存密码。"

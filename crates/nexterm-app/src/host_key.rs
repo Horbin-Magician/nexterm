@@ -31,11 +31,18 @@ impl Tab {
             .items_center()
             .justify_center()
             .gap(px(12.));
+        if let Some(round) = &self.challenge {
+            return center.child(self.challenge_view(round, cx));
+        }
         let Some(key) = &self.pending_host else {
             return center
                 .text_color(rgb(SUBTLE))
                 .child(icon("lock", ACCENT, 22.))
-                .child("正在建立 SSH 连接…");
+                .child(if self.local.is_some() {
+                    "正在启动本地终端…"
+                } else {
+                    "正在建立 SSH 连接…"
+                });
         };
         let generation = self.generation;
         let endpoint = endpoint::address(&self.target.profile.user, &key.host, key.port);
