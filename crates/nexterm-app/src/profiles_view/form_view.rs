@@ -127,6 +127,8 @@ impl Workspace {
         let dirty = p.modified(cx);
         let (state, color) = if p.busy {
             ("处理中…", MUTED)
+        } else if p.book.network.pending(p.editor.id) {
+            ("导入待核对", AMBER)
         } else if dirty {
             ("未保存", AMBER)
         } else if existing {
@@ -287,7 +289,9 @@ impl Workspace {
                     .text_size(px(metrics::META))
                     .text_color(rgb(SUBTLE))
                     .child(icon("lock", MUTED, metrics::SMALL_ICON))
-                    .child(if !p.editor.method.accepts_secret() {
+                    .child(if p.book.network.pending(p.editor.id) {
+                        "核对目标和认证方式后保存。首次连接须核验主机指纹。"
+                    } else if !p.editor.method.accepts_secret() {
                         "不会保存认证回答或转发本机 Agent。"
                     } else if p.editor.method == Method::Key {
                         "私钥口令仅用于本次连接，保存配置只记录文件路径。"
@@ -324,6 +328,10 @@ impl Workspace {
                         .primary(true)
                         .focused(focused && p.controls.connect)
                         .disabled_when(p.busy, "正在处理会话，请稍候")
+                        .disabled_when(
+                            p.book.network.pending(p.editor.id),
+                            "核对导入的会话后请先保存",
+                        )
                         .on_click(cx.listener(|d, _, w, cx| d.submit(w, cx))),
                     ),
             )

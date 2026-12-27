@@ -1,0 +1,36 @@
+schema_version = 3
+
+[[profiles]]
+id = "5ef34150-29da-4b05-aad6-9676ab154ec5"
+name = "测试主机"
+group = "研发/华东"
+host = "node.example"
+port = 2222
+user = "operator"
+auth = "key"
+
+[[profiles]]
+id = "e5b85f28-b235-4aa2-80ae-452967314875"
+name = "跳板"
+host = "bastion.example"
+port = 22
+user = "test"
+auth = "agent"
+
+[details.5ef34150-29da-4b05-aad6-9676ab154ec5]
+production = true
+favorite = true
+tags = ["业务", "web"]
+notes = "Local note"
+
+[network.groups."研发"]
+timeout = 40
+
+[network.links.5ef34150-29da-4b05-aad6-9676ab154ec5]
+jump = "e5b85f28-b235-4aa2-80ae-452967314875"
+
+[network.imports.5ef34150-29da-4b05-aad6-9676ab154ec5]
+pending = true
+
+[network.imports.e5b85f28-b235-4aa2-80ae-452967314875]
+pending = false

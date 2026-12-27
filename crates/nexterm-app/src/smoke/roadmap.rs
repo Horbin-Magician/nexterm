@@ -1142,3 +1142,83 @@ pub(super) async fn operate(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> 
     )?;
     Ok(())
 }
+
+pub(super) async fn backup(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    use super::until_root;
+    use targets::{Target::Button, click};
+    async fn done(ui: &Desk, cx: &mut Cx, id: &'static str, error: bool) -> Result<()> {
+        click(cx, Button(id)).await?;
+        until_root(ui, cx, id, |d| !d.tool_status().0 && !d.profiles.busy).await?;
+        let result = ui.read_with(cx, |d, _| d.tool_status().1.map(str::to_owned))?;
+        ensure!(result.is_some() == error, "{id}: {result:?}");
+        Ok(())
+    }
+    until_root(ui, cx, "legacy", |d| {
+        !d.profiles.busy && d.profiles.book.entries().len() == 1
+    })
+    .await?;
+    let config = root.join("profiles.toml");
+    let original = fs::read(&config)?;
+    let path = root.join("test.nxb");
+    let path = path.to_str().unwrap();
+    let pass = "test-backup-passphrase";
+    let panel = if cfg!(target_os = "macos") {
+        "cmd-shift-p"
+    } else {
+        "ctrl-shift-p"
+    };
+    press(cx, panel).await?;
+    text(cx, "备份与恢复").await?;
+    press(cx, "enter").await?;
+    capture(cx, out, "export.png").await?;
+    text(cx, path).await?;
+    press(cx, "tab").await?;
+    text(cx, pass).await?;
+    press(cx, "tab").await?;
+    text(cx, pass).await?;
+    done(ui, cx, "backup-go", false).await?;
+    ensure!(Path::new(path).is_file());
+    for i in 0..3 {
+        click(cx, Button("backup-open")).await?;
+        text(cx, path).await?;
+        press(cx, "tab").await?;
+        text(cx, if i == 0 { "wrong-passphrase" } else { pass }).await?;
+        done(ui, cx, "backup-go", i == 0).await?;
+        ensure!(fs::read(&config)? == original);
+        if i == 0 {
+            continue;
+        }
+        click(cx, Button("backup-rename")).await?;
+        capture(cx, out, "conflict.png").await?;
+        done(ui, cx, "backup-check", false).await?;
+        ensure!(fs::read(&config)? == original);
+        if i == 1 {
+            press(cx, "escape").await?;
+            ensure!(fs::read(&config)? == original);
+            press(cx, panel).await?;
+            text(cx, "备份与恢复").await?;
+            press(cx, "enter").await?;
+        }
+    }
+    done(ui, cx, "backup-confirm", false).await?;
+    ensure!(ui.read_with(cx, |d, _| {
+        let book = &d.profiles.book;
+        book.entries().len() == 2
+            && book.network.pending(book.entries()[1].id)
+            && book.entries()[1].name == "测试主机 (2)"
+            && d.tabs.is_empty()
+    })?);
+    done(ui, cx, "backup-local", false).await?;
+    done(ui, cx, "backup-inspect", false).await?;
+    capture(cx, out, "rollback.png").await?;
+    done(ui, cx, "backup-rollback", false).await?;
+    ensure!(fs::read(&config)? == original);
+    press(cx, "escape").await?;
+    ensure!(ui.read_with(cx, |d, _| d.tabs.is_empty()
+        && d.profiles.book.entries().len() == 1)?);
+    fs::write(
+        root.join("m11-backup.passed"),
+        "M11 encrypted export, bad secret, cancel, rename and exact M4 rollback with no login",
+    )?;
+    Ok(())
+}

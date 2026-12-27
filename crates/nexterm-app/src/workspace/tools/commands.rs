@@ -45,6 +45,7 @@ enum Delivery {
 #[derive(Clone, Copy)]
 enum Choice {
     New,
+    Backup,
     Operations,
     Shortcuts,
     Log,
@@ -232,6 +233,7 @@ impl Editor {
             (Choice::Profiles, "会话管理", ""),
             (Choice::Shortcuts, "自定义快捷键", "冲突检测 · 还原"),
             (Choice::Settings, "终端设置", ","),
+            (Choice::Backup, "备份与恢复", "加密导出 · 导入 · 本机回退"),
         ] {
             if self.original.is_none()
                 && matches!(choice, Choice::History | Choice::Log | Choice::Files)
@@ -432,6 +434,7 @@ impl Workspace {
                     Choice::Queue => self.toggle_queue(w, cx),
                     Choice::Shortcuts => self.open_bindings(w, cx),
                     Choice::Settings => self.open_settings(w, cx),
+                    Choice::Backup => self.open_backup(w, cx),
                     _ => {}
                 }
             }

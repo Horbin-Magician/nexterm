@@ -1,5 +1,6 @@
 //! Window-owned tools. While a panel is open its text fields and actions are
 //! local. Losing focus disarms PTY input and discards any pending paste.
+mod backup;
 mod commands;
 mod connections;
 mod layouts;
@@ -12,6 +13,7 @@ use gpui::{prelude::*, *};
 use nexterm_session::settings::Preferences;
 
 pub(super) enum Tool {
+    Backup(Box<backup::Editor>),
     Operations(Box<super::operations::Editor>),
     Bindings(super::bindings::Editor),
     Commands(Box<commands::Editor>),
@@ -156,7 +158,10 @@ impl Workspace {
             }
         } else if key == "enter" && (modifiers.control || modifiers.platform) && !event.is_held {
             match self.tool {
-                Some(Tool::Operations(_)) | Some(Tool::Commands(_)) | Some(Tool::Files { .. }) => {
+                Some(Tool::Backup(_))
+                | Some(Tool::Operations(_))
+                | Some(Tool::Commands(_))
+                | Some(Tool::Files { .. }) => {
                     return;
                 }
                 Some(Tool::Bindings(_)) => self.save_bindings(w, cx),
@@ -177,6 +182,7 @@ impl Workspace {
 
     pub(super) fn tool_view(&self, tool: &Tool, window: &Window, cx: &Context<Self>) -> Div {
         let body = match tool {
+            Tool::Backup(e) => self.backup_view(e, window, cx),
             Tool::Operations(e) => self.ops_view(e, window, cx),
             Tool::Commands(editor) => self.command_view(editor, window, cx),
             Tool::Files { panel, .. } => div()
@@ -253,5 +259,12 @@ impl Workspace {
         })
         .detach();
         cx.notify();
+    }
+}
+
+#[cfg(feature = "ui-smoke")]
+impl Workspace {
+    pub(crate) fn tool_status(&self) -> (bool, Option<&str>) {
+        (self.tool_busy, self.tool_error.as_deref())
     }
 }

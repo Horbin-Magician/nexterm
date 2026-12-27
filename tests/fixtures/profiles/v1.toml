@@ -1,0 +1,11 @@
+# Fixed M4 sample. Keep comments and layout on rollback.
+schema_version = 1
+
+[[profiles]]
+id = "5ef34150-29da-4b05-aad6-9676ab154ec5"
+name = "测试主机"
+group = "研发/华东"
+host = "node.example"
+port = 2222
+user = "operator"
+auth = "password"

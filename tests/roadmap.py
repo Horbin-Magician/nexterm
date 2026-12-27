@@ -22,6 +22,9 @@ async def check(args):
             if args.suite == "m10":
                 (root / "second").mkdir()
                 await stack.enter_async_context(fixture(root / "second"))
+            if args.suite == "m11-backup":
+                legacy = (PROJECT / "tests/fixtures/profiles/v1.toml").read_bytes()
+                (root / "profiles.toml").write_bytes(legacy)
             if args.suite == "m6":
                 (root / "moving.bin").write_bytes(b"M" * (16 * 1024 * 1024))
             if args.suite == "m7":
@@ -75,6 +78,17 @@ Host lab
                 assert (remote / "报告 2026" / "日志" / "记录.log").read_text(encoding="utf-8") == "测试"
                 assert not list(root.rglob("*.part"))
                 assert "unexpected-input" not in (root / "events").read_text()
+            if args.suite == "m11-backup":
+                assert (root / "profiles.toml").read_bytes() == legacy
+                copies = list(root.glob("profiles.before-*.bak"))
+                assert len(copies) == 2
+                assert any(f.read_bytes() == legacy for f in copies)
+                restored = next(f for f in copies if f.read_bytes() != legacy)
+                assert len(tomllib.loads(restored.read_text(encoding="utf-8"))["profiles"]) == 2
+                assert b"node.example" not in (root / "test.nxb").read_bytes()
+                for f in [*root.glob("*.toml"), *copies, root / "test.nxb"]:
+                    assert b"test-backup-passphrase" not in f.read_bytes()
+                assert not (root / "events").exists()
             if args.suite == "m5":
                 prefs = (root / "preferences.toml").read_bytes()
                 assert tomllib.loads(prefs.decode())["settings"]["terminal"]["size"] == 17
@@ -159,6 +173,7 @@ if __name__ == "__main__":
         "m5", "m6", "m7", "m7-mfa", "m7-retry", "m7-config", "m7-lock",
         "m8-resume", "m8-manage", "m9", "m9-startup",
         "m10",
+        "m11-backup",
     ])
     parser.add_argument("--release", action="store_true")
     options = parser.parse_args()

@@ -216,3 +216,40 @@ fn concurrent_change_failed_backup_and_unknown_versions_leave_original_untouched
     });
     assert!(Import::new(&local, cyclic).is_err());
 }
+
+#[test]
+fn frozen_profile_fixtures_load_without_writes_or_losing_dependencies() {
+    for (version, fixture) in [
+        (
+            1,
+            include_str!("../../../../../tests/fixtures/profiles/v1.toml"),
+        ),
+        (
+            2,
+            include_str!("../../../../../tests/fixtures/profiles/v2.toml"),
+        ),
+        (
+            3,
+            include_str!("../../../../../tests/fixtures/profiles/v3.toml"),
+        ),
+    ] {
+        let tmp = tempdir().unwrap();
+        let path = tmp.path().join(FILENAME);
+        fs::write(&path, fixture).unwrap();
+        let book = ProfileBook::load(tmp.path()).unwrap();
+        assert_eq!(book.version, version);
+        let server = &book.entries()[0];
+        assert_eq!(server.name, "测试主机");
+        assert_eq!(book.network.pending(server.id), version == 3);
+        if version >= 2 {
+            let jump = &book.entries()[1];
+            assert_eq!(book.network.links[&server.id].jump, Some(jump.id));
+            assert_eq!(book.network.resolve(server).timeout, Some(40));
+            assert!(book.details(server.id).production);
+            assert_eq!(book.network.plan(&book, server).is_ok(), version == 2);
+        }
+        Archive::from_book(&book).validate().unwrap();
+        assert_eq!(fs::read_to_string(path).unwrap(), fixture);
+        assert!(Rollback::available(tmp.path()).unwrap().is_empty());
+    }
+}

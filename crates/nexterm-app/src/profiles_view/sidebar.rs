@@ -493,6 +493,9 @@ impl Workspace {
                 row()
                     .gap(px(5.))
                     .when(info.production, |s| s.child(production_label()))
+                    .when(self.profiles.book.network.pending(id), |s| {
+                        s.child(div().text_color(rgb(AMBER)).child("待核对"))
+                    })
                     .when(info.pinned, |s| s.child(icon("parent", ACCENT, 12.)))
                     .when(info.favorite, |s| {
                         s.child(div().text_color(rgb(AMBER)).child("★"))

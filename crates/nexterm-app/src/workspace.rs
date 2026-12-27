@@ -273,6 +273,9 @@ impl Workspace {
     }
 
     fn form_login(&self, cx: &mut Context<Self>) -> Result<Login, Issue> {
+        if self.profiles.book.network.pending(self.profiles.editor.id) {
+            return Err(Issue::general("请先核对导入的连接信息、设置认证方式并保存"));
+        }
         let profile = self.profiles.editor.profile(cx)?;
         let file = self
             .directory

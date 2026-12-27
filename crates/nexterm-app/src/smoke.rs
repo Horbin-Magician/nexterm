@@ -40,6 +40,7 @@ pub(super) fn test_directory() -> Option<std::path::PathBuf> {
             | "--m6"
             | "--m7"
             | "--m7-mfa"
+            | "--m11-backup"
             | "--m10"
             | "--m9-startup"
             | "--m9"
@@ -119,6 +120,8 @@ pub fn start(window: &Window, cx: &mut Context<Workspace>) {
             roadmap::startup(&ui, cx, &root, &output).await
         } else if mode == "--m10" {
             roadmap::operate(&ui, cx, &root, &output).await
+        } else if mode == "--m11-backup" {
+            roadmap::backup(&ui, cx, &root, &output).await
         } else if mode == "--m7-mfa" {
             roadmap::mfa(&ui, cx, &root, &output).await
         } else if mode == "--m7" {

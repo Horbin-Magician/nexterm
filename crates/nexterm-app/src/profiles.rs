@@ -115,6 +115,16 @@ impl Editor {
     }
 
     pub fn profile(&self, cx: &App) -> Result<Profile, Issue> {
+        let profile = self.draft(cx)?;
+        if let Err(error) = profile.validate() {
+            return Err(Issue::at(invalid_field(&profile), error));
+        }
+        Ok(profile)
+    }
+
+    // An imported key profile intentionally has no local path. Compare
+    // draft fields before requiring it to become a valid login.
+    fn draft(&self, cx: &App) -> Result<Profile, Issue> {
         let host = self.host.read(cx).text().trim();
         let host = host
             .strip_prefix('[')
@@ -142,9 +152,6 @@ impl Editor {
         };
         if profile.name.is_empty() {
             profile.name = profile.address();
-        }
-        if let Err(error) = profile.validate() {
-            return Err(Issue::at(invalid_field(&profile), error));
         }
         Ok(profile)
     }
@@ -243,7 +250,7 @@ impl Profiles {
     pub fn modified(&self, cx: &App) -> bool {
         let editor = &self.editor;
         if let Some(saved) = self.book.get(editor.id) {
-            return editor.profile(cx).as_ref().ok() != Some(saved);
+            return editor.draft(cx).as_ref().ok() != Some(saved);
         }
         [&editor.name, &editor.group, &editor.host, &editor.user]
             .into_iter()
