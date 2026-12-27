@@ -88,6 +88,7 @@ impl Side {
 
 pub(crate) struct Controls {
     handles: [FocusHandle; AREAS.len()],
+    entered: Option<Area>,
     pub scroll: ScrollHandle,
     pub connect: bool,
     pub manage: Manage,
@@ -103,6 +104,7 @@ impl Controls {
                 cx.focus_handle().tab_index(7 + i as isize).tab_stop(true)
             }),
             scroll: ScrollHandle::new(),
+            entered: None,
             connect: false,
             manage: Manage::Connection,
             retry: false,
@@ -189,27 +191,44 @@ impl Profiles {
             .detach();
         }
         for area in AREAS {
-            cx.on_focus(self.controls.handle(area), w, move |d, _, cx| {
-                let p = &mut d.profiles;
-                match area {
-                    Area::Auth => p.controls.scroll.scroll_to_item(3),
-                    Area::Identity => p.reveal(Slot::Identity),
-                    Area::Actions => p.controls.connect = p.load_error.is_some(),
-                    Area::Manage => {
-                        p.controls.manage = if p.book.get(p.editor.id).is_some() {
-                            Manage::Duplicate
-                        } else {
-                            Manage::Connection
-                        };
-                    }
-                    Area::Sidebar => p.controls.side = Side::New,
-                    Area::Return => p.controls.retry = false,
-                    Area::Groups => p.reveal_group(cx),
-                }
+            let handle = self.controls.handle(area);
+            cx.on_focus(handle, w, |d, w, cx| {
+                d.profiles.enter_control(w, cx);
                 cx.notify();
             })
             .detach();
+            cx.on_blur(handle, w, |d, w, cx| {
+                d.profiles.enter_control(w, cx);
+            })
+            .detach();
         }
+    }
+
+    // GPUI changes the focused handle immediately, but focus callbacks run
+    // after drawing. Tab followed by a quick arrow or Enter must work before
+    // that draw, and the later callback must not reset the user's choice.
+    fn enter_control(&mut self, w: &Window, cx: &App) -> Option<Area> {
+        let area = self.controls.active(w);
+        if self.controls.entered == area {
+            return area;
+        }
+        self.controls.entered = area;
+        match area? {
+            Area::Auth => self.controls.scroll.scroll_to_item(3),
+            Area::Identity => self.reveal(Slot::Identity),
+            Area::Actions => self.controls.connect = self.load_error.is_some(),
+            Area::Manage => {
+                self.controls.manage = if self.book.get(self.editor.id).is_some() {
+                    Manage::Duplicate
+                } else {
+                    Manage::Connection
+                };
+            }
+            Area::Sidebar => self.controls.side = Side::New,
+            Area::Return => self.controls.retry = false,
+            Area::Groups => self.reveal_group(cx),
+        }
+        area
     }
 
     pub(super) fn reveal(&self, slot: Slot) {
@@ -309,7 +328,7 @@ impl Workspace {
             return false;
         }
         let p = &mut self.profiles;
-        let Some(area) = p.controls.active(w) else {
+        let Some(area) = p.enter_control(w, cx) else {
             return false;
         };
         if key == "tab" {
@@ -318,6 +337,7 @@ impl Workspace {
             } else {
                 w.focus_next(cx)
             }
+            p.enter_control(w, cx);
             return true;
         }
         let next = match key {

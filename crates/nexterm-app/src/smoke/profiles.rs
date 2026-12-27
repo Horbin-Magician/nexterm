@@ -160,8 +160,19 @@ async fn setup(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path, demo: bool) -> R
                     "failed to focus {area:?}"
                 );
             }
-            press(cx, "left").await?;
+            // A user can press the next key before the compositor delivers
+            // focus callbacks. Exercise that path without a timer between keys.
+            ensure!(
+                ui.read_with(cx, |d, _| d.profiles.controls.manage == Manage::Duplicate)?,
+                "manage should start on Duplicate immediately"
+            );
+            super::composition_key(cx, "left")?;
             ensure!(ui.read_with(cx, |d, _| d.profiles.controls.manage == Manage::Connection)?);
+            settle(cx).await;
+            ensure!(
+                ui.read_with(cx, |d, _| d.profiles.controls.manage == Manage::Connection)?,
+                "focus callback reset the selected action"
+            );
             press(cx, "tab").await?;
             for expected in [
                 Side::New,
