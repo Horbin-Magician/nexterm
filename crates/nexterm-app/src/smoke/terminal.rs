@@ -248,6 +248,74 @@ fn row_with(ui: &Ui, cx: &mut Cx, label: &str) -> Result<usize> {
     .ok_or_else(|| anyhow::anyhow!("missing row {label}"))
 }
 
+// Exercise GPUI layout and composition across fractional backing scales on
+// an existing surface. This does not change the OS display or simulate its IME.
+async fn scale_preedit(ui: &Ui, cx: &mut Cx, end: usize, report: &Path) -> Result<()> {
+    use std::fmt::Write as _;
+    let native = cx.update(|w, _| w.scale_factor())?;
+    let mut data = String::from(
+        "native_scale\tgpui_scale\tcols\trows\tleft\tright\tcaret_x\tcaret_y\tutf16\n",
+    );
+    // Keep the rendered area within the native backing surface. Restore the
+    // actual scale before the next real event, including on one-to-one screens.
+    for scale in [1., 1.25, 1.5, 2.]
+        .into_iter()
+        .filter(|s| *s < native)
+        .chain([native])
+    {
+        ui.update_in(cx, |app, w, cx| {
+            app.surface.painted = None;
+            w.set_scale_factor(scale);
+            cx.notify();
+        })?;
+        until(ui, cx, "composition at requested scale", |t| {
+            t.surface
+                .painted
+                .as_ref()
+                .is_some_and(|(f, _)| t.surface.size == Some(f.size))
+        })
+        .await?;
+        ui.update_in(cx, |app, w, cx| -> Result<()> {
+            ensure!(w.scale_factor() == scale && app.focus.is_focused(w));
+            ensure!(app.marked_text_range(w, cx) == Some(0..end));
+            let g = app.surface.grid.unwrap();
+            let bounds = g.bounds;
+            let marked = app.bounds_for_range(0..end, bounds, w, cx).unwrap();
+            ensure!(
+                marked.size.width > px(1.),
+                "preedit was not shaped at {scale}"
+            );
+            let caret = app.bounds_for_range(end..end, bounds, w, cx).unwrap();
+            ensure!(
+                caret.left() >= bounds.left()
+                    && caret.right() <= bounds.right()
+                    && caret.top() >= bounds.top()
+                    && caret.bottom() <= bounds.bottom() + px(1.),
+                "IME caret {caret:?} outside {bounds:?} at {scale}"
+            );
+            let snap = |p: Pixels| px((p.as_f32() * scale).round() / scale);
+            let hit = point(snap(caret.left()), snap(caret.top()));
+            ensure!(
+                app.character_index_for_point(hit, w, cx) == Some(end),
+                "composition hit changed after device rounding at {scale}"
+            );
+            writeln!(
+                data,
+                "{native}\t{scale}\t{}\t{}\t{}\t{}\t{}\t{}\t{end}",
+                g.size.cols(),
+                g.size.rows(),
+                bounds.left().as_f32(),
+                bounds.right().as_f32(),
+                caret.left().as_f32(),
+                caret.top().as_f32()
+            )?;
+            Ok(())
+        })??;
+    }
+    fs::write(report, data)?;
+    Ok(())
+}
+
 async fn compose(ui: &Ui, cx: &mut Cx, out: &Path, file: &str) -> Result<()> {
     settle(cx).await;
     let previous = ui.read_with(cx, |app, _| app.frame.as_ref().unwrap().text())?;
@@ -268,6 +336,7 @@ async fn compose(ui: &Ui, cx: &mut Cx, out: &Path, file: &str) -> Result<()> {
         Ok::<_, anyhow::Error>(())
     })??;
     capture(cx, out, file).await?;
+    scale_preedit(ui, cx, 6, &out.join("ime-commit.tsv")).await?;
     let mac = cfg!(target_os = "macos");
     for key in [
         "menu",
@@ -407,6 +476,7 @@ async fn local(ui: &Ui, cx: &mut Cx, out: &Path) -> Result<String> {
         app.replace_and_mark_text_in_range(None, &long, None, w, cx)
     })?;
     settle(cx).await;
+    scale_preedit(ui, cx, end, &out.join("ime-last-column.tsv")).await?;
     ui.update_in(cx, |app, w, cx| {
         let rect = grid1.bounds;
         let caret = app.bounds_for_range(end..end, rect, w, cx).unwrap();
