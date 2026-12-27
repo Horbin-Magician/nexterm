@@ -62,3 +62,18 @@ Windows [Q08](windows-server/87ccea2/q08/summary.txt) 的 10 GiB 和 1 GiB 峰�
 Mac 空历史组第 10 轮首次滚动时，RSS 增加超过 10 MB，从那时到第 72 轮净增 1,196,032 字节。预填组第 10 轮没有同量级跳升，初始占用比空历史组更高。Windows 的工作集在过程中大幅收缩，降幅不等同于应用主动释放的堆空间。上述区间均不足 72 小时。
 
 [Windows 桌面](windows-server/0d59485/results.tsv)与[Mac 桌面](macos-arm64/0d59485/results.tsv)均为 32/32。两轮 Q08 客户端峰值差分别为 [−0.191 MiB](windows-server/0d59485/q08/summary.txt)和 [+7.547 MiB](macos-arm64/0d59485/q08/summary.txt)。[Windows 10 GiB](windows-server/0d59485/q08/10GiB/file-large.txt)使用稀疏源和服务端，[Mac 10 GiB](macos-arm64/0d59485/q08/10GiB/file-large.txt)使用普通文件，测试服务双向限速 64 MiB/s。完整传输字节数与三端摘要均已核验。
+
+## 99335cd 的窗口激活对照
+
+[Windows Server](https://github.com/Horbin-Magician/nexterm/actions/runs/52177068521/job/161351447033) 和 [Mac](https://github.com/Horbin-Magician/nexterm/actions/runs/52177068521/job/161351447038) 各用同一份 Release 测试程序先在后台测量，再用前台窗口重复。记录窗口在滚动起止时是否激活，仅统计 30 秒内不同的实际绘制位置。每行链接均含输入与帧统计、100 次键盘回显和输出负载结果。
+
+| 平台与状态 | 键盘 P95 | 已投递 / 已生成 | 已投递输入的生成间隔 P95 | 不同绘制位置 | 平均 FPS | 最长间隔 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Windows 后台](windows-server/99335cd/quality/background/) | 2.162 ms | 3,721 / 3,750 | 8.401 ms | 1,618 | 53.93 | 48.15 ms |
+| [Windows 前台](windows-server/99335cd/quality/foreground/) | 2.269 ms | 3,750 / 3,750 | 8.336 ms | 1,684 | 56.13 | 47.29 ms |
+| [Mac 后台](macos-arm64/99335cd/quality/background/) | 1.384 ms | 671 / 673 | 73.425 ms | 646 | 21.53 | 87.53 ms |
+| [Mac 前台](macos-arm64/99335cd/quality/foreground/) | 1.283 ms | 688 / 690 | 72.682 ms | 646 | 21.53 | 87.18 ms |
+
+两台均未达到 60 FPS。Mac 生成的输入每秒约 23 次，切至前台未消除这个限制。测试线程原定每 8 ms 产生一次输入，延误后不会补发。上述测试不能测出高刷新率屏幕的滚动上限。两端各两轮输出都读回了以 119999 结束的连续序列。
+
+[Windows 32/32](windows-server/99335cd/results.tsv) 和 [Mac 32/32](macos-arm64/99335cd/results.tsv)。[Windows](windows-server/99335cd/q08/summary.txt) 和 [Mac](macos-arm64/99335cd/q08/summary.txt) 10 GiB 相对 1 GiB 常驻内存峰值变化分别为 −2.590、+6.156 MiB。两端三份摘要相同。[Windows 1 GiB](windows-server/99335cd/q08/1GiB/file-large.txt) 下载期间的回环回显 P95 达到 175.6 ms，最大 618.0 ms。[同机 10 GiB](windows-server/99335cd/q08/10GiB/file-large.txt) 为 50.8 ms。Windows 源文件和服务端使用稀疏文件。[Mac 1 GiB](macos-arm64/99335cd/q08/1GiB/file-large.txt) 和 [10 GiB](macos-arm64/99335cd/q08/10GiB/file-large.txt) 使用普通文件，服务端限速 64 MiB/s。Q04 的双上传回环回显 P95 为 [Windows 34.1 ms](windows-server/99335cd/m4/tabs-bench.txt)、[Mac 30.4 ms](macos-arm64/99335cd/m4/tabs-bench.txt)，物理局域网待验。
