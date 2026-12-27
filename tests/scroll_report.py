@@ -16,9 +16,19 @@ def trace(directory):
         with (directory / filename).open(encoding="utf-8") as f:
             return list(csv.DictReader(f, delimiter="\t"))
 
-    ticks = [float(i["dispatched_ms"]) for i in rows("wheel.tsv")]
-    if not ticks or ticks != sorted(ticks):
+    wheel = rows("wheel.tsv")
+    ticks = [float(i["dispatched_ms"]) for i in wheel]
+    accepted = [float(i["generated_ms"]) for i in wheel]
+    if not ticks or ticks != sorted(ticks) or accepted != sorted(accepted):
         raise ValueError("missing or unordered wheel events")
+    if not all(0 <= first <= sent <= 30_000 for first, sent in zip(accepted, ticks)):
+        raise ValueError("wheel time outside the sample")
+    # The source can drop ticks while the previous event is pending. These
+    # are creation times of dispatched ticks, not a count of every timer wake.
+    spacing = [b - a for a, b in zip(accepted, accepted[1:])]
+    state = directory / "scroll.txt"
+    flags = dict(s.split("=", 1) for s in state.read_text(encoding="utf-8").split()
+                 if s.startswith("active_")) if state.exists() else {}
 
     def measure(filename):
         steps, times = [], []
@@ -30,6 +40,8 @@ def trace(directory):
                 raise ValueError(f"unexpected mapping to wheel events in {filename}")
             steps.append(step)
             times.append(when)
+        if not steps:
+            raise ValueError(f"missing events in {filename}")
         # Cover all dispatched events whose position was reached within the
         # interval, including intermediate offsets coalesced into the next one.
         waits = [times[bisect.bisect_left(steps, i)] - sent
@@ -44,7 +56,11 @@ def trace(directory):
     return {
         "sample": directory.name,
         "commit": (directory / "build.txt").read_text(encoding="utf-8").split()[0],
+        "active_start": flags.get("active_start", ""),
+        "active_end": flags.get("active_end", ""),
         "dispatched": len(ticks),
+        "accepted_gap_p95_ms": p95(spacing) if spacing else "",
+        "dispatch_wait_p95_ms": p95([sent - first for first, sent in zip(accepted, ticks)]),
         "received": len(received),
         "paints": len(frames),
         "reached": len(to_paint),

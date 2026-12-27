@@ -137,6 +137,14 @@ jobs:
         id: desktop_metrics
         timeout-minutes: 15
         run: python tests/quality.py --prebuilt startup echo output
+      - name: Repeat echo and scrolling with a foreground window on the disposable desktop
+        if: runner.environment == 'github-hosted'
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          unset NEXTERM_SMOKE_BACKGROUND
+          python tests/quality.py --prebuilt echo output
+          python tests/scroll_report.py target/quality/*
       - name: Exercise the native desktop with disposable local SSH servers
         if: "!cancelled() && steps.desktop_metrics.outcome != 'skipped'"
         timeout-minutes: 45

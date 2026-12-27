@@ -114,6 +114,7 @@ pub(super) async fn echo(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Res
                 .is_some_and(|(frame, _)| frame.text().contains("probe-ready"))
     })
     .await?;
+    let active_start = cx.update(|w, _| w.is_window_active())?;
     let mut data = String::from("sample\tms\n");
     let mut latencies = Vec::with_capacity(100);
     for i in 0..100 {
@@ -139,6 +140,7 @@ pub(super) async fn echo(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Res
         writeln!(data, "{i}\t{elapsed:.3}")?;
         latencies.push(elapsed);
     }
+    let active_end = cx.update(|w, _| w.is_window_active())?;
     fs::write(out.join("echo.tsv"), data)?;
     latencies.sort_by(f64::total_cmp);
     press(cx, "q").await?;
@@ -146,7 +148,7 @@ pub(super) async fn echo(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Res
     fs::write(
         root.join("echo.passed"),
         format!(
-            "Q03 native PTY echo n=100 p50={:.3}ms p95={:.3}ms max={:.3}ms pass={}",
+            "Q03 native PTY echo n=100 p50={:.3}ms p95={:.3}ms max={:.3}ms pass={} active_start={active_start} active_end={active_end}",
             latencies[49],
             latencies[94],
             latencies[99],
@@ -204,6 +206,7 @@ async fn scrolling(ui: &Desk, tab: &Ui, cx: &mut Cx, out: &Path) -> Result<Strin
     // Keep the input clock independent of the foreground executor and
     // compositor. One waiting tick at most, never replay a delayed burst.
     let (tx, mut rx) = tokio::sync::mpsc::channel::<Instant>(1);
+    let active_start = cx.update(|w, _| w.is_window_active())?;
     fs::write(out.join("scroll-start"), [])?;
     let begin = Instant::now();
     let duration = Duration::from_secs(30);
@@ -238,6 +241,7 @@ async fn scrolling(ui: &Desk, tab: &Ui, cx: &mut Cx, out: &Path) -> Result<Strin
         events.push((tick, sent));
     }
     let produced = source.await?;
+    let active_end = cx.update(|w, _| w.is_window_active())?;
     let trace = tab.update_in(cx, |t, _, _| t.surface.scroll_trace.take().unwrap())?;
     let delivered = events.len();
     let mut inputs = String::from("generated_ms\tdispatched_ms\n");
@@ -256,7 +260,7 @@ async fn scrolling(ui: &Desk, tab: &Ui, cx: &mut Cx, out: &Path) -> Result<Strin
         trace_positions(&out.join("scroll.tsv"), begin, duration, trace.painted)?;
     ensure!(count > 0 && received > 0, "no scroll frames");
     Ok(format!(
-        "Q03 scroll frames={count} seconds=30 fps={:.2} longest={:.2}ms pass={} wheel_inputs={delivered}/{produced} received={received} longest_receive_gap={:.2}ms",
+        "Q03 scroll frames={count} seconds=30 fps={:.2} longest={:.2}ms pass={} wheel_inputs={delivered}/{produced} received={received} longest_receive_gap={:.2}ms active_start={active_start} active_end={active_end}",
         count as f64 / 30.,
         max_gap.as_secs_f64() * 1000.,
         count >= 1800,

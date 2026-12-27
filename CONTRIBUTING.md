@@ -60,7 +60,7 @@ python packaging/build.py
 
 各平台写入 `dist`，包含 ZIP、MSI 或 DMG 及清单。把同一次提交的两套产物放在一个干净的 `dist`，运行 `python packaging/verify.py` 校验版本、架构、锁文件摘要、实际文件及 ZIP 内容，生成 `SHA256SUMS`。本机默认只验证包内容与程序版本。真实安装、卸载和故障模拟仅在专用 GitHub 托管环境运行。
 
-推送到 `main` 和发布标签时，两平台会对已校验的 ZIP 再执行一次独立的桌面作业。发布作业需要汇总校验与两端窗口测试都成功。分支构建与 Pull Request 不创建 Release。维护者可在 Actions 手动启用 `desktop_metrics` 运行桌面与性能检查，或在分支推送的最后一条提交信息加入 `[desktop-metrics]`。同时加 `[desktop-soak]` 会运行两组各 72 轮、间隔 20 秒的加速回收测试。第二组用 `--warm-history` 预先填入滚动历史以比较缓存占用。两者均不满足 72 小时验收条件。仅推送形如 `vX.Y.Z` 且匹配项目版本的发布标签才进入发布流程。发布说明位于 `docs/releases/vX.Y.Z.md`。
+推送到 `main` 和发布标签时，两平台会对已校验的 ZIP 再执行一次独立的桌面作业。发布作业需要汇总校验与两端窗口测试都成功。分支构建与 Pull Request 不创建 Release。维护者可在 Actions 手动启用 `desktop_metrics` 运行桌面与性能检查，或在分支推送的最后一条提交信息加入 `[desktop-metrics]`。托管桌面用同一个程序先在后台测启动、空闲、回显和滚动，再请求窗口进入前台复测回显和滚动。`build.txt` 说明请求的模式，`echo.txt` 和 `scroll.txt` 的 `active_start`、`active_end` 记录测量开始和结束时的实际激活状态。滚动报告列出成功投递的滚轮事件生成间隔和等待投递的耗时。两组样本分别保留。同时加 `[desktop-soak]` 会运行两组各 72 轮、间隔 20 秒的加速回收测试。第二组用 `--warm-history` 预先填入滚动历史以比较缓存占用。两者均不满足 72 小时验收条件。仅推送形如 `vX.Y.Z` 且匹配项目版本的发布标签才进入发布流程。发布说明位于 `docs/releases/vX.Y.Z.md`。
 
 [发布脚本](packaging/publish.py)先检查远端标签与构建提交，再创建 [GitHub 草稿](https://cli.github.com/manual/gh_release_create)。公开前比对每个[附件](https://docs.github.com/en/rest/releases/assets)的状态、名称、大小和 SHA-256，重新下载校验，并复核提交和附件列表。可用 `python tests/release_publish.py` 在本地离线检查发布和恢复行为。
 

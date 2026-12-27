@@ -108,8 +108,10 @@ def prepare(prebuilt=False):
     shutil.copy2(target / "release" / "examples" / probe, output / probe)
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=PROJECT, text=True).strip()
     dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=PROJECT))
+    focus = "background" if "NEXTERM_SMOKE_BACKGROUND" in os.environ else "foreground"
     meta = (f"{revision} dirty={dirty} release ui-smoke\n{platform.platform()} {platform.machine()}\n"
-            f"binary sha256 {sha256(binary.read_bytes()).hexdigest()}\n")
+            f"binary sha256 {sha256(binary.read_bytes()).hexdigest()}\n"
+            f"requested window mode {focus}\n")
     (output / "build.txt").write_text(meta, encoding="utf-8")
     print(output, meta, flush=True)
     return binary, output
