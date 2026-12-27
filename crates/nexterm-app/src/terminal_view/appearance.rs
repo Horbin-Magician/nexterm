@@ -153,9 +153,7 @@ impl Tab {
         }
         self.surface.face = Some(face);
         self.surface.markers = style
-            .keywords
-            .iter()
-            .flatten()
+            .active_keywords()
             .filter_map(|s| Pattern::new(s, false, false).ok())
             .collect();
         self.surface.blink = None;

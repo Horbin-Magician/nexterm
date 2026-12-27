@@ -87,8 +87,20 @@ pub(super) async fn terminal(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) ->
     press(cx, "tab").await?;
     text(cx, "17").await?;
     capture(cx, out, "preferences.png").await?;
+    for _ in 0..4 {
+        press(cx, "tab").await?;
+    }
+    text(cx, "later").await?;
+    press(cx, "pagedown").await?;
+    targets::click(cx, targets::Target::Button("style-keyword")).await?;
+    capture(cx, out, "muted.png").await?;
     press(cx, if mac { "cmd-enter" } else { "ctrl-enter" }).await?;
-    until(tab, cx, "M5 apply", |t| t.surface.style.size == Some(17)).await?;
+    until(tab, cx, "M5 apply", |t| {
+        t.surface.style.size == Some(17)
+            && t.surface.style.muted_keywords.contains("later")
+            && t.surface.style.active_keywords().next().is_none()
+    })
+    .await?;
     text(cx, "exit").await?;
     press(cx, "enter").await?;
     until(tab, cx, "offline", |t| t.phase == Phase::Closed).await?;

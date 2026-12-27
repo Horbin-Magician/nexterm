@@ -153,6 +153,9 @@ pub struct Appearance {
     pub encoding: Option<Encoding>,
     pub highlights: Option<bool>,
     pub keywords: Option<Vec<String>>,
+    /// Disabled entries belong to the same scope as their keyword list.
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub muted_keywords: std::collections::BTreeSet<String>,
 }
 
 impl Appearance {
@@ -183,6 +186,13 @@ impl Appearance {
             self.foreground.unwrap_or(0) <= 0xffffff && self.background.unwrap_or(0) <= 0xffffff,
             i18n::t("请输入六位十六进制颜色")
         );
+        ensure!(
+            self.muted_keywords.iter().all(|word| self
+                .keywords
+                .as_ref()
+                .is_some_and(|words| words.contains(word))),
+            i18n::t("已停用的关键词不在当前列表中")
+        );
         if let Some(words) = &self.keywords {
             ensure!(
                 words.len() <= 24
@@ -195,7 +205,17 @@ impl Appearance {
         Ok(())
     }
 
+    pub fn active_keywords(&self) -> impl Iterator<Item = &String> {
+        self.keywords
+            .iter()
+            .flatten()
+            .filter(|word| !self.muted_keywords.contains(*word))
+    }
+
     pub fn inherit(&mut self, parent: &Appearance) {
+        if self.keywords.is_none() {
+            self.muted_keywords.clone_from(&parent.muted_keywords);
+        }
         macro_rules! fill {
             ($($key:ident),*) => {$(if self.$key.is_none() { self.$key = parent.$key.clone(); })*};
         }
@@ -285,6 +305,38 @@ mod tests {
         assert!(Store::<Preferences>::load(d.path()).is_err());
         assert!(saved.save(d.path(), Preferences::default()).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), newer);
+    }
+
+    #[test]
+    fn disabled_keywords_follow_the_list_but_never_mask_a_local_override() {
+        let global = Appearance {
+            keywords: Some(vec!["slow".into(), "断开".into()]),
+            muted_keywords: ["slow".to_owned()].into_iter().collect(),
+            ..Default::default()
+        };
+        let d = tempfile::tempdir().unwrap();
+        Store::<Preferences>::load(d.path())
+            .unwrap()
+            .save(
+                d.path(),
+                Preferences {
+                    terminal: global.clone(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let mut inherited = Appearance::default();
+        inherited.inherit(&Store::<Preferences>::load(d.path()).unwrap().data.terminal);
+        assert_eq!(inherited, global);
+        assert_eq!(inherited.active_keywords().collect::<Vec<_>>(), ["断开"]);
+        let mut child = Appearance {
+            keywords: Some(vec!["slow".into()]),
+            ..Default::default()
+        };
+        child.inherit(&global);
+        assert_eq!(child.active_keywords().collect::<Vec<_>>(), ["slow"]);
+        child.muted_keywords.insert("orphan".into());
+        assert!(child.validate().is_err());
     }
 
     #[test]

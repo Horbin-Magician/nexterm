@@ -101,7 +101,7 @@ impl Editor {
     }
 
     fn style(&self, cx: &App) -> Result<Appearance> {
-        let style = Appearance {
+        let mut style = Appearance {
             font: optional(&self.font, cx),
             fallback: optional(&self.fallback, cx),
             size: number(&self.size, cx)?,
@@ -119,6 +119,12 @@ impl Editor {
             }),
             ..self.draft.clone()
         };
+        style.muted_keywords.retain(|word| {
+            style
+                .keywords
+                .as_ref()
+                .is_some_and(|words| words.contains(word))
+        });
         style.validate()?;
         Ok(style)
     }
@@ -276,6 +282,11 @@ impl Workspace {
             });
         let field = |name, f| form::labeled(name, f, false, w, cx).flex_1().min_w_0();
         let style = e.style(cx);
+        let rules = style
+            .as_ref()
+            .ok()
+            .and_then(|s| s.keywords.clone())
+            .filter(|words| !words.is_empty());
         let preview = match style {
             Ok(s) => {
                 let prefs = e.with(s);
@@ -414,6 +425,31 @@ impl Workspace {
                 i18n::t("高亮词 · 内置 ERROR、WARN 和 IP"),
                 &e.keywords,
             ))
+            .when_some(rules, |s, words| {
+                s.child(row().flex_wrap().flex_shrink_0().gap(px(5.)).children(
+                    words.into_iter().enumerate().map(|(index, word)| {
+                        let on = !d.muted_keywords.contains(&word);
+                        Button::action(
+                            "style-keyword",
+                            if on { i18n::t("开") } else { i18n::t("关") },
+                        )
+                        .compact()
+                        .selected(on)
+                        .build()
+                        .id(("style-keyword", index))
+                        .child(div().max_w(px(170.)).truncate().child(word.clone()))
+                        .tooltip(hint(word.clone()))
+                        .on_click(cx.listener(move |ui, _, _, cx| {
+                            if let Some(Tool::Settings(editor)) = &mut ui.tool {
+                                if !editor.draft.muted_keywords.remove(&word) {
+                                    editor.draft.muted_keywords.insert(word.clone());
+                                }
+                                cx.notify();
+                            }
+                        }))
+                    }),
+                ))
+            })
             .child(self.notification_controls(cx));
         decision::panel(
             "preferences-title",

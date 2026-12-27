@@ -155,6 +155,8 @@ Host lab
             if code or not marker.is_file():
                 raise RuntimeError(f"{args.suite} failed, exit {code}")
             if args.suite == "m5":
+                prefs = tomllib.loads((root / "preferences.toml").read_text())["settings"]["terminal"]
+                assert prefs["keywords"] == prefs["muted_keywords"] == ["later"]
                 assert "unexpected-input" not in (root / "events").read_text().splitlines()
             if args.suite == "m8-manage":
                 events = (root / "events").read_text().splitlines()

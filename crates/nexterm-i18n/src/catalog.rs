@@ -552,6 +552,7 @@ pub(super) static EN: &[(&str, &str)] = &[
     ("已停止", "Stopped"),
     ("已停止广播", "Broadcast stopped"),
     ("已停止重连", "Reconnect stopped"),
+    ("已停用的关键词不在当前列表中", "A disabled keyword is missing from this list."),
     ("已发送 SIGTERM，请刷新进程核对", "SIGTERM sent. Refresh to check."),
     ("已取消", "Cancelled"),
     ("已取消搜索", "Search cancelled"),
