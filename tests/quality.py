@@ -42,13 +42,20 @@ def cpu_seconds(proc):
 def wait_started(proc, root, before):
     ready = root / "started.tsv"
     deadline = time.perf_counter() + 25
-    while not ready.is_file():
-        if proc.poll() is not None:
-            raise RuntimeError(f"client exited before first input, code {proc.returncode}")
-        if time.perf_counter() > deadline:
-            raise TimeoutError("client never accepted first input")
-        time.sleep(.005)
-    received, width, height, scale, tray = ready.read_text().strip().split("\t")
+    while True:
+        try:
+            # On Windows the rename can be visible before the final delete
+            # handle is closed. The timestamp inside is the actual first key.
+            record = ready.read_text(encoding="utf-8")
+            break
+        except (FileNotFoundError, PermissionError) as exc:
+            # The process can exit between the attempted read and poll.
+            if isinstance(exc, FileNotFoundError) and proc.poll() is not None and not ready.is_file():
+                raise RuntimeError(f"client exited before first input, code {proc.returncode}") from exc
+            if time.perf_counter() > deadline:
+                raise TimeoutError("could not read first input timestamp") from exc
+            time.sleep(.005)
+    received, width, height, scale, tray = record.strip().split("\t")
     elapsed = (int(received) - before) / 1e6
     if not 0 < elapsed < 25000:
         raise RuntimeError("clock discontinuity during startup")
