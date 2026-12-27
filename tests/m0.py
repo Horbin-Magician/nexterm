@@ -211,6 +211,13 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
                 with (remote / "race.bin").open("xb") as output:
                     output.write(b"other writer")
             result = super().rename(oldpath, newpath)
+            if (root / "hold-commit-ack").exists():
+                async def wait_for_shutdown():
+                    record("commit-published")
+                    while (root / "hold-commit-ack").exists():
+                        await asyncio.sleep(.05)
+                    return result
+                return wait_for_shutdown()
             if (root / "drop-after-rename").exists():
                 self.connection.abort()
             return result

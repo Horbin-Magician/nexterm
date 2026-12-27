@@ -386,16 +386,20 @@ impl Progress<'_> {
             "临时路径内容不一致，已拒绝提交"
         );
         verify.close().await?;
-        ensure!(
-            still_staged(sftp, &name, &info).await? && !target::remote_exists(sftp, remote).await?,
-            FailureKind::Conflict
-        );
-        self.finalizing(total)?;
-        match sftp.rename(&name, remote).await {
-            Ok(()) => Ok(total),
-            Err(e) if definitive_status(&e) => Err(e).context("服务器拒绝提交，请检查临时文件"),
-            Err(e) => Err(e).context(FailureKind::Unconfirmed),
-        }
+        crate::recovery::publish(async {
+            ensure!(
+                still_staged(sftp, &name, &info).await?
+                    && !target::remote_exists(sftp, remote).await?,
+                FailureKind::Conflict
+            );
+            self.finalizing(total)?;
+            match sftp.rename(&name, remote).await {
+                Ok(()) => Ok(total),
+                Err(e) if definitive_status(&e) => Err(e).context("服务器拒绝提交，请检查临时文件"),
+                Err(e) => Err(e).context(FailureKind::Unconfirmed),
+            }
+        })
+        .await
     }
 
     async fn checked_download(

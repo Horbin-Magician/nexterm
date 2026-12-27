@@ -11,10 +11,11 @@ pub(crate) enum Request {
         port: u16,
         user: String,
     },
+    Safe,
     Invalid,
 }
 
-pub(crate) const HELP: &str = "nexterm [--session NAME_OR_UUID | [--uri] ssh://[USER@]HOST[:PORT]]\n\
+pub(crate) const HELP: &str = "nexterm [--safe-mode | --session NAME_OR_UUID | [--uri] ssh://[USER@]HOST[:PORT]]\n\
      Opens a form for review. No automatic connections or commands.";
 
 pub(crate) fn arguments(values: Vec<OsString>) -> Option<Request> {
@@ -29,6 +30,7 @@ pub(crate) fn arguments(values: Vec<OsString>) -> Option<Request> {
         return Some(Request::Invalid);
     };
     Some(match args.as_slice() {
+        ["--safe-mode"] => Request::Safe,
         ["--session", key]
             if key.len() <= 1024
                 && !key.trim().is_empty()
@@ -50,6 +52,24 @@ pub(crate) fn initial() -> Option<Request> {
             .and_then(|s| arguments(s.lines().map(OsString::from).collect()));
     }
     arguments(std::env::args_os().skip(1).collect())
+}
+
+static SAFE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+pub(crate) fn prepare(initial: &Option<Request>) {
+    use nexterm_session::recovery;
+    if let Some(dir) = crate::workspace::Workspace::config_directory() {
+        recovery::initialize(&dir);
+    }
+    let status = recovery::history();
+    let safe = status.interrupted() || status.unavailable || matches!(initial, Some(Request::Safe));
+    let _ = SAFE.set(safe);
+    if safe {
+        recovery::record(recovery::Code::SafeMode)
+    }
+}
+pub(crate) fn safe_mode() -> bool {
+    SAFE.get().copied().unwrap_or(false)
 }
 
 fn uri_request(input: &str) -> Request {

@@ -208,36 +208,39 @@ impl Progress<'_> {
         let result = async {
             wrote?;
             closed.context("远程文件关闭失败")?;
-            self.ticket.check()?;
-            let current = source.metadata().await?;
-            ensure!(
-                current.len() == total && current.modified().ok() == meta.modified().ok(),
-                "本地源文件在传输期间发生变化"
-            );
-            let handle = opened
-                .as_ref()
-                .map_err(|e| anyhow::anyhow!("无法核对远端临时文件 {e}"))?;
-            ensure!(
-                handle.size == Some(total) && still_staged(sftp, &staging, handle).await?,
-                "远端临时文件缺失或长度不符"
-            );
-            ensure!(
-                !target::remote_exists(sftp, remote).await?,
-                FailureKind::Conflict
-            );
-            self.finalizing(total)?;
-            // v3 RENAME must reject an existing destination. The POSIX rename
-            // extension would clobber it, so it is never used here.
-            match sftp.rename(&staging, remote).await {
-                Ok(()) => Ok(total),
-                Err(e) if definitive_status(&e) => {
-                    if target::remote_exists(sftp, remote).await.unwrap_or(false) {
-                        bail!(FailureKind::Conflict);
+            crate::recovery::publish(async {
+                self.ticket.check()?;
+                let current = source.metadata().await?;
+                ensure!(
+                    current.len() == total && current.modified().ok() == meta.modified().ok(),
+                    "本地源文件在传输期间发生变化"
+                );
+                let handle = opened
+                    .as_ref()
+                    .map_err(|e| anyhow::anyhow!("无法核对远端临时文件 {e}"))?;
+                ensure!(
+                    handle.size == Some(total) && still_staged(sftp, &staging, handle).await?,
+                    "远端临时文件缺失或长度不符"
+                );
+                ensure!(
+                    !target::remote_exists(sftp, remote).await?,
+                    FailureKind::Conflict
+                );
+                self.finalizing(total)?;
+                // v3 RENAME must reject an existing destination. The POSIX rename
+                // extension would clobber it, so it is never used here.
+                match sftp.rename(&staging, remote).await {
+                    Ok(()) => Ok(total),
+                    Err(e) if definitive_status(&e) => {
+                        if target::remote_exists(sftp, remote).await.unwrap_or(false) {
+                            bail!(FailureKind::Conflict);
+                        }
+                        Err(e).context("服务器拒绝提交文件")
                     }
-                    Err(e).context("服务器拒绝提交文件")
+                    Err(e) => Err(e).context(FailureKind::Unconfirmed),
                 }
-                Err(e) => Err(e).context(FailureKind::Unconfirmed),
-            }
+            })
+            .await
         }
         .await;
         if let Err(e) = result {

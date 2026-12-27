@@ -498,6 +498,7 @@ impl Tab {
                 };
                 self.retry_count = 0;
                 self.phase = Phase::Live;
+                nexterm_session::recovery::record(nexterm_session::recovery::Code::Connected);
                 cx.emit(TabEvent::Connected);
                 // A watch update may arrive before the Ready event. Publish only
                 // this attempt's first frame and discard the previous screen.
@@ -575,6 +576,12 @@ impl Tab {
             }
 
             Event::Closed(result) => {
+                use nexterm_session::recovery::{Code, record};
+                record(if result.is_err() {
+                    Code::ConnectionFailed
+                } else {
+                    Code::Disconnected
+                });
                 self.monitor = None;
                 self.offer = None;
                 self.pending_host.take();

@@ -349,86 +349,102 @@ impl Work<'_> {
     }
 
     pub(super) async fn create(&self, path: &Location, folder: bool) -> Result<()> {
-        self.check_parent(path).await?;
-        ensure!(self.stat(path).await?.is_none(), "已有同名项，未覆盖");
-        self.check()?;
-        match path {
-            Location::Local(p) if folder => fs::create_dir(p).await?,
-            Location::Local(p) => {
-                fs::File::create_new(p).await?.sync_all().await?;
+        crate::recovery::publish(async {
+            self.check_parent(path).await?;
+            ensure!(self.stat(path).await?.is_none(), "已有同名项，未覆盖");
+            self.check()?;
+            match path {
+                Location::Local(p) if folder => fs::create_dir(p).await?,
+                Location::Local(p) => {
+                    fs::File::create_new(p).await?.sync_all().await?;
+                }
+                Location::Remote(p) if folder => {
+                    self.sftp.create_dir(p).await.map_err(uncertain)?
+                }
+                Location::Remote(p) => {
+                    let mut attrs = FileAttributes::empty();
+                    attrs.permissions = Some(0o600);
+                    self.sftp
+                        .open_with_flags_and_attributes(
+                            p,
+                            OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
+                            attrs,
+                        )
+                        .await
+                        .map_err(uncertain)?
+                        .close()
+                        .await
+                        .context(crate::FailureKind::Unconfirmed)?;
+                }
             }
-            Location::Remote(p) if folder => self.sftp.create_dir(p).await.map_err(uncertain)?,
-            Location::Remote(p) => {
-                let mut attrs = FileAttributes::empty();
-                attrs.permissions = Some(0o600);
-                self.sftp
-                    .open_with_flags_and_attributes(
-                        p,
-                        OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
-                        attrs,
-                    )
-                    .await
-                    .map_err(uncertain)?
-                    .close()
-                    .await
-                    .context(crate::FailureKind::Unconfirmed)?;
-            }
-        }
-        Ok(())
+            Ok(())
+        })
+        .await
     }
     pub(super) async fn rename(&self, item: &Item, name: &str) -> Result<Location> {
-        self.verify(item).await?;
-        let path = item
-            .path
-            .parent()
-            .context("不可重命名根目录")?
-            .child(name)?;
-        ensure!(self.stat(&path).await?.is_none(), "已有同名项，未覆盖");
-        self.check()?;
-        match (&item.path, &path) {
-            (Location::Local(from), Location::Local(to)) => {
-                let from = from.clone();
-                let to = to.clone();
-                tokio::task::spawn_blocking(move || rename_local(&from, &to)).await??;
+        crate::recovery::publish(async {
+            self.verify(item).await?;
+            let path = item
+                .path
+                .parent()
+                .context("不可重命名根目录")?
+                .child(name)?;
+            ensure!(self.stat(&path).await?.is_none(), "已有同名项，未覆盖");
+            self.check()?;
+            match (&item.path, &path) {
+                (Location::Local(from), Location::Local(to)) => {
+                    let from = from.clone();
+                    let to = to.clone();
+                    tokio::task::spawn_blocking(move || rename_local(&from, &to)).await??;
+                }
+                (Location::Remote(from), Location::Remote(to)) => {
+                    self.sftp.rename(from, to).await.map_err(uncertain)?
+                }
+                _ => bail!("无法跨端重命名"),
             }
-            (Location::Remote(from), Location::Remote(to)) => {
-                self.sftp.rename(from, to).await.map_err(uncertain)?
-            }
-            _ => bail!("无法跨端重命名"),
-        }
-        Ok(path)
+            Ok(path)
+        })
+        .await
     }
     pub(super) async fn delete(&self, item: &Item) -> Result<()> {
-        self.verify(item).await?;
-        let folder = item.kind == EntryKind::Folder;
-        // Directories must be empty. Never run a recursive delete on a user's behalf.
-        match &item.path {
-            Location::Local(p) if folder => fs::remove_dir(p).await?,
-            Location::Local(p) => fs::remove_file(p).await?,
-            Location::Remote(p) if folder => self.sftp.remove_dir(p).await.map_err(uncertain)?,
-            Location::Remote(p) => self.sftp.remove_file(p).await.map_err(uncertain)?,
-        }
-        Ok(())
+        crate::recovery::publish(async {
+            self.verify(item).await?;
+            let folder = item.kind == EntryKind::Folder;
+            // Directories must be empty. Never run a recursive delete on a user's behalf.
+            match &item.path {
+                Location::Local(p) if folder => fs::remove_dir(p).await?,
+                Location::Local(p) => fs::remove_file(p).await?,
+                Location::Remote(p) if folder => {
+                    self.sftp.remove_dir(p).await.map_err(uncertain)?
+                }
+                Location::Remote(p) => self.sftp.remove_file(p).await.map_err(uncertain)?,
+            }
+            Ok(())
+        })
+        .await
     }
     pub(super) async fn change_mode(&self, item: &Item, bits: u32) -> Result<()> {
-        ensure!(bits <= 0o777, "请输入 000–777 的八进制权限");
-        self.verify(item).await?;
-        let Location::Remote(path) = &item.path else {
-            bail!("chmod 仅支持远端条目")
-        };
-        let mut attrs = FileAttributes::empty();
-        attrs.permissions = Some(bits);
-        self.sftp
-            .set_metadata(path, attrs)
-            .await
-            .map_err(uncertain)?;
-        ensure!(
-            self.stat(&item.path)
-                .await?
-                .is_some_and(|m| m.mode == Some(bits)),
-            "服务器未应用指定权限，请刷新核对"
-        );
-        Ok(())
+        crate::recovery::publish(async {
+            ensure!(bits <= 0o777, "请输入 000–777 的八进制权限");
+            self.verify(item).await?;
+            let Location::Remote(path) = &item.path else {
+                bail!("chmod 仅支持远端条目")
+            };
+            let mut attrs = FileAttributes::empty();
+            attrs.permissions = Some(bits);
+            self.sftp
+                .set_metadata(path, attrs)
+                .await
+                .map_err(uncertain)?;
+            ensure!(
+                self.stat(&item.path)
+                    .await?
+                    .is_some_and(|m| m.mode == Some(bits)),
+                "服务器未应用指定权限，请刷新核对"
+            );
+            Ok(())
+        })
+        .await
     }
 }
 

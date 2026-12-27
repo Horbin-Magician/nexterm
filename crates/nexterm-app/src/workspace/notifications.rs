@@ -52,7 +52,9 @@ impl Global for Hub {}
 pub(crate) fn init(cx: &mut App) {
     cx.set_app_identity("io.github.horbin-magician.nexterm", "Nexterm");
     let mut hub = Hub::default();
-    if let Some(dir) = Workspace::config_directory() {
+    if crate::launch::safe_mode() {
+        hub.warning = Some("安全启动期间已暂停通知".into());
+    } else if let Some(dir) = Workspace::config_directory() {
         match Store::<Options>::load(&dir) {
             Ok(config) => hub.config = config,
             Err(err) => hub.warning = Some(err.to_string()),

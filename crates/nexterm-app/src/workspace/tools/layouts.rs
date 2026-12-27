@@ -157,6 +157,7 @@ impl Workspace {
                 match result {
                     Ok(state) => {
                         ui.layouts = state;
+                        ui.track_layout(w, cx);
                         ui.close_tool(w, cx);
                     }
                     Err(err) => ui.tool_error = Some(err.to_string()),

@@ -55,6 +55,7 @@ pub struct Workspace {
     pub(super) layout_error: Option<String>,
     pub(super) primary: bool,
     pending_layout: Option<layout::Layout>,
+    checkpoint: Option<Task<()>>,
     pub(crate) launch: Option<crate::launch::Request>,
     root_focus: FocusHandle,
     tool_focus: FocusHandle,
@@ -66,7 +67,7 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    fn config_directory() -> Option<PathBuf> {
+    pub(crate) fn config_directory() -> Option<PathBuf> {
         #[cfg(feature = "ui-smoke")]
         if let Some(root) = crate::smoke::test_directory() {
             return Some(root);
@@ -107,6 +108,7 @@ impl Workspace {
             unlock: crate::field::Field::new(cx, 1, "解锁口令", "", true),
             unlock_message: None,
             pending_layout: None,
+            checkpoint: None,
             launch: None,
             root_focus: cx.focus_handle(),
             tool_focus: cx.focus_handle().tab_index(1000).tab_stop(false),
@@ -114,8 +116,14 @@ impl Workspace {
             quitting: false,
         };
         view.focus_editor(window, cx);
-        if primary && let Some(dir) = view.directory.as_ref() {
+        if primary
+            && !crate::launch::safe_mode()
+            && let Some(dir) = view.directory.as_ref()
+        {
             crate::manager::load_settings(dir);
+        }
+        if crate::launch::safe_mode() {
+            view.preference_error = Some("安全启动期间暂停使用已保存的终端偏好".into());
         }
         view.sync_profiles(None, window, cx);
         view.refresh_guard(window, cx);

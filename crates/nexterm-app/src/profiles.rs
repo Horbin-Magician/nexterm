@@ -364,6 +364,9 @@ impl Workspace {
     // Only save the final filter when the window closes. The worker is
     // drained during runtime shutdown, independent of the GPUI window.
     pub(crate) fn save_filter(&self, cx: &App) {
+        if crate::launch::safe_mode() {
+            return;
+        }
         let (Some(directory), Some(initial)) =
             (self.directory.clone(), self.profiles.initial_filter.clone())
         else {
@@ -490,6 +493,7 @@ impl Workspace {
             return;
         }
         match request {
+            Request::Safe => {}
             Request::Invalid => p.report(
                 Issue::general("已拒绝启动参数。仅支持会话名称、标识或不含密码和命令的 SSH 地址。"),
                 w,
@@ -576,13 +580,12 @@ impl Workspace {
         let replace_editor = reload && (original.get(id).is_some() || p.modified(cx));
         let load_filter = reload && p.initial_filter.is_none();
         let job = self.runtime.spawn_blocking(move || {
-            let filter = load_filter
-                .then(|| ListState::load(&directory).ok())
-                .flatten();
+            let safe = crate::launch::safe_mode();
+            let filter = load_filter.then(|| if safe {ListState::default()} else {ListState::load(&directory).unwrap_or_default()});
             (
                 filter,
-                load_filter.then(|| nexterm_session::settings::Store::<Recent>::load(&directory)),
-                reload.then(|| nexterm_session::settings::Store::<nexterm_session::settings::Preferences>::load(&directory)),
+                (load_filter && !safe).then(|| nexterm_session::settings::Store::<Recent>::load(&directory)),
+                (reload && !safe).then(|| nexterm_session::settings::Store::<nexterm_session::settings::Preferences>::load(&directory)),
                 reload.then(|| nexterm_session::settings::Store::<crate::workspace::layout::Layouts>::load(&directory)),
                 match change {
                     None => ProfileBook::load(&directory),
@@ -606,8 +609,14 @@ impl Workspace {
                         Ok(store) => {
                             ui.layouts = store;
                             ui.layout_error = None;
+                            ui.track_layout(window, cx);
                         }
-                        Err(err) => ui.layout_error = Some(err.to_string()),
+                        Err(err) => {
+                            nexterm_session::recovery::record(
+                                nexterm_session::recovery::Code::LayoutUnavailable,
+                            );
+                            ui.layout_error = Some(err.to_string());
+                        }
                     }
                 }
                 if let Some(result) = preferences {
@@ -617,7 +626,12 @@ impl Workspace {
                             ui.preference_error = None;
                             ui.apply_preferences(cx);
                         }
-                        Err(err) => ui.preference_error = Some(err.to_string()),
+                        Err(err) => {
+                            nexterm_session::recovery::record(
+                                nexterm_session::recovery::Code::PreferencesUnavailable,
+                            );
+                            ui.preference_error = Some(err.to_string());
+                        }
                     }
                 }
                 let p = &mut ui.profiles;
@@ -676,7 +690,12 @@ impl Workspace {
                             p.notice = Some("会话已保存".into());
                         }
                     }
-                    Err(err) if reload => p.load_error = Some(format!("{err:#}")),
+                    Err(err) if reload => {
+                        nexterm_session::recovery::record(
+                            nexterm_session::recovery::Code::ProfilesUnavailable,
+                        );
+                        p.load_error = Some(format!("{err:#}"));
+                    }
                     Err(err) => p.error = Some(Issue::general(format!("{err:#}"))),
                 }
                 for tab in &ui.tabs {
@@ -690,7 +709,10 @@ impl Workspace {
                         });
                     }
                 }
-                if load_filter && let Some(request) = ui.launch.take() {
+                if load_filter && ui.primary && crate::launch::safe_mode() {
+                    ui.launch = None;
+                    ui.open_recovery(window, cx);
+                } else if load_filter && let Some(request) = ui.launch.take() {
                     ui.receive_launch(request, window, cx);
                 } else if load_filter && let Some(layout) = ui.take_pending_layout() {
                     ui.restore_layout(layout, window, cx);

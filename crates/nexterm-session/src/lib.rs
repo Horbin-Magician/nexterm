@@ -12,6 +12,7 @@ pub mod ops;
 pub mod profile;
 mod proxy;
 pub mod recording;
+pub mod recovery;
 mod request;
 pub mod scheduler;
 pub mod settings;

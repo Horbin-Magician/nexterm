@@ -51,7 +51,20 @@ impl StagedFile {
             && Handle::from_path(path).is_ok_and(|handle| handle == self.original)
     }
 
-    pub fn finish(mut self, target: &Path, prepared: Result<u64>) -> (Result<u64>, Option<String>) {
+    pub fn finish(self, target: &Path, prepared: Result<u64>) -> (Result<u64>, Option<String>) {
+        let mut marker = None;
+        let prepared = prepared.and_then(|bytes| {
+            marker = Some(crate::recovery::Publication::begin()?);
+            Ok(bytes)
+        });
+        let outcome = self.persist(target, prepared);
+        if let Some(mark) = marker {
+            mark.confirmed()
+        }
+        outcome
+    }
+
+    fn persist(mut self, target: &Path, prepared: Result<u64>) -> (Result<u64>, Option<String>) {
         let path = self.path.take().unwrap();
         if !self.owns(&path) {
             return (

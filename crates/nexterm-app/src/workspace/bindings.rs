@@ -149,7 +149,9 @@ impl Workspace {
             store: Store::default(),
             warning: None,
         };
-        if let Some(dir) = Self::config_directory() {
+        if crate::launch::safe_mode() {
+            state.warning = Some("安全启动期间已恢复默认快捷键".into());
+        } else if let Some(dir) = Self::config_directory() {
             match Store::load(&dir) {
                 Ok(store) => state.store = store,
                 Err(e) => state.warning = Some(e.to_string()),

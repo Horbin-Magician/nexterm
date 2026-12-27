@@ -1267,3 +1267,108 @@ pub(super) async fn link(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Res
     )?;
     Ok(())
 }
+
+pub(super) async fn interruption(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    use super::until_root;
+    use nexterm_session::recovery::history;
+    use targets::{
+        Target::{Button, Recipient},
+        click,
+    };
+    until_root(ui, cx, "initial load", |d| !d.profiles.busy).await?;
+    let mac = cfg!(target_os = "macos");
+    if let Ok(mode) = fs::read_to_string(root.join("phase")) {
+        ensure!(crate::launch::safe_mode());
+        ensure!(ui.read_with(cx, |d, _| d.tabs.is_empty() && d.preference_error.is_some())?);
+        if mode == "explicit" {
+            ensure!(!history().interrupted());
+            click(cx, Button("recovery-close")).await?;
+        } else {
+            ensure!(history().crashes == 1 && history().unconfirmed == 1);
+            if mode == "safe" {
+                capture(cx, out, "recovery.png").await?;
+                click(cx, Button("recovery-preview")).await?;
+                text(cx, root.join("report.txt").to_str().unwrap()).await?;
+                capture(cx, out, "diagnostic.png").await?;
+                click(cx, Button("report-save")).await?;
+                until_root(ui, cx, "diagnostic", |d| {
+                    !d.tool_status().0 && root.join("report.txt").exists()
+                })
+                .await?;
+                click(cx, Button("report-back")).await?;
+                click(cx, Button("recovery-close")).await?;
+                ensure!(ui.read_with(cx, |d, _| d.tabs.is_empty())?);
+            } else {
+                click(cx, Button("recovery-review")).await?;
+                until_root(ui, cx, "review", |d| {
+                    !d.tool_status().0 && !history().interrupted()
+                })
+                .await?;
+                click(cx, Button("recovery-layout")).await?;
+                until_root(ui, cx, "offline split", |d| d.tabs.len() == 2).await?;
+                ensure!(ui.read_with(cx, |d, cx| d.tabs.iter().all(|tab| {
+                    let t = tab.read(cx);
+                    t.phase == Phase::Closed
+                        && t.generation == 0
+                        && t.session.is_none()
+                        && !t.files.busy()
+                }))?);
+                capture(cx, out, "recovered.png").await?;
+            }
+        }
+        fs::write(root.join(format!("{mode}.passed")), "safe")?;
+        return Ok(());
+    }
+    ensure!(!crate::launch::safe_mode());
+    run(ui, cx, root, out, true, false).await?;
+    let a = active(ui, cx)?;
+    until(&a, cx, "first", |t| {
+        t.phase == Phase::Live && t.files.directory.is_some() && t.frame.is_some()
+    })
+    .await?;
+    press(cx, if mac { "cmd-shift-b" } else { "ctrl-shift-b" }).await?;
+    click(cx, Button("restore-layout")).await?;
+    until_root(ui, cx, "persisted layout", |d| {
+        d.layouts.data.restore_on_start
+    })
+    .await?;
+    press(cx, if mac { "cmd-shift-d" } else { "ctrl-shift-d" }).await?;
+    until_root(ui, cx, "split", |d| d.tabs.len() == 2).await?;
+    let b = active(ui, cx)?;
+    until(&b, cx, "second", |t| {
+        t.phase == Phase::Live && t.files.directory.is_some() && t.frame.is_some()
+    })
+    .await?;
+    until_root(ui, cx, "split checkpoint", |d| {
+        d.layouts.data.last.as_ref().is_some_and(|layout| {
+            matches!(
+                layout.groups[0].tree,
+                crate::workspace::layout::Tree::Split { .. }
+            )
+        })
+    })
+    .await?;
+    b.update_in(cx, |t, _, cx| {
+        t.transfer(root.join("sample.bin"), None)?;
+        cx.notify();
+        Ok::<_, anyhow::Error>(())
+    })??;
+    press(cx, if mac { "cmd-shift-p" } else { "ctrl-shift-p" }).await?;
+    text(cx, "广播目标").await?;
+    press(cx, "enter").await?;
+    for tab in [a, b] {
+        let id = tab.read_with(cx, |t, _| t.id)?;
+        click(cx, Recipient(id)).await?;
+    }
+    click(cx, Button("set-recipients")).await?;
+    text(cx, "echo m9-all").await?;
+    click(cx, Button("preview-broadcast")).await?;
+    until_root(ui, cx, "server rename", |_| {
+        fs::read_to_string(root.join("events"))
+            .unwrap_or_default()
+            .contains("commit-published")
+    })
+    .await?;
+    fs::write(root.join("interrupt-here"), "ready")?;
+    std::future::pending::<Result<()>>().await
+}

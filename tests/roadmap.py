@@ -11,6 +11,50 @@ import tomllib
 from m0 import CARGO, PROJECT, fixture, smoke_output
 
 
+async def interrupt_and_recover(binary, root, output):
+    """Kill only the disposable test child, after publication but before SFTP acknowledgement."""
+    hold = root / "hold-commit-ack"
+    hold.touch()
+    argv = [binary, "--m11-recover", root, output]
+    child = subprocess.Popen(argv)
+    try:
+        async with asyncio.timeout(75):
+            while not (root / "interrupt-here").exists():
+                if child.poll() is not None:
+                    raise AssertionError("crash fixture ended before reaching commit")
+                await asyncio.sleep(.03)
+        assert (root / "remote/sample.bin").read_bytes() == (root / "sample.bin").read_bytes()
+        assert len(list((root / "runs").glob("*.run"))) == 1
+    finally:
+        if child.poll() is None:
+            child.kill()
+        await asyncio.to_thread(child.wait, timeout=15)
+        hold.unlink()
+    assert [p.read_bytes() for p in (root / "runs").glob("*.run")] == [b"W"]
+    before = (root / "workspaces.toml").read_bytes()
+    (root / "preferences.toml").write_text("future or broken")
+    (root / "shortcuts.toml").write_text("future or broken")
+    (root / "notifications.toml").write_text("future or broken")
+    for step in ["safe", "review", "explicit"]:
+        (root / "phase").write_text(step)
+        if step == "explicit":
+            (root / "request.argv").write_text("--safe-mode")
+        await asyncio.to_thread(subprocess.run, argv, timeout=55, check=True)
+        assert (root / (step+".passed")).exists(), step
+        pending = list((root / "runs").glob("*.run"))
+        assert len(pending) == (1 if step == "safe" else 0), pending
+        assert (root / "workspaces.toml").read_bytes() == before
+    events = (root / "events").read_text().splitlines()
+    assert events.count("shell") == events.count("connection") == 2, events
+    assert events.count("commit-published") == 1 and not any("m9-" in e for e in events)
+    report = (root / "report.txt").read_bytes()
+    assert b"review=1" in report and b"Interrupted" in report and b"SafeMode" in report
+    assert all(v not in report for v in ((root / "secret").read_bytes(), b"127.0.0.1", b"sample.bin",
+                                         b"m9-all", b"client_key", b"demo", b"hello", b"ssh-ed25519"))
+    print("PASS M11 forced exit during SFTP rename and broadcast review, safe launch, exact redacted "
+          "report, offline split, no replay, explicit safe mode")
+
+
 async def check(args):
     target = Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve()
     binary = target / ("release" if args.release else "debug") / ("nexterm.exe" if os.name == "nt" else "nexterm")
@@ -22,6 +66,9 @@ async def check(args):
             if args.suite == "m10":
                 (root / "second").mkdir()
                 await stack.enter_async_context(fixture(root / "second"))
+            if args.suite == "m11-recover":
+                await interrupt_and_recover(binary, root, output)
+                return
             if args.suite == "m11-link":
                 legacy = (PROJECT / "tests/fixtures/profiles/v1.toml").read_bytes()
                 (root / "profiles.toml").write_bytes(legacy)
@@ -197,6 +244,7 @@ if __name__ == "__main__":
         "m10",
         "m11-backup",
         "m11-link",
+        "m11-recover",
     ])
     parser.add_argument("--release", action="store_true")
     options = parser.parse_args()

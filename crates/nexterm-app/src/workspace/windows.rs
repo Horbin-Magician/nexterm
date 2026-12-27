@@ -38,6 +38,9 @@ struct Detached {
 
 impl Workspace {
     pub(crate) fn initial_bounds(cx: &App) -> Bounds<Pixels> {
+        if crate::launch::safe_mode() {
+            return Bounds::centered(None, size(px(1120.), px(700.)), cx);
+        }
         let state = Self::config_directory().and_then(|dir| {
             nexterm_session::settings::Store::<super::layout::Layouts>::load(&dir).ok()
         });
@@ -252,6 +255,7 @@ impl Workspace {
             return;
         };
         let trust = Trust::KnownHosts(directory.join("known_hosts"));
+        nexterm_session::recovery::record(nexterm_session::recovery::Code::LayoutRestored);
         self.leave(w, cx);
         for saved in layout.groups {
             let tree = saved.tree.map(&mut |pane| {
@@ -322,8 +326,84 @@ impl Workspace {
         self.restore(w, cx);
     }
 
+    /// Only the primary window, after explicit opt-in, checkpoints its
+    /// offline layout. Editing a named workspace in another window wins.
+    pub(crate) fn track_layout(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.primary || crate::launch::safe_mode() || !self.layouts.data.restore_on_start {
+            self.checkpoint = None;
+            return;
+        }
+        if self.checkpoint.is_some() {
+            return;
+        }
+        let Some(dir) = self.directory.clone() else {
+            return;
+        };
+        let runtime = self.runtime.clone();
+        self.checkpoint = Some(cx.spawn_in(w, async move |ui, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(6))
+                    .await;
+                let Ok(changed) = ui.update_in(cx, |d, w, cx| {
+                    if d.quitting
+                        || d.blocked()
+                        || d.profiles.busy
+                        || d.layout_error.is_some()
+                        || !d.layouts.data.restore_on_start
+                        || d.groups.is_empty()
+                    {
+                        return None;
+                    }
+                    let layout = d.capture_layout(w, cx)?;
+                    if d.layouts.data.last.as_ref() == Some(&layout) {
+                        return None;
+                    }
+                    Some((d.layouts.clone(), layout))
+                }) else {
+                    break;
+                };
+                let Some((old, layout)) = changed else {
+                    continue;
+                };
+                let previous = old.data.clone();
+                let mut next = previous.clone();
+                next.last = Some(layout);
+                let path = dir.clone();
+                let result = runtime.spawn_blocking(move || old.save(&path, next)).await;
+                if ui
+                    .update_in(cx, |d, _, cx| {
+                        if d.layouts.data != previous || d.quitting {
+                            return;
+                        }
+                        match result {
+                            Ok(Ok(state)) => d.layouts = state,
+                            _ => {
+                                // Never retry through a stale snapshot or replace
+                                // settings written by a concurrent instance.
+                                d.layout_error =
+                                    Some("无法自动保存布局，请重新加载后检查配置".into());
+                                nexterm_session::recovery::record(
+                                    nexterm_session::recovery::Code::LayoutUnavailable,
+                                );
+                                cx.notify();
+                            }
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+    }
+
     pub(super) fn remember_layout(&self, w: &Window, cx: &App) {
-        if !self.primary || self.layout_error.is_some() || !self.layouts.data.restore_on_start {
+        if crate::launch::safe_mode()
+            || !self.primary
+            || self.layout_error.is_some()
+            || !self.layouts.data.restore_on_start
+        {
             return;
         }
         let (Some(directory), Some(layout)) = (self.directory.clone(), self.capture_layout(w, cx))

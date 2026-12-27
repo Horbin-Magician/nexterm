@@ -222,6 +222,7 @@ impl Work<'_> {
                     .rename(saved, dest)
                     .await
                     .map_err(node::uncertain)
+                    .context(FailureKind::Unconfirmed)
                     .with_context(|| format!("原文件保留在 {saved}，请手动检查。{error:#}"))?;
             }
             return Err(error);
@@ -268,7 +269,7 @@ impl Work<'_> {
             .stage_text(temp, &content, original.as_ref())
             .await
             .with_context(|| format!("临时写入失败，请核对 {temp}"))?;
-        self.publish_text(&path, &staged, original.as_ref(), &backup)
+        crate::recovery::publish(self.publish_text(&path, &staged, original.as_ref(), &backup))
             .await
             .with_context(|| format!("请核对目标 {dest}、临时文件 {temp} 和原件备份 {saved}"))?;
         let mut published = staged;

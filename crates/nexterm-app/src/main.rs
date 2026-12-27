@@ -40,6 +40,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
     let initial = launch::initial();
+    launch::prepare(&initial);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(3)
         .enable_all()
@@ -49,6 +50,8 @@ fn main() -> anyhow::Result<()> {
     #[cfg(target_os = "macos")]
     let mut links = launch::register(&app);
     app.run(move |cx: &mut App| {
+        cx.on_app_quit(|_| async { nexterm_session::recovery::shutdown() })
+            .detach();
         workspace::notifications::init(cx);
         // macOS keyboards need a path to local controls without
         // binding a shortcut that applications inside the PTY rely on.
@@ -82,6 +85,7 @@ fn main() -> anyhow::Result<()> {
         })
         .detach();
     });
+    nexterm_session::recovery::shutdown();
     runtime.shutdown_timeout(std::time::Duration::from_secs(3));
     Ok(())
 }
