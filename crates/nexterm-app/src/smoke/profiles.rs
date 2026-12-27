@@ -640,7 +640,7 @@ async fn many(ui: &Desk, cx: &mut Cx, out: &Path) -> Result<()> {
         for (case, (query, expected)) in queries.iter().enumerate() {
             cx.update(|w, cx| {
                 ensure!(w.dispatch_keystroke(Keystroke::parse(FIND)?, cx));
-                cx.global::<Frame>().query_len.set(query.len());
+                cx.global::<Frame>().expected_query.set(Some(query));
                 cx.global::<Frame>().results.set(None);
                 Ok::<_, anyhow::Error>(())
             })??;

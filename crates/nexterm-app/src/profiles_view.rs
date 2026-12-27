@@ -339,7 +339,7 @@ impl Workspace {
                     .child(shortcut::PROFILES),
             );
         }
-        rail.map(smoke_target!(Results(count, search.len())))
+        rail.map(smoke_target!(results(count, &search, cx)))
     }
 
     // A saved profile can be edited while its old endpoint is still open.

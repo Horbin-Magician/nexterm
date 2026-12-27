@@ -17,7 +17,7 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Target {
     Frame,
-    Results(usize, usize),
+    Results(usize, bool),
     Region(&'static str),
     Button(&'static str),
     Field { index: isize, focused: bool },
@@ -37,11 +37,20 @@ pub(crate) enum Target {
 #[derive(Default)]
 pub(super) struct Frame {
     hits: RefCell<Vec<(Target, Bounds<Pixels>)>>,
-    pub(super) query_len: std::cell::Cell<usize>,
+    pub(super) expected_query: std::cell::Cell<Option<&'static str>>,
     pub(super) results: std::cell::Cell<Option<(usize, std::time::Instant)>>,
 }
 
 impl Global for Frame {}
+
+impl Target {
+    pub(crate) fn results(count: usize, query: &str, cx: &App) -> Self {
+        let matches = cx
+            .try_global::<Frame>()
+            .is_some_and(|frame| frame.expected_query.get() == Some(query));
+        Self::Results(count, matches)
+    }
+}
 
 // The first child of the workspace starts a new sample. Absolute canvases
 // have no hitbox and don't add a flex item, padding or a focus stop.
@@ -53,8 +62,8 @@ pub(crate) fn mark<E: ParentElement>(element: E, target: Target) -> E {
                 let Some(frame) = cx.try_global::<Frame>() else {
                     return;
                 };
-                if let Target::Results(count, len) = target {
-                    if len == frame.query_len.get() && frame.results.get().is_none() {
+                if let Target::Results(count, matches) = target {
+                    if matches && frame.results.get().is_none() {
                         frame.results.set(Some((count, std::time::Instant::now())));
                     }
                     return;
