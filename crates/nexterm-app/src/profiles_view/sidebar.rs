@@ -363,6 +363,7 @@ impl Workspace {
         let dest = name.clone();
         row()
             .id(SharedString::from(format!("group-{group}")))
+            .map(smoke_target!(GroupLevel(group.matches('/').count())))
             .pl(px(8. + group.matches('/').count().min(6) as f32 * 9.))
             .pr(px(8.))
             .on_drop(
@@ -447,6 +448,7 @@ impl Workspace {
         }
         col()
             .id(SharedString::from(format!("profile-{id}")))
+            .map(smoke_target!(ProfileId(id)))
             .map(smoke_target!(Profile {
                 selected,
                 candidate

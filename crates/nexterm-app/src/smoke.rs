@@ -46,6 +46,7 @@ pub(super) fn test_directory() -> Option<std::path::PathBuf> {
             | "--m6"
             | "--m7"
             | "--m7-mfa"
+            | "--m6-organize"
             | "--m11-language"
             | "--m11-tray"
             | "--m11-update"
@@ -151,6 +152,8 @@ pub fn start(window: &Window, cx: &mut Context<Workspace>) {
             roadmap::tray(&ui, cx, &root, &output).await
         } else if mode == "--m11-language" {
             roadmap::language(&ui, cx, &root, &output).await
+        } else if mode == "--m6-organize" {
+            roadmap::organization::run(&ui, cx, &root, &output).await
         } else if mode == "--m7-mfa" {
             roadmap::mfa(&ui, cx, &root, &output).await
         } else if mode == "--m7" {

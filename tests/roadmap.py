@@ -5,6 +5,8 @@ import asyncio
 from pathlib import Path
 import os
 import re
+import json
+import uuid
 import subprocess
 import tempfile
 import tomllib
@@ -112,6 +114,18 @@ async def check(args):
             if args.suite == "m11-backup":
                 legacy = (PROJECT / "tests/fixtures/profiles/v1.toml").read_bytes()
                 (root / "profiles.toml").write_bytes(legacy)
+            if args.suite == "m6-organize":
+                port = int((root / "port").read_text())
+                key = (root / "server_key.pub").read_text()
+                (root / "known_hosts").write_text(f"[127.0.0.1]:{port} {key}", encoding="utf-8")
+                entries = ["schema_version = 1"]
+                for number, user in [(7, "demo"), (9, "rejected")]:
+                    entries.extend([
+                        "[[profiles]]", f'id = "{uuid.UUID(int=number)}"', 'name = "同名主机"',
+                        'group = "初始"', 'host = "127.0.0.1"', f"port = {port}", f'user = "{user}"',
+                        'auth = "key"', 'key_path = ' + json.dumps(str(root / "client_key"), ensure_ascii=False)
+                    ])
+                (root / "profiles.toml").write_text("\n".join(entries), encoding="utf-8")
             if args.suite == "m6":
                 (root / "moving.bin").write_bytes(b"M" * (16 * 1024 * 1024))
             if args.suite == "m7":
@@ -190,6 +204,21 @@ Host lab
                 assert (root / "secret").read_bytes() not in prefs
                 assert b"never-submit" not in prefs
                 assert "unexpected-input" not in (root / "events").read_text()
+            if args.suite == "m6-organize":
+                data = (root / "profiles.toml").read_bytes()
+                profile_book = tomllib.loads(data.decode())
+                assert profile_book["schema_version"] == 2 and len(profile_book["profiles"]) == 2
+                assert (root / "secret").read_bytes() not in data
+                assert all(entry["group"] == "运维/华东/上海" for entry in profile_book["profiles"])
+                assert all(entry["production"] and entry["pinned"] and entry["favorite"]
+                           for entry in profile_book["details"].values())
+                assert tomllib.loads((root / "recent.toml").read_text())["settings"]["ids"] == [str(uuid.UUID(int=7))]
+                (root / "restart").touch()
+                await asyncio.to_thread(subprocess.run, [binary, "--m6-organize", root, output], timeout=40, check=True)
+                assert (root / "clear.passed").is_file()
+                assert tomllib.loads((root / "recent.toml").read_text())["settings"]["ids"] == []
+                events = (root / "events").read_text().splitlines()
+                assert events.count("connection") == 2 and events.count("shell") == events.count("authenticated") == 1, events
             if args.suite == "m6":
                 data = (root / "workspaces.toml").read_bytes()
                 assert b"127.0.0.1" not in data and b"client_key" not in data
@@ -282,6 +311,7 @@ if __name__ == "__main__":
         "m11-update",
         "m11-tray",
         "m11-language",
+        "m6-organize",
     ])
     parser.add_argument("--release", action="store_true")
     options = parser.parse_args()

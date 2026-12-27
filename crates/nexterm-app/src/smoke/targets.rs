@@ -23,6 +23,8 @@ pub(crate) enum Target {
     Field { index: isize, focused: bool },
     Profile { selected: bool, candidate: bool },
     Error(&'static str),
+    ProfileId(nexterm_session::profile::ProfileId),
+    GroupLevel(usize),
     Tab(TabId),
     CloseTab(TabId),
     Navigation(&'static str),
