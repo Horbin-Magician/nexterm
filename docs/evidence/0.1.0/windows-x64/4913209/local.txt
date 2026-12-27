@@ -1,0 +1,8 @@
+running 2 tests
+Checking Windows PowerShell
+test missing_program_and_directory_fail_without_opening_a_shell ... ok
+Checking CMD
+Native PTYs tested: ["Windows PowerShell", "CMD"]
+test local_shell_cjk_resize_exit_and_close ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.51s

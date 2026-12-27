@@ -1,0 +1,8 @@
+440eb8deb7964a2fd7f642ed4a1b7b9705434451 release ui-smoke
+macOS-15.8.3-arm64-arm-64bit-Mach-O arm64
+logical CPUs 3
+binary sha256 f4fe3bc24385ac16a41a53eced7ac75c0a18fe8bc070716bc582798bac9e8ce8
+rustc 1.101.0 (4fe83d837 2026-12-22)
+Python 3.14.11
+machdep.cpu.brand_string: Apple M1 (Virtual)
+hw.memsize: 7516192768
