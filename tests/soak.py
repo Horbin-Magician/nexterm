@@ -101,6 +101,8 @@ async def cycle(root, output, proc, args):
         events = (base / "events").read_text().splitlines()
         assert events.count("authenticated") == events.count("disconnected")
     notes = [marker.read_text(encoding="utf-8")]
+    notes.append("Initial scrollback on persistent panes: " +
+                 ("180 fixture lines per pane" if args.warm_history else "none requested"))
     notes.append(f"Measured duration {times[-1]-times[0]:.1f} s, interval {args.interval} s, warmup 0")
     growth = None
     if args.cycles >= 12:
@@ -135,6 +137,8 @@ async def check(args):
         smoke = Path(shutil.copy2(binary, root / binary.name))
         async with fixture(root, write_delay=.016), fixture(second, write_delay=.016):
             prepare(root, False)
+            if args.warm_history:
+                (root / "warm-history").touch()
             (root / "rounds").write_text(str(args.cycles))
             with (output / "client.log").open("wb") as log:
                 proc = subprocess.Popen([smoke, "--tabs-soak", root, output], stdout=log, stderr=log,
@@ -151,6 +155,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prebuilt", action="store_true", help="reuse release ui-smoke")
     parser.add_argument("--debug", action="store_true", help="diagnostic only")
+    parser.add_argument("--warm-history", action="store_true",
+                        help="pre-scroll the four non-reconnecting sessions once before cycle 0")
     parser.add_argument("--cycles", type=int, default=72)
     parser.add_argument("--interval", type=int, default=3600, help="seconds between cycle starts")
     options = parser.parse_args()

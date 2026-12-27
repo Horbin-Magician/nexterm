@@ -44,7 +44,7 @@ pub(super) async fn run(
     until_root(desk, cx, "load profiles", |d| !d.profiles.busy).await?;
     settle(cx).await;
     let result = match mode {
-        "--tabs-soak" => soak(desk, cx, root).await,
+        "--tabs-soak" => soak(desk, cx, root, out).await,
         "--tabs-restore" => restore(desk, cx, out).await,
         "--tabs-lists" => lists(desk, cx, root, out).await,
         "--tabs-bench" => benchmark(desk, cx, root, out).await,
@@ -1121,7 +1121,8 @@ async fn lists(desk: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<Stri
 
 /// Use Python only as a clock/RSS sampler. Open, select, echo, transfer,
 /// disconnect, reconnect and close via the same application paths as M4.
-async fn soak(desk: &Desk, cx: &mut Cx, root: &Path) -> Result<String> {
+async fn soak(desk: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<String> {
+    use std::io::Write as _;
     let n = fs::read_to_string(root.join("rounds"))?.parse::<usize>()?;
     ensure!((1..=240).contains(&n));
     let count = |cx: &mut Cx| desk.read_with(cx, |d, _| d.runtime.metrics().num_alive_tasks());
@@ -1157,6 +1158,20 @@ async fn soak(desk: &Desk, cx: &mut Cx, root: &Path) -> Result<String> {
     };
     let startup = pump(cx);
     let tabs = open_five(desk, cx, root).await?;
+    // The first scroll lazily allocates terminal history. Keep the normal
+    // cold run and allow an explicit control with history already in use.
+    if root.join("warm-history").is_file() {
+        for (i, ui) in tabs.iter().enumerate().skip(1) {
+            select(desk, cx, i, TabId(i as u64 + 1)).await?;
+            shell(ui, cx, "m2-history", "row-179").await?;
+            ensure!(ui.read_with(cx, |t, _| t.frame.as_ref().is_some_and(|f| f.history > 0))?);
+        }
+    }
+    let mut state = fs::File::create(out.join("panes.tsv"))?;
+    writeln!(
+        state,
+        "cycle\ttab\tlogin\tcolumns\trows\thistory\tfile_jobs"
+    )?;
     drop(startup);
     for round in 0..=n {
         let permit = root.join(format!("go-{round}"));
@@ -1204,8 +1219,22 @@ async fn soak(desk: &Desk, cx: &mut Cx, root: &Path) -> Result<String> {
         ready(reconnecting, cx).await?;
         shell(reconnecting, cx, "echo reconnected", "reply=reconnected").await?;
         cx.background_executor().timer(Duration::from_secs(2)).await;
-        for ui in &tabs {
-            ensure!(ui.read_with(cx, |t, _| t.phase == Phase::Live && !t.files.busy())?);
+        for (i, ui) in tabs.iter().enumerate() {
+            ui.read_with(cx, |t, _| -> Result<()> {
+                ensure!(t.phase == Phase::Live && !t.files.busy());
+                let frame = t.frame.as_ref().context("missing terminal frame")?;
+                writeln!(
+                    state,
+                    "{round}\t{}\t{}\t{}\t{}\t{}\t{}",
+                    i + 1,
+                    t.generation,
+                    frame.size.cols(),
+                    frame.size.rows(),
+                    frame.history,
+                    t.files.rows().count()
+                )?;
+                Ok(())
+            })??;
         }
         fs::write(root.join("tasks-tmp"), count(cx)?.to_string())?;
         fs::rename(root.join("tasks-tmp"), root.join(format!("idle-{round}")))?;
