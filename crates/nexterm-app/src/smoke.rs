@@ -37,6 +37,7 @@ pub(super) fn test_directory() -> Option<std::path::PathBuf> {
         "--demo"
             | "--quality-echo"
             | "--quality-output"
+            | "--quality-linux"
             | "--quality-start"
             | "--quality-idle"
             | "--bench"
@@ -116,6 +117,8 @@ pub fn start(window: &Window, cx: &mut Context<Workspace>) {
             quality::startup(&ui, cx, &root, mode == "--quality-idle").await
         } else if mode == "--quality-echo" {
             quality::echo(&ui, cx, &root, &output).await
+        } else if mode == "--quality-linux" {
+            quality::linux(&ui, cx, &root, &output).await
         } else if mode == "--quality-output" {
             quality::output(&ui, cx, &root, &output).await
         } else if mode == "--m5" {
@@ -656,13 +659,29 @@ async fn sample_echo(
     phase: &str,
     raw: &mut String,
 ) -> Result<String> {
+    sample_replies(ui, sources, cx, phase, raw, |token| format!("echo {token}")).await
+}
+
+async fn sample_replies(
+    ui: &Ui,
+    sources: &[&Ui],
+    cx: &mut Cx,
+    phase: &str,
+    raw: &mut String,
+    request: impl Fn(&str) -> String,
+) -> Result<String> {
     let mut values = Vec::new();
     for n in 0..100 {
         let token = format!("{phase}-{n:03}");
         let marker = format!("reply={token}");
+        let command = request(&token);
+        ensure!(
+            !command.contains(&marker),
+            "cannot measure the echoed command"
+        );
         let start = Instant::now();
         ui.update_in(cx, |ui, w, cx| {
-            ui.replace_text_in_range(None, &format!("echo {token}"), w, cx)
+            ui.replace_text_in_range(None, &command, w, cx)
         })?;
         cx.update(|w, cx| w.dispatch_keystroke(Keystroke::parse("enter").unwrap(), cx))?;
         wait_for(ui, cx, "painted reply", |ui| {

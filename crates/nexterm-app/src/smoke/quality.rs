@@ -341,3 +341,59 @@ pub(super) async fn output(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> R
     fs::write(root.join("output.passed"), format!("{summary}\n{scroll}"))?;
     Ok(())
 }
+
+/// OpenSSH in the restricted QEMU guest. The shell must evaluate printf:
+/// terminal echo of the command itself never contains the expected marker.
+pub(super) async fn linux(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    use super::files;
+    use crate::files::Status;
+    run(ui, cx, root, out, true, false).await?;
+    let tab = &active(ui, cx)?;
+    files::directory(tab, cx, "/home/demo").await?;
+    let expected = fs::read_to_string(root.join("expected"))?;
+    let mut data = String::from("phase\tindex\tmilliseconds\n");
+    let mut summary =
+        String::from("Q04 OpenSSH over the isolated virtual NIC (TCG), 64 MiB per direction\n");
+    for phase in ["idle", "upload", "download"] {
+        let started = Instant::now();
+        match phase {
+            "upload" => files::pick(tab, cx, Some(root.join("payload.bin")), None).await?,
+            "download" => {
+                files::pick(
+                    tab,
+                    cx,
+                    Some(root.join("download.bin")),
+                    Some("payload.bin"),
+                )
+                .await?
+            }
+            _ => {}
+        }
+        if phase != "idle" {
+            files::progress(tab, cx).await?;
+        }
+        let stats = super::sample_replies(tab, &[tab], cx, phase, &mut data, |token| {
+            format!("printf 'reply=%s\\n' '{token}'")
+        })
+        .await?;
+        summary.push_str(&stats);
+        fs::write(out.join("linux.tsv"), &data)?;
+        if phase != "idle" {
+            wait_with_limit(tab, cx, "OpenSSH transfer", Duration::from_secs(150), |t| {
+                !t.files.transferring()
+            })
+            .await?;
+            files::report(tab, cx, Status::Success).await?;
+            writeln!(summary, "{phase} {:.3}s", started.elapsed().as_secs_f64())?;
+            files::shell(tab, cx, "sha256sum payload.bin", &expected).await?;
+        }
+    }
+    text(cx, "exit").await?;
+    press(cx, "enter").await?;
+    until(tab, cx, "OpenSSH exit", |t| t.phase == Phase::Closed).await?;
+    fs::write(
+        root.join("linux.passed"),
+        format!("{summary}SHA-256 {expected}"),
+    )?;
+    Ok(())
+}

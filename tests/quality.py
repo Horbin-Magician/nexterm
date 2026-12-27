@@ -1,4 +1,4 @@
-"""Native Release probes for Q01–Q03 and Q05. CPU and RSS are measured externally.
+"""Native Release probes for Q01–Q05. CPU and RSS are measured externally.
 
 Each cold start has a fresh configuration directory and process. The OS page
 cache is not flushed. The idle probe has the native tray enabled and no tabs.
@@ -131,7 +131,7 @@ def startup(binary, output):
     (output / "summary.txt").write_text(f"{q01}\n{q02}\n", encoding="utf-8")
 
 
-async def terminal(binary, output, probe):
+async def terminal(binary, output, probe, *, qemu=None, fetch=False):
     with tempfile.TemporaryDirectory(prefix="nexterm-terminal-") as path:
         root = Path(path).resolve()
         marker = root / (probe + ".passed")
@@ -139,6 +139,21 @@ async def terminal(binary, output, probe):
         if probe == "echo":
             env = dict(os.environ, NEXTERM_ECHO_FIXTURE="1")
             await asyncio.to_thread(subprocess.run, argv, timeout=75, check=True, env=env)
+        elif probe == "linux":
+            from linux_guest import guest
+            import random
+            source = root / "payload.bin"
+            data = random.Random(412)
+            with source.open("wb") as f:
+                for _ in range(64):
+                    f.write(data.randbytes(1 << 20))
+            digest = sha256(source.read_bytes()).hexdigest()
+            (root / "expected").write_text(digest, encoding="ascii")
+            with guest(root, output.parents[1] / "m2/linux", qemu, fetch):
+                await asyncio.to_thread(subprocess.run, argv, timeout=360, check=True)
+            if marker.exists():
+                assert (root / "console.log").read_bytes().count(b"Accepted publickey for demo ") == 1
+                assert sha256((root / "download.bin").read_bytes()).hexdigest() == digest
         else:
             (root / "quality").touch()
             (root / "preferences.toml").write_text(
@@ -156,13 +171,17 @@ async def terminal(binary, output, probe):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("modes", nargs="*", choices=["startup", "echo", "output"],
+    parser.add_argument("--fetch", action="store_true", help="download pinned guest assets for linux")
+    parser.add_argument("--qemu", type=Path, help="path to qemu-system-x86_64 for linux")
+    parser.add_argument("modes", nargs="*", choices=["startup", "echo", "output", "linux"],
                         default=["startup", "echo", "output"])
     options = parser.parse_args()
+    if "linux" not in options.modes and (options.fetch or options.qemu):
+        parser.error("--fetch and --qemu require linux")
     exe, directory = prepare()
     for mode in options.modes:
         if mode == "startup":
             startup(exe, directory)
         else:
             with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
-                runner.run(terminal(exe, directory, mode))
+                runner.run(terminal(exe, directory, mode, qemu=options.qemu, fetch=options.fetch))
