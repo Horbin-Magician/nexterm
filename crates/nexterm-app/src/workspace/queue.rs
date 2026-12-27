@@ -173,7 +173,12 @@ impl Workspace {
                     cx.notify();
                 });
             }
-            Action::Details => self.queue.details = Some((key, DecisionFocus::default())),
+            Action::Details => {
+                // Closing details returns to the same operation, even if
+                // progress updates move its row while the dialog is open.
+                self.queue.focus = Focus::Command(Action::Details);
+                self.queue.details = Some((key, DecisionFocus::default()));
+            }
             Action::Cancel => tab.update(cx, |t, cx| {
                 t.files.cancel_job(key.job);
                 cx.notify();
@@ -258,8 +263,12 @@ impl Workspace {
         {
             return;
         }
-        if copy && let Some((_, row)) = self.queue_lookup(key, cx) {
-            cx.write_to_clipboard(ClipboardItem::new_string(row.paths()));
+        if copy
+            && let Some((_, row)) = self.queue_lookup(key, cx)
+            && let Some(owner) = self.tab(key.tab, cx).cloned()
+        {
+            let paths = row.paths();
+            owner.update(cx, |tab, cx| tab.write_clipboard(paths, cx));
             self.queue.copied = Some(key);
         }
         self.queue.details = None;

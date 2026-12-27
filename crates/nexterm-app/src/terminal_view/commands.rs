@@ -99,6 +99,10 @@ impl Tab {
         cx: &mut Context<Self>,
     ) {
         self.terminal_notice(notice, cx);
+        self.write_clipboard(text, cx);
+    }
+
+    pub(crate) fn write_clipboard(&mut self, text: String, cx: &mut Context<Self>) {
         #[cfg(feature = "ui-smoke")]
         if self.surface.test_clipboard.is_some() {
             self.surface.test_clipboard = Some(text);

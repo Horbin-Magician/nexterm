@@ -590,6 +590,23 @@ async fn transfers(
     super::targets::center(cx, Target::Button("queue-copy"))?;
     press(cx, "escape").await?;
     ensure!(desk.read_with(cx, |d, _| d.pane == Pane::Queue)?);
+    for owner in [a, b] {
+        owner.update_in(cx, |t, _, _| t.surface.test_clipboard = Some(String::new()))?;
+    }
+    super::activate(cx).await?;
+    press(cx, "tab").await?;
+    press(cx, "enter").await?;
+    super::release(cx, "enter")?;
+    ensure!(a.read_with(cx, |t, _| t.surface.test_clipboard.as_deref() == Some(""))?);
+    super::activate(cx).await?;
+    let source = root.join("版本.txt");
+    let expected = format!("{}\n/docs/版本 (1).txt", source.display());
+    ensure!(
+        a.read_with(cx, |t, _| t.surface.test_clipboard.as_deref()
+            == Some(expected.as_str()))?,
+        "queue details did not copy the original source and actual destination"
+    );
+    ensure!(b.read_with(cx, |t, _| t.surface.test_clipboard.as_deref() == Some(""))?);
     cx.update(|w, _| w.resize(size(px(1120.), px(700.))))?;
     press(cx, "escape").await?;
     selected(desk, cx, TabId(1))?;
