@@ -33,6 +33,32 @@ fn full_cells_and_soft_wraps_have_the_same_coordinates_in_history_and_view() {
 }
 
 #[test]
+fn soft_wrap_keeps_spaces_without_joining_a_link_to_the_next_word() {
+    let url = "https://example.org/a";
+    let mut term = Terminal::new(Size::new(url.len() as u16 + 2, 4));
+    term.feed(format!("{url}  next").as_bytes());
+    let pattern = Pattern::new(r"https?://\S+", true, true).unwrap();
+    let spanning = Pattern::new("a  n", true, false).unwrap();
+    for snapshot in [
+        term.snapshot(|| false).unwrap(),
+        Snapshot::visible(&term.frame()),
+    ] {
+        let hits = snapshot.find(&pattern, || false).unwrap();
+        assert_eq!(hits.matches.len(), 1);
+        assert_eq!(snapshot.matched_text(&hits.matches[0]), Some(url));
+        let hits = snapshot.find(&spanning, || false).unwrap();
+        assert_eq!(hits.matches.len(), 1);
+        let hit = &hits.matches[0];
+        assert_eq!((hit.first.line, hit.last.line, hit.last.column), (0, 1, 0));
+    }
+    // The final blank before a wide glyph is layout padding. Only the
+    // preceding two spaces belong to the text.
+    assert_eq!(single("abcde  中文", "e  中", 8), ("e  中".into(), (4, 1)));
+    assert_eq!(single("abcde中 w", "中 w", 8), ("中 w".into(), (5, 0)));
+    assert_eq!(single("abcdef中w", "中w", 8), ("中w".into(), (6, 0)));
+}
+
+#[test]
 fn history_navigation_case_regex_cancellation_and_closed_review() {
     let mut t = Terminal::with_history(Size::new(9, 2), 32);
     t.feed("Error 中文文本\r\nERROR 42\r\nerror 17\r\n\x1b[8merror\x1b[28mzz".as_bytes());

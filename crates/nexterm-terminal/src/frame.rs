@@ -38,7 +38,9 @@ pub struct Run {
 pub struct Frame {
     /// Grid version. Local scrolling and selection leave it untouched.
     pub revision: u64,
-    pub wrapped: Vec<bool>,
+    /// Text columns on a soft-wrapped line, including trailing spaces but
+    /// excluding any padding before a wide character. None for a hard break.
+    pub wrap_columns: Vec<Option<u16>>,
     pub size: Size,
     pub rows: Vec<Vec<Run>>,
     pub cursor: Option<(usize, usize)>,
@@ -60,7 +62,7 @@ impl Frame {
         history: usize,
         revision: u64,
     ) -> Self {
-        let mut wrapped = vec![false; size.rows as usize];
+        let mut wrap_columns = vec![None; size.rows as usize];
         let mut rows: Vec<Vec<Run>> = vec![Vec::new(); size.rows as usize];
         let mut highlights: Vec<Option<Range<usize>>> = vec![None; size.rows as usize];
         let offset = content.display_offset;
@@ -78,7 +80,8 @@ impl Frame {
             let flags = item.flags;
             let y = (item.point.line.0 + offset as i32) as usize;
             if flags.contains(Flags::WRAPLINE) {
-                wrapped[y] = true;
+                wrap_columns[y] =
+                    Some(size.cols - u16::from(flags.contains(Flags::LEADING_WIDE_CHAR_SPACER)));
             }
             let column = item.point.column.0;
             let width = if flags.contains(Flags::WIDE_CHAR) {
@@ -168,7 +171,7 @@ impl Frame {
         Self {
             size,
             revision,
-            wrapped,
+            wrap_columns,
             rows,
             cursor,
             input_position,

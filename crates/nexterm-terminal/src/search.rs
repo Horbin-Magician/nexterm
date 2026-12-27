@@ -245,7 +245,12 @@ impl Snapshot {
                 }
                 x = run.column + run.width;
             }
-            if !frame.wrapped[y] {
+            if let Some(columns) = frame.wrap_columns[y] {
+                index.text.extend(std::iter::repeat_n(
+                    ' ',
+                    usize::from(columns).saturating_sub(x),
+                ));
+            } else {
                 index.text.push('\n');
             }
         }
