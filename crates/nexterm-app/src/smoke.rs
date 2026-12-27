@@ -173,13 +173,9 @@ pub fn start(window: &Window, cx: &mut Context<Workspace>) {
         };
         if let Err(err) = &result {
             eprintln!("GUI smoke failure: {err:#}");
-            if mode == "--tabs-soak"
-                || mode.starts_with("--quality-")
-                || mode == "--terminal-linux"
-                || mode == "--profile-many"
-            {
-                let _ = fs::write(output.join("failure.txt"), format!("{err:#}"));
-            }
+            // GUI subsystem executables may not have a console on Windows.
+            // The report stays in the isolated smoke output directory.
+            let _ = fs::write(output.join("failure.txt"), format!("{err:#}"));
         }
         // M4's main scenario must exit through Workspace's real shutdown
         // path with two uploads still running. Never short-circuit it here.

@@ -404,10 +404,10 @@ PAGE 4096
 async def gui(args):
     executable = "nexterm.exe" if os.name == "nt" else "nexterm"
     target = Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve()
-    binary = target / "debug" / executable
+    binary = target / ("release" if args.release else "debug") / executable
     out = smoke_output(target, "m0")
     with tempfile.TemporaryDirectory(prefix="nexterm-") as temp:
-        root = Path(temp)
+        root = Path(temp).resolve()
         async with fixture(root, bench=args.bench):
             mode = "--demo" if args.demo else "--bench" if args.bench else "--smoke"
             process = await asyncio.create_subprocess_exec(str(binary), mode, str(root), str(out))
@@ -451,6 +451,7 @@ def main():
     mode.add_argument("--gui", action="store_true", help="native GPUI round-trip and frame capture")
     mode.add_argument("--bench", action="store_true", help="measure 100 echoes while idle and during upload")
     mode.add_argument("--demo", action="store_true", help="interactive loopback workspace")
+    parser.add_argument("--release", action="store_true", help="use the optimized build for --gui, --bench or --demo")
     parser.add_argument("--deny-sftp", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--ipv6", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -460,7 +461,7 @@ def main():
         with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
             runner.run(serve(args))
     elif args.demo or args.gui or args.bench:
-        subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke"], cwd=PROJECT, check=True)
+        subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke", *(["--release"] if args.release else [])], cwd=PROJECT, check=True)
         asyncio.run(gui(args))
     else:
         subprocess.run([CARGO, "test", "--locked", "-p", "nexterm-session", "--test", "loopback",

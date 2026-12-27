@@ -10,6 +10,9 @@ import random
 import shutil
 import subprocess
 import tempfile
+import sys
+import time
+import platform
 
 from m0 import CARGO, PROJECT, fixture, smoke_output
 
@@ -113,32 +116,76 @@ def peak_rss_mib(proc):
     return data.peak / 1024**2
 
 
+async def wait_macos(proc, limit):
+    """Reap only this client. Darwin returns resident_size_max in bytes.
+    Avoid inheriting the peak of Cargo or an earlier test subprocess.
+    """
+    deadline = time.monotonic() + limit
+    while time.monotonic() < deadline:
+        pid, status, usage = os.wait4(proc.pid, os.WNOHANG)
+        if pid:
+            proc.returncode = os.waitstatus_to_exitcode(status)
+            peak = usage.ru_maxrss
+            if not 1024**2 < peak < 1024**4:
+                raise RuntimeError(f"Invalid macOS peak resident bytes: {peak}")
+            return proc.returncode, peak / 1024**2
+        await asyncio.sleep(.1)
+    raise subprocess.TimeoutExpired(proc.args, limit)
+
+
+async def wait_client(proc, root, args, output):
+    limit = None if args.demo else 3600 if args.large else 180
+    if args.large:
+        from soak import measure
+    if args.large and sys.platform == "darwin":
+        done = asyncio.create_task(wait_macos(proc, limit))
+    else:
+        done = asyncio.create_task(asyncio.to_thread(proc.wait, timeout=limit))
+    peak = early = None
+    start = time.monotonic()
+    samples = ["elapsed_s\tresident_bytes"]
+    while not done.done() and not args.demo and (args.large or os.name == "nt"):
+        if args.large:
+            try:
+                resident = measure(proc)
+            except (subprocess.CalledProcessError, ProcessLookupError, OSError, ValueError):
+                # The last sample can race process exit. Reap the actual
+                # child and inspect its status before accepting any result.
+                break
+            samples.append(f"{time.monotonic()-start:.3f}\t{resident}")
+        current = peak_rss_mib(proc)
+        if current is not None:
+            peak = max(current, peak or 0)
+        if args.large and early is None:
+            for temp in (root / "remote").glob("*.part"):
+                try:
+                    if temp.is_file() and temp.stat().st_size >= 64 * 1024**2:
+                        early = peak
+                except FileNotFoundError:
+                    pass
+        await asyncio.wait([done], timeout=0.25)
+    result = await done
+    if args.large:
+        (output / "memory.tsv").write_text("\n".join(samples)+"\n", encoding="ascii")
+        if sys.platform == "darwin":
+            code, peak = result
+            return code, early, peak
+    return result, early, peak
+
+
 async def run(args):
     target = Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve()
     mode_name = "release" if args.release else "debug"
     binary = target / mode_name / ("nexterm.exe" if os.name == "nt" else "nexterm")
     output = smoke_output(target, f"q08/{args.gib}GiB" if args.large else "m3")
     with tempfile.TemporaryDirectory(prefix="nexterm-m3-") as directory:
-        root = Path(directory)
+        root = Path(directory).resolve()
         async with server(root, args, target):
             prepare(root, args)
             mode = "--file-demo" if args.demo else "--file-linux" if args.linux else "--file-large" if args.large else "--file-check"
             proc = subprocess.Popen([str(binary), mode, str(root), str(output)])
-            peak = None
-            early = None
             try:
-                limit = None if args.demo else 3600 if args.large else 180
-                done = asyncio.create_task(asyncio.to_thread(proc.wait, timeout=limit))
-                while not done.done() and os.name == "nt" and not args.demo:
-                    current = peak_rss_mib(proc)
-                    if current:
-                        peak = max(current, peak or 0)
-                    if args.large and early is None:
-                        for temp in (root / "remote").glob("*.part"):
-                            if temp.is_file() and temp.stat().st_size >= 64 * 1024**2:
-                                early = peak
-                    await asyncio.wait([done], timeout=0.25)
-                code = await done
+                code, early, peak = await wait_client(proc, root, args, output)
             finally:
                 if proc.poll() is None:
                     proc.kill()
@@ -152,7 +199,7 @@ async def run(args):
             if early:
                 summary += f"\nClient peak working set by ~64 MiB uploaded: {early:.1f} MiB"
             if peak is not None:
-                summary += f"\nClient peak working set (Windows, {mode_name}, GPUI included): {peak:.1f} MiB"
+                summary += f"\nClient peak RSS ({platform.system()}, {mode_name}, GPUI included): {peak:.1f} MiB"
             if args.linux:
                 logins = (root / "console.log").read_bytes().count(b"Accepted publickey for demo ")
                 assert logins == 1, f"Expected one OpenSSH login, got {logins}"
@@ -172,6 +219,7 @@ async def run(args):
                     check_local(root)
             print(f"PASS: {summary}")
             (output / (mode[2:] + ".txt")).write_text(summary + "\n", encoding="utf-8")
+            return peak
 
 
 if __name__ == "__main__":

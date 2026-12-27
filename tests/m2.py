@@ -32,7 +32,7 @@ async def run(args):
     failure = output / "failure.txt"
     failure.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="nexterm-m2-") as directory:
-        root = Path(directory)
+        root = Path(directory).resolve()
         async with server(args, root, target / "m2/linux"):
             mode = "--terminal-demo" if args.demo else "--terminal-linux" if args.linux else "--terminal"
             proc = subprocess.Popen([str(binary), mode, str(root), str(output)])

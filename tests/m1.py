@@ -74,7 +74,7 @@ async def run(demo=False, demo_check=False, many=False, release=False):
     binary = target / ("release" if release else "debug") / ("nexterm.exe" if os.name == "nt" else "nexterm")
     output = smoke_output(target, "m1")
     with tempfile.TemporaryDirectory(prefix="nexterm-m1-") as path:
-        root = Path(path)
+        root = Path(path).resolve()
         async with fixture(root, write_delay=0.020):
             if many:
                 await many_profiles(binary, root, output)
