@@ -99,7 +99,9 @@ impl Button {
     }
 
     pub fn disabled_when(mut self, disabled: bool, reason: &'static str) -> Self {
-        self.disabled = disabled.then_some(reason);
+        if disabled {
+            self.disabled = Some(reason);
+        }
         self
     }
 

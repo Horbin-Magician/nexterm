@@ -7,6 +7,16 @@ pub const MONO: &str = "Menlo";
 pub const BODY: f32 = 13.;
 pub const META: f32 = 12.;
 pub const FIELD: f32 = 14.;
+pub const INPUT_HEIGHT: f32 = 36.;
+pub const PAGE_TITLE: f32 = 18.;
+pub const PROFILE_ROW: f32 = 52.;
+pub const GROUP_ROW: f32 = 28.;
+pub const FORM_WIDTH: f32 = 520.;
+pub const FORM_INSET: f32 = 28.;
+
+pub fn sidebar_width(width: f32) -> f32 {
+    if width < NARROW { 232. } else { 264. }
+}
 pub const TITLE: f32 = 15.;
 pub const ICON: f32 = 16.;
 pub const SMALL_ICON: f32 = 14.;

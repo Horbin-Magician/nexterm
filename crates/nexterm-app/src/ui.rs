@@ -20,6 +20,7 @@ pub(crate) use smoke_target;
 mod button;
 pub mod decision;
 pub mod endpoint;
+pub mod form;
 mod hint;
 pub mod metrics;
 pub mod shortcut;

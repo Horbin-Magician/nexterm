@@ -1,5 +1,8 @@
 //! The editable form, the committed book and a running login are distinct.
 //! Changing a profile never redirects a live terminal or a reconnect.
+mod controls;
+pub(super) use controls::{Area, Controls, Issue, Slot};
+
 use std::{collections::HashSet, path::PathBuf};
 
 use anyhow::{Context as _, Result};
@@ -10,6 +13,35 @@ use crate::{
     field::{Edited, Field},
     workspace::Workspace,
 };
+
+// Called only after validation failed. Isolate the host with valid companion
+// fields so the UI does not maintain a second hostname / IPv6 grammar.
+// Match Profile::validate's order when multiple fields are invalid.
+fn invalid_field(profile: &Profile) -> Slot {
+    let host_only = Profile {
+        id: profile.id,
+        name: "host".into(),
+        group: String::new(),
+        host: profile.host.clone(),
+        port: 22,
+        user: "user".into(),
+        auth: Method::Password,
+        key_path: None,
+    };
+    if host_only.validate().is_err() {
+        Slot::Host
+    } else if profile.port == 0 {
+        Slot::Port
+    } else if profile.user.is_empty() || profile.user.contains(char::is_control) {
+        Slot::User
+    } else if profile.name.contains(char::is_control) {
+        Slot::Name
+    } else if profile.group.contains(char::is_control) {
+        Slot::Group
+    } else {
+        Slot::Identity
+    }
+}
 
 pub(super) struct Editor {
     pub id: ProfileId,
@@ -45,20 +77,40 @@ impl Editor {
         ] {
             cx.observe(field, |_, _, cx| cx.notify()).detach();
         }
+        for (field, slot) in [
+            (&value.name, Slot::Name),
+            (&value.group, Slot::Group),
+            (&value.host, Slot::Host),
+            (&value.port, Slot::Port),
+            (&value.user, Slot::User),
+            (&value.secret, Slot::Secret),
+        ] {
+            cx.subscribe(field, move |ui, _, _: &Edited, cx| {
+                if ui
+                    .profiles
+                    .error
+                    .as_ref()
+                    .is_some_and(|e| e.field.is_none() || e.field == Some(slot))
+                {
+                    ui.profiles.error = None;
+                    cx.notify();
+                }
+            })
+            .detach();
+        }
         // Do not silently submit a credential to a different host or account.
         for field in [&value.host, &value.port, &value.user] {
             cx.subscribe(field, |ui, _, _: &Edited, cx| {
                 if !ui.profiles.editor.secret.read(cx).text().is_empty() {
                     ui.profiles.editor.clear_secret(cx);
                 }
-                ui.profiles.error = None;
             })
             .detach();
         }
         value
     }
 
-    pub fn profile(&self, cx: &App) -> Result<Profile> {
+    pub fn profile(&self, cx: &App) -> Result<Profile, Issue> {
         let host = self.host.read(cx).text().trim();
         let host = host
             .strip_prefix('[')
@@ -70,7 +122,7 @@ impl Editor {
             .text()
             .trim()
             .parse::<u16>()
-            .context("端口范围为 1–65535")?;
+            .map_err(|_| Issue::at(Slot::Port, "端口范围为 1–65535"))?;
         let mut profile = Profile {
             id: self.id,
             name: self.name.read(cx).text().trim().to_owned(),
@@ -87,7 +139,9 @@ impl Editor {
         if profile.name.is_empty() {
             profile.name = profile.address();
         }
-        profile.validate()?;
+        if let Err(error) = profile.validate() {
+            return Err(Issue::at(invalid_field(&profile), error));
+        }
         Ok(profile)
     }
 
@@ -147,17 +201,19 @@ pub(super) struct Profiles {
     return_focus: Option<FocusHandle>,
     pub busy: bool,
     pub load_error: Option<String>,
-    pub error: Option<String>,
+    pub error: Option<Issue>,
+    pub controls: Controls,
     pub notice: Option<String>,
 }
 
 impl Profiles {
-    pub fn new(cx: &mut Context<Workspace>) -> Self {
-        let search = Field::new(cx, 0, "搜索名称、主机或分组", "", false);
+    pub fn new(window: &mut Window, cx: &mut Context<Workspace>) -> Self {
+        let search = Field::search(cx, "搜索会话");
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
         cx.subscribe(&search, |ui, _, _: &Edited, _| ui.profiles.reset_results())
             .detach();
-        Self {
+        let profiles = Self {
+            controls: Controls::new(cx),
             book: ProfileBook::default(),
             initial_filter: None,
             editor: Editor::new(cx),
@@ -172,7 +228,9 @@ impl Profiles {
             load_error: None,
             error: None,
             notice: None,
-        }
+        };
+        profiles.observe_controls(window, cx);
+        profiles
     }
 
     pub fn modified(&self, cx: &App) -> bool {
@@ -241,10 +299,14 @@ impl Profiles {
             None => 0,
         };
         let (row, id) = entries[next];
-        self.scroll
-            .scroll_to_item(row + usize::from(self.load_error.is_some()));
+        self.reveal_result(row);
         self.highlighted = Some(id);
         Some(id)
+    }
+
+    fn reveal_result(&self, index: usize) {
+        self.scroll
+            .scroll_to_item(index + usize::from(self.load_error.is_some()));
     }
 
     fn clear_feedback(&mut self) {
@@ -374,10 +436,7 @@ impl Workspace {
         }
         match self.profiles.editor.profile(cx) {
             Ok(profile) => self.sync_profiles(Some(Change::Save(profile)), window, cx),
-            Err(e) => {
-                self.profiles.error = Some(e.to_string());
-                self.profiles.notice = None;
-            }
+            Err(issue) => self.profiles.report(issue, window, cx),
         }
         cx.notify();
     }
@@ -468,7 +527,7 @@ impl Workspace {
                         }
                     }
                     Err(err) if reload => p.load_error = Some(format!("{err:#}")),
-                    Err(err) => p.error = Some(format!("{err:#}")),
+                    Err(err) => p.error = Some(Issue::general(format!("{err:#}"))),
                 }
                 cx.notify();
             });
@@ -478,6 +537,12 @@ impl Workspace {
     }
 
     pub(super) fn choose_identity(&mut self, cx: &mut Context<Self>) {
+        if self.profiles.busy
+            || self.profiles.pending.is_some()
+            || self.profiles.editor.method != Method::Key
+        {
+            return;
+        }
         let id = self.profiles.editor.id;
         let generation = self.navigation_id;
         let pick = cx.prompt_for_paths(PathPromptOptions {
@@ -491,6 +556,8 @@ impl Workspace {
             let _ = this.update(cx, |ui, cx| {
                 if ui.navigation_id != generation
                     || !ui.in_profiles()
+                    || ui.profiles.pending.is_some()
+                    || ui.profiles.busy
                     || ui.profiles.editor.id != id
                     || ui.profiles.editor.method != Method::Key
                 {
@@ -502,12 +569,45 @@ impl Workspace {
                         ui.profiles.editor.clear_secret(cx);
                         ui.profiles.clear_feedback();
                     }
-                    Err(err) => ui.profiles.error = Some(err.to_string()),
+                    Err(err) => ui.profiles.error = Some(Issue::at(Slot::Identity, err)),
                     _ => {}
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Method, Profile, ProfileId, Slot, invalid_field};
+
+    #[test]
+    fn show_the_first_validation_issue_without_parsing_error_messages() {
+        let mut form = Profile {
+            id: ProfileId::new_v4(),
+            name: "dev".into(),
+            group: "east".into(),
+            host: "server:22".into(),
+            port: 0,
+            user: String::new(),
+            auth: Method::Key,
+            key_path: None,
+        };
+        let error = |p: &Profile| {
+            assert!(p.validate().is_err());
+            invalid_field(p)
+        };
+        assert_eq!(error(&form), Slot::Host);
+        form.host = "2001:db8::1".into();
+        assert_eq!(error(&form), Slot::Port);
+        form.port = 22;
+        assert_eq!(error(&form), Slot::User);
+        form.user = "dev".into();
+        form.group = "ops\u{7}".into();
+        assert_eq!(error(&form), Slot::Group);
+        form.group.clear();
+        assert_eq!(error(&form), Slot::Identity);
     }
 }

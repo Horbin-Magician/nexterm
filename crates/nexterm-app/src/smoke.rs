@@ -131,7 +131,8 @@ async fn until_root(
             let message = ui.read_with(cx, |ui, _| {
                 ui.profiles
                     .error
-                    .clone()
+                    .as_ref()
+                    .map(|e| e.message.clone())
                     .or_else(|| ui.profiles.load_error.clone())
             })?;
             bail!("timeout at {name} {message:?}");
@@ -519,6 +520,7 @@ async fn login_form(ui: &Desk, cx: &mut AsyncWindowContext, root: &Path) -> Resu
         })??;
     }
     ui.update_in(cx, |ui, _, cx| ui.profiles.editor.profile(cx))?
+        .map_err(|e| anyhow::anyhow!(e.message))
 }
 
 // Timestamp at the end of the paint callback, not at network receipt.

@@ -1,0 +1,293 @@
+use super::*;
+
+impl Workspace {
+    pub(super) fn profile_form(&self, compact: bool, w: &Window, cx: &mut Context<Self>) -> Div {
+        let p = &self.profiles;
+        let e = &p.editor;
+        let use_key = e.method == Method::Key;
+        let error_at = p.error.as_ref().and_then(|issue| issue.field);
+        let field = |label, field: &Entity<Field>, slot| {
+            form::labeled(label, field, error_at == Some(slot), w, cx)
+        };
+        // The five/six scroll children correspond directly to Slot::row.
+        // Keep feedback with its entire row so the narrow port field can
+        // show a readable error without moving the other input.
+        let line = |index: usize, content: Div| {
+            col().flex_shrink_0().gap(px(6.)).child(content).when_some(
+                p.error
+                    .as_ref()
+                    .filter(|issue| issue.field.is_some_and(|slot| slot.row(use_key) == index)),
+                |s, issue| {
+                    s.child(form::error(issue.message.clone()).map(smoke_target!(Error("profile"))))
+                },
+            )
+        };
+        let auth_focus = p.controls.handle(Area::Auth);
+        let auth = |method, id, label, glyph| {
+            let selected = e.method == method;
+            Button::new(id, label)
+                .glyph(if selected { "check" } else { glyph })
+                .ghost()
+                .selected(selected)
+                .focused(selected && auth_focus.is_focused(w))
+                .disabled_when(p.busy, "正在处理会话，请稍候")
+                .on_click(cx.listener(move |d, _, _, cx| d.profiles.change_method(method, cx)))
+                .flex_1()
+        };
+        let settings = col()
+            .id("connection-settings")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&p.controls.scroll)
+            .px(px(6.))
+            .py(px(6.))
+            .gap(px(if compact { 10. } else { 16. }))
+            .child(line(
+                0,
+                row()
+                    .gap(px(12.))
+                    .child(field("会话名称", &e.name, Slot::Name).flex_1())
+                    .child(field("分组", &e.group, Slot::Group).w(relative(0.35))),
+            ))
+            .child(line(
+                1,
+                row()
+                    .gap(px(12.))
+                    .child(field("主机", &e.host, Slot::Host).flex_1())
+                    .child(field("端口", &e.port, Slot::Port).w(px(100.))),
+            ))
+            .child(line(2, field("用户名", &e.user, Slot::User)))
+            .child(
+                row()
+                    .flex_shrink_0()
+                    .track_focus(auth_focus)
+                    .rounded(px(metrics::CONTROL_RADIUS))
+                    .bg(rgb(PANEL))
+                    .child(auth(Method::Password, "auth-password", "密码", "lock"))
+                    .child(auth(Method::Key, "auth-key", "私钥", "key")),
+            )
+            .when(use_key, |s| s.child(line(4, self.key_picker(w, cx))))
+            .child(line(
+                Slot::Secret.row(use_key),
+                field(
+                    if use_key {
+                        "私钥口令（可选）"
+                    } else {
+                        "密码"
+                    },
+                    &e.secret,
+                    Slot::Secret,
+                ),
+            ));
+        col()
+            .w_full()
+            .max_w(px(metrics::FORM_WIDTH + 12.))
+            .h_full()
+            .max_h(px(if compact { 516. } else { 568. }))
+            .line_height(px(18.))
+            .child(self.form_title(compact, w, cx))
+            .child(settings)
+            .child(self.form_actions(compact, w, cx))
+    }
+
+    fn form_title(&self, compact: bool, w: &Window, cx: &mut Context<Self>) -> Div {
+        let p = &self.profiles;
+        let existing = p.book.get(p.editor.id).is_some();
+        let dirty = p.modified(cx);
+        let (state, color) = if p.busy {
+            ("处理中…", MUTED)
+        } else if dirty {
+            ("未保存", AMBER)
+        } else if existing {
+            ("已保存", SUCCESS)
+        } else if let Some(notice) = p.notice.as_deref() {
+            (notice, SUCCESS)
+        } else {
+            ("SSH  /  SFTP", MUTED)
+        };
+        let handle = p.controls.handle(Area::Manage);
+        let focus = handle.is_focused(w);
+        row()
+            .mx(px(6.))
+            .gap(px(12.))
+            .h(px(if compact { 54. } else { 68. }))
+            .flex_shrink_0()
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(px(metrics::PAGE_TITLE))
+                    .child(if existing {
+                        "会话设置"
+                    } else {
+                        "新建会话"
+                    }),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .truncate()
+                    .text_color(rgb(color))
+                    .text_size(px(metrics::META))
+                    .child(state.to_owned()),
+            )
+            .when(existing, |s| {
+                s.child(
+                    row()
+                        .gap(px(8.))
+                        .track_focus(handle)
+                        .child(
+                            Button::new("duplicate-profile", "创建副本")
+                                .glyph("copy")
+                                .compact()
+                                .ghost()
+                                .focused(focus && !p.controls.delete)
+                                .disabled_when(p.busy, "正在处理会话，请稍候")
+                                .on_click(cx.listener(|d, _, w, cx| {
+                                    d.navigate(Navigation::Duplicate, w, cx)
+                                })),
+                        )
+                        .child(
+                            Button::new("remove-profile", "删除")
+                                .glyph("trash")
+                                .compact()
+                                .danger()
+                                .focused(focus && p.controls.delete)
+                                .disabled_when(p.busy, "正在处理会话，请稍候")
+                                .disabled_when(
+                                    p.load_error.is_some(),
+                                    "修复并重新载入配置后才能删除",
+                                )
+                                .on_click(
+                                    cx.listener(|d, _, w, cx| {
+                                        d.navigate(Navigation::Delete, w, cx)
+                                    }),
+                                ),
+                        ),
+                )
+            })
+    }
+
+    fn key_picker(&self, w: &Window, cx: &Context<Self>) -> Div {
+        let p = &self.profiles;
+        let file = p.editor.identity.as_deref();
+        let name = file
+            .and_then(|path| path.file_name())
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "选择 OpenSSH 私钥文件".into());
+        let focus = p.controls.handle(Area::Identity);
+        let focused = focus.is_focused(w);
+        let path = file.map(|f| f.display().to_string());
+        col()
+            .gap(px(6.))
+            .child(
+                row()
+                    .id("choose-key")
+                    .map(smoke_target!(Button("choose-key")))
+                    .track_focus(focus)
+                    .h(px(metrics::CONTROL))
+                    .px(px(10.))
+                    .gap(px(8.))
+                    .rounded(px(metrics::CONTROL_RADIUS))
+                    .bg(rgb(RAISED))
+                    .when(!p.busy, |s| {
+                        s.cursor_pointer()
+                            .hover(|s| s.bg(rgb(HOVER)))
+                            .on_click(cx.listener(|d, _, _, cx| d.choose_identity(cx)))
+                    })
+                    .when_some(path.clone(), |s, path| s.tooltip(hint(path)))
+                    .child(icon("folder", SUBTLE, metrics::ICON))
+                    .child(div().flex_1().truncate().child(name))
+                    .child(
+                        div()
+                            .text_size(px(metrics::META))
+                            .text_color(rgb(SUBTLE))
+                            .child(if file.is_some() {
+                                "更换…"
+                            } else {
+                                "浏览…"
+                            }),
+                    )
+                    .when(focused, |s| {
+                        s.child(decision::ring(metrics::CONTROL_RADIUS, false))
+                    }),
+            )
+            .when_some(path.filter(|_| focused), |s, path| {
+                s.child(
+                    div()
+                        .text_color(rgb(SUBTLE))
+                        .text_size(px(metrics::META))
+                        .child(path),
+                )
+            })
+    }
+
+    fn form_actions(&self, compact: bool, w: &Window, cx: &mut Context<Self>) -> Div {
+        let p = &self.profiles;
+        let focus = p.controls.handle(Area::Actions);
+        let focused = focus.is_focused(w);
+        col()
+            .mx(px(6.))
+            .flex_shrink_0()
+            .when_some(
+                p.error.as_ref().filter(|err| err.field.is_none()),
+                |s, err| {
+                    s.child(
+                        div()
+                            .id("profile-feedback")
+                            .max_h(px(76.))
+                            .overflow_y_scroll()
+                            .child(
+                                form::error(err.message.clone())
+                                    .map(smoke_target!(Error("profile"))),
+                            ),
+                    )
+                },
+            )
+            .child(
+                row()
+                    .gap(px(8.))
+                    .h(px(if compact { 32. } else { 40. }))
+                    .text_size(px(metrics::META))
+                    .text_color(rgb(SUBTLE))
+                    .child(icon("lock", MUTED, metrics::SMALL_ICON))
+                    .child(if p.editor.method == Method::Key {
+                        "私钥口令仅用于本次连接，保存配置只记录文件路径。"
+                    } else {
+                        "密码仅用于本次连接，保存配置不会保存密码。"
+                    }),
+            )
+            .child(
+                row()
+                    .track_focus(focus)
+                    .h(px(if compact { 60. } else { 68. }))
+                    .gap(px(12.))
+                    .border_t_1()
+                    .border_color(rgb(RULE))
+                    .justify_end()
+                    .child(
+                        Button::new("save-profile", "保存")
+                            .glyph("save")
+                            .focused(focused && !p.controls.connect)
+                            .disabled_when(p.busy, "正在处理会话，请稍候")
+                            .disabled_when(p.load_error.is_some(), "会话列表读取失败，已停用保存")
+                            .on_click(cx.listener(|d, _, w, cx| d.save_profile(w, cx))),
+                    )
+                    .child(
+                        Button::new(
+                            "connect",
+                            if self.tabs.is_empty() {
+                                "连接"
+                            } else {
+                                "在新标签中连接"
+                            },
+                        )
+                        .glyph("arrow")
+                        .primary(true)
+                        .focused(focused && p.controls.connect)
+                        .disabled_when(p.busy, "正在处理会话，请稍候")
+                        .on_click(cx.listener(|d, _, w, cx| d.submit(w, cx))),
+                    ),
+            )
+    }
+}

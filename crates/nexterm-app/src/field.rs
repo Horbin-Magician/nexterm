@@ -13,6 +13,7 @@ pub struct Field {
     value: Zeroizing<String>,
     hint: &'static str,
     secret: bool,
+    leading: Option<&'static str>,
     cursor: usize,
     anchor: usize,
     marked: Option<Range<usize>>,
@@ -47,11 +48,18 @@ impl Field {
             value: Zeroizing::new(value.to_string()),
             hint,
             secret,
+            leading: None,
             cursor: value.len(),
             anchor: value.len(),
             marked: None,
             layout: None,
         })
+    }
+
+    pub fn search(cx: &mut App, hint: &'static str) -> Entity<Self> {
+        let field = Self::new(cx, 0, hint, "", false);
+        field.update(cx, |f, _| f.leading = Some("search"));
+        field
     }
 
     pub fn clone_focus(&self) -> FocusHandle {
@@ -259,7 +267,7 @@ impl Field {
             window,
             &content,
             window.text_style().font(),
-            14.,
+            metrics::FIELD,
             if empty { MUTED } else { TEXT },
             None,
         );
@@ -303,15 +311,16 @@ impl Render for Field {
                 index: self.focus.tab_index,
                 focused: self.focus.is_focused(window)
             }))
-            .h(px(39.))
+            .relative()
+            .h(px(metrics::INPUT_HEIGHT))
+            .flex_shrink_0()
             .w_full()
-            .px(px(11.))
+            .px(px(10.))
             .border_1()
-            .border_color(rgb(if self.focus.is_focused(window) {
-                FOCUS
-            } else {
-                RULE
-            }))
+            .border_color(rgb(CONTROL_LINE))
+            .when(self.focus.is_focused(window), |s| {
+                s.child(decision::ring(metrics::CONTROL_RADIUS, false).inset(px(-1.)))
+            })
             .rounded(px(metrics::CONTROL_RADIUS))
             .bg(rgb(BG))
             .cursor(CursorStyle::IBeam)
@@ -329,8 +338,14 @@ impl Render for Field {
                     cx.notify();
                 }),
             )
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .when_some(self.leading, |s, glyph| {
+                s.child(icon(glyph, SUBTLE, metrics::SMALL_ICON))
+            })
             .child(
-                div().size_full().overflow_hidden().child(
+                div().flex_1().min_w_0().h_full().overflow_hidden().child(
                     canvas(
                         |_, _, _| (),
                         move |bounds, _, window, cx| {

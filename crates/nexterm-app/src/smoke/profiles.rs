@@ -15,7 +15,7 @@ use super::{
     text, until, until_root,
 };
 use crate::{
-    profiles::Navigation,
+    profiles::{Area, Navigation, Slot},
     tab::{Page, Phase},
 };
 
@@ -58,7 +58,7 @@ fn navigate(ui: &Desk, cx: &mut Cx, action: Navigation) -> Result<()> {
     Ok(())
 }
 
-async fn setup(ui: &Desk, cx: &mut Cx, root: &Path, demo: bool) -> Result<()> {
+async fn setup(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path, demo: bool) -> Result<()> {
     let form = login_form(ui, cx, root).await?;
     ensure!(
         form.host == "127.0.0.1" && form.user == "demo",
@@ -133,6 +133,7 @@ async fn setup(ui: &Desk, cx: &mut Cx, root: &Path, demo: bool) -> Result<()> {
     press(cx, "escape").await?;
     press(cx, "backspace").await?;
     press(cx, "tab").await?;
+    keyboard_form(ui, cx, &form.port.to_string(), out).await?;
     text(cx, "test-only-credential").await?;
     saved(ui, cx, 1).await?;
     for (idx, (name, group, key)) in [
@@ -143,7 +144,21 @@ async fn setup(ui: &Desk, cx: &mut Cx, root: &Path, demo: bool) -> Result<()> {
     .into_iter()
     .enumerate()
     {
-        click(cx, Target::Button("duplicate-profile")).await?;
+        if idx == 0 {
+            for area in [Area::Auth, Area::Actions, Area::Manage] {
+                press(cx, "tab").await?;
+                ensure!(
+                    ui.update_in(cx, |d, w, _| d.profiles.controls.active(w))? == Some(area),
+                    "failed to focus {area:?}"
+                );
+            }
+            super::activate(cx).await?;
+            ensure!(ui.read_with(cx, |d, cx| {
+                d.profiles.editor.name.read(cx).text().ends_with("副本")
+            })?);
+        } else {
+            click(cx, Target::Button("duplicate-profile")).await?;
+        }
         ui.update_in(cx, |app, _, cx| {
             let e = &mut app.profiles.editor;
             ensure!(
@@ -497,7 +512,7 @@ async fn test_key(ui: &Desk, cx: &mut Cx, root: &Path, protected: bool) -> Resul
                     .profiles
                     .error
                     .as_ref()
-                    .is_some_and(|e| e.contains("请输入私钥口令"))
+                    .is_some_and(|e| e.message.contains("请输入私钥口令"))
         })
         .await?;
         text(cx, &secret).await?;
@@ -568,9 +583,9 @@ pub(super) async fn run(mode: &str, ui: &Desk, cx: &mut Cx, root: &Path, out: &P
         "not the expected test store"
     );
     match step {
-        "save" | "demo" => setup(ui, cx, root, step == "demo").await?,
+        "save" | "demo" => setup(ui, cx, root, out, step == "demo").await?,
         "demo-check" => {
-            setup(ui, cx, root, true).await?;
+            setup(ui, cx, root, out, true).await?;
             press(cx, "enter").await?;
             let ui = &active(ui, cx)?;
             live(ui, cx).await?;
@@ -683,5 +698,68 @@ async fn many(ui: &Desk, cx: &mut Cx, out: &Path) -> Result<()> {
             .contains("node-0999"))?,
         "last result mismatch"
     );
+    Ok(())
+}
+
+async fn keyboard_form(ui: &Desk, cx: &mut Cx, port: &str, out: &Path) -> Result<()> {
+    let all = if cfg!(target_os = "macos") {
+        "cmd-a"
+    } else {
+        "ctrl-a"
+    };
+    cx.update(|w, _| w.resize(size(px(760.), px(550.))))?;
+    press(cx, "shift-tab").await?;
+    press(cx, "shift-tab").await?;
+    press(cx, all).await?;
+    text(cx, "65536").await?;
+    press(cx, SAVE).await?;
+    ensure!(
+        ui.update_in(cx, |d, w, cx| {
+            let p = &d.profiles;
+            p.error.as_ref().and_then(|e| e.field) == Some(Slot::Port)
+                && p.editor.port.read(cx).clone_focus().is_focused(w)
+                && !p.busy
+        })?,
+        "invalid port did not focus the port field"
+    );
+    capture(cx, out, "port-error.png").await?;
+    super::targets::center(cx, Target::Error("profile"))?;
+    press(cx, all).await?;
+    text(cx, port).await?;
+    press(cx, "tab").await?;
+    press(cx, "tab").await?;
+    text(cx, "test-only-credential").await?;
+    press(cx, "tab").await?;
+    press(cx, "right").await?;
+    press(cx, "tab").await?;
+    ensure!(
+        ui.update_in(cx, |d, w, cx| {
+            let p = &d.profiles;
+            p.editor.method == Method::Key
+                && p.editor.secret.read(cx).text().is_empty()
+                && p.controls.active(w) == Some(Area::Identity)
+        })?,
+        "keyboard auth change missed the picker or retained a secret"
+    );
+    press(cx, SAVE).await?;
+    ensure!(ui.update_in(cx, |d, w, _| {
+        let p = &d.profiles;
+        p.error.as_ref().and_then(|e| e.field) == Some(Slot::Identity)
+            && p.controls.active(w) == Some(Area::Identity)
+    })?);
+    capture(cx, out, "missing-key.png").await?;
+    super::targets::center(cx, Target::Error("profile"))?;
+    press(cx, "shift-tab").await?;
+    press(cx, "left").await?;
+    press(cx, "shift-tab").await?;
+    ensure!(ui.update_in(cx, |d, w, cx| {
+        d.profiles.editor.method == Method::Password
+            && d.profiles
+                .editor
+                .secret
+                .read(cx)
+                .clone_focus()
+                .is_focused(w)
+    })?);
     Ok(())
 }

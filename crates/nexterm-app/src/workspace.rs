@@ -4,7 +4,6 @@ mod bar;
 mod closing;
 pub(crate) mod queue;
 
-use anyhow::{Context as _, Result, ensure};
 use directories::ProjectDirs;
 use gpui::{prelude::*, *};
 use nexterm_session::{Trust, profile::Method};
@@ -12,7 +11,7 @@ use std::path::PathBuf;
 use tokio::runtime::Handle;
 
 use crate::{
-    profiles::{Navigation, Profiles},
+    profiles::{Issue, Navigation, Profiles, Slot},
     tab::{Login, Tab, TabEvent, TabId, Target},
     ui::*,
 };
@@ -51,7 +50,7 @@ impl Workspace {
         let mut view = Self {
             runtime,
             directory,
-            profiles: Profiles::new(cx),
+            profiles: Profiles::new(window, cx),
             tabs: Vec::new(),
             pane: Pane::Profiles,
             selected: None,
@@ -212,18 +211,17 @@ impl Workspace {
         self.restore(window, cx);
     }
 
-    fn form_login(&self, cx: &mut Context<Self>) -> Result<Login> {
+    fn form_login(&self, cx: &mut Context<Self>) -> Result<Login, Issue> {
         let profile = self.profiles.editor.profile(cx)?;
         let file = self
             .directory
             .as_ref()
-            .context("找不到用户配置目录")?
+            .ok_or_else(|| Issue::general("找不到用户配置目录"))?
             .join("known_hosts");
         let secret = self.profiles.editor.secret.update(cx, |f, cx| f.take(cx));
-        ensure!(
-            profile.auth != Method::Password || !secret.is_empty(),
-            "请输入密码"
-        );
+        if profile.auth == Method::Password && secret.is_empty() {
+            return Err(Issue::at(Slot::Secret, "请输入密码"));
+        }
         Ok(Login {
             target: Target {
                 ask_secret: profile.auth == Method::Password || !secret.is_empty(),
@@ -245,10 +243,7 @@ impl Workspace {
         self.profiles.error = None;
         self.profiles.notice = None;
         match self.form_login(cx) {
-            Err(err) => {
-                self.profiles.error = Some(err.to_string());
-                self.focus_editor(window, cx);
-            }
+            Err(issue) => self.profiles.report(issue, window, cx),
             Ok(login) => self.start_login(login, window, cx),
         }
         cx.notify();
@@ -303,7 +298,7 @@ impl Workspace {
                 if self.pane == Pane::Terminal && self.selected == Some(id) && !self.blocked() {
                     self.resume_search = false;
                     self.show_profiles(window, cx);
-                    self.profiles.error = error.clone();
+                    self.profiles.error = error.as_ref().map(Issue::general);
                     self.forget(id, window, cx);
                 }
             }
@@ -349,6 +344,12 @@ impl Workspace {
         if !self.in_profiles() || self.blocked() || event.prefer_character_input {
             return;
         }
+        if self.profile_control_key(event, window, cx) {
+            cx.stop_propagation();
+            window.prevent_default();
+            cx.notify();
+            return;
+        }
         let mods = event.keystroke.modifiers;
         let command = if cfg!(target_os = "macos") {
             mods.platform
@@ -384,6 +385,7 @@ impl Workspace {
                         .move_highlight(if name == "up" { -1 } else { 1 }, cx);
                     cx.notify();
                 }
+                "enter" if event.is_held => {}
                 "enter" if searching => {
                     if let Some(id) = self.profiles.move_highlight(0, cx) {
                         self.navigate(Navigation::Select(id), window, cx);
