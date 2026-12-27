@@ -307,6 +307,22 @@ async fn management_versioned_text_saves_and_conflicts() {
         assert_eq!(peer.read("remote/notes"), "第一行\r\n");
         peer.assert_no_parts("remote");
     }
+    fs::write(peer.path("stage-group"), b"").unwrap();
+    for draft in ["private draft", ""] {
+        let error = run(&s, save(doc.clone(), draft)).await.err().unwrap();
+        let message = format!("{error:#}");
+        assert!(message.contains("属主"), "{message}");
+        assert!(!message.contains("private draft"));
+        peer.assert_no_parts("remote");
+    }
+    assert_eq!(
+        peer.count("draft-write"),
+        0,
+        "wrote before checking the group"
+    );
+    assert_eq!(peer.read("remote/notes"), "第一行\r\n");
+    peer.assert_no_parts("remote");
+    fs::remove_file(peer.path("stage-group")).unwrap();
     let Response::Text(after) = run(&s, save(doc, "第二行\r\n")).await.unwrap() else {
         panic!()
     };

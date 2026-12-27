@@ -157,6 +157,22 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
                 raise asyncssh.SFTPPermissionDenied("fixture is read-only")
             return super().open(path, pflags, attrs)
 
+        def stage_attributes(self, result, name):
+            # Model a server assigning a new file to a different group.
+            if (name and Path(os.fsdecode(name)).match(".nexterm-*.part")
+                    and (root / "stage-group").exists()):
+                attrs = asyncssh.SFTPAttrs.from_local(result)
+                attrs.uid = attrs.uid or 0
+                attrs.gid = ((attrs.gid or 0) + 1) % 65536
+                return attrs
+            return result
+
+        def fstat(self, file_obj):
+            return self.stage_attributes(super().fstat(file_obj), getattr(file_obj, "name", None))
+
+        def lstat(self, path):
+            return self.stage_attributes(super().lstat(path), path)
+
         async def realpath(self, path):
             if path == b"/logs" and (root / "slow-listing").exists():
                 record("slow-listing")
@@ -189,6 +205,8 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
             return data
 
         async def write(self, file_obj, offset, data):
+            if offset == 0 and (root / "stage-group").exists():
+                record("draft-write")
             if sparse_peer is not None:
                 return sparse_peer.write(file_obj, offset, data)
             # Make overlap with the terminal observable even on fast loopback.

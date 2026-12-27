@@ -119,13 +119,40 @@ impl Work<'_> {
             )
             .await
             .map_err(node::uncertain)?;
+        let mut authorized = false;
         let write = async {
+            if let Some(old) = original {
+                // SFTP CREATE can inherit the directory's group instead of
+                // the original file's. Check the open handle before any bytes
+                // are written, then check again before restoring the mode.
+                let created = f.metadata().await?;
+                let mode = old.item.mode.context(i18n::t("不能保留原权限，请另存"))?;
+                // Ignore file-type and owner bits. Reject special bits or
+                // additional rights granted to the group or other users.
+                const SPECIAL_GROUP_OTHER: u32 = 0o7000 | 0o077;
+                ensure!(
+                    created.is_regular()
+                        && created.size == Some(0)
+                        && created.uid.zip(created.gid) == old.item.owner
+                        && created
+                            .permissions
+                            .is_some_and(|p| p & SPECIAL_GROUP_OTHER & !mode == 0),
+                    i18n::t("无法保留文件权限或属主，请另存")
+                );
+            }
+            self.check()?;
+            authorized = true;
             for chunk in content.as_bytes().chunks(32768) {
                 self.check()?;
                 f.write_all(chunk).await?;
             }
             f.flush().await?;
             if let Some(old) = original {
+                let written = f.metadata().await?;
+                ensure!(
+                    written.uid.zip(written.gid) == old.item.owner,
+                    i18n::t("无法保留文件权限或属主，请另存")
+                );
                 let mut mode = FileAttributes::empty();
                 mode.permissions = old.item.mode;
                 f.set_metadata(mode)
@@ -169,12 +196,16 @@ impl Work<'_> {
             Ok(item)
         }
         .await;
-        // Only clean a failed partial write owned by this handle. If the
-        // complete stage failed revalidation its contents need inspection.
+        // Clean an untouched empty stage or an incomplete write only.
+        // Complete stages which fail revalidation need inspection.
         if result.is_err()
-            && handle
-                .as_ref()
-                .is_ok_and(|a| a.size != Some(content.len() as u64))
+            && handle.as_ref().is_ok_and(|a| {
+                if authorized {
+                    a.size != Some(content.len() as u64)
+                } else {
+                    a.size == Some(0)
+                }
+            })
         {
             transfer::cleanup_remote(self.sftp, stage, handle.as_ref().ok())
                 .await
