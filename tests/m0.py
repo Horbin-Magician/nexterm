@@ -494,7 +494,7 @@ async def gui(args):
     out = smoke_output(target, "m0")
     with tempfile.TemporaryDirectory(prefix="nexterm-") as temp:
         root = Path(temp).resolve()
-        if args.gui:
+        if not (args.demo or args.bench):
             (root / "measure-first-pty").touch()
         async with fixture(root, bench=args.bench):
             mode = "--demo" if args.demo else "--bench" if args.bench else "--smoke"
