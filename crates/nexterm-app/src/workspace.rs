@@ -3,6 +3,7 @@
 mod bar;
 mod closing;
 pub(crate) mod queue;
+mod tools;
 
 use directories::ProjectDirs;
 use gpui::{prelude::*, *};
@@ -28,6 +29,12 @@ pub struct Workspace {
     pub(super) runtime: Handle,
     pub(super) directory: Option<PathBuf>,
     pub(super) profiles: Profiles,
+    pub(super) preferences:
+        nexterm_session::settings::Store<nexterm_session::settings::Preferences>,
+    pub(super) preference_error: Option<String>,
+    tool: Option<tools::Tool>,
+    tool_busy: bool,
+    tool_error: Option<String>,
     pub(crate) tabs: Vec<Entity<Tab>>,
     pub(crate) pane: Pane,
     pub(crate) selected: Option<TabId>,
@@ -50,6 +57,11 @@ impl Workspace {
             runtime,
             directory,
             profiles: Profiles::new(window, cx),
+            preferences: Default::default(),
+            preference_error: None,
+            tool: None,
+            tool_busy: false,
+            tool_error: None,
             tabs: Vec::new(),
             pane: Pane::Profiles,
             selected: None,
@@ -100,7 +112,7 @@ impl Workspace {
     }
 
     fn blocked(&self) -> bool {
-        self.confirmation.is_some() || self.quitting
+        self.confirmation.is_some() || self.quitting || self.tool.is_some()
     }
 
     pub(super) fn in_profiles(&self) -> bool {
@@ -262,7 +274,9 @@ impl Workspace {
         let id = TabId(self.next_tab);
         self.next_tab += 1;
         let runtime = self.runtime.clone();
+        let style = self.preferences.data.resolve(&login.target.profile);
         let tab = cx.new(|cx| Tab::new(id, runtime, login.target, window, cx));
+        tab.update(cx, |tab, cx| tab.apply_style(style, cx));
         cx.subscribe_in(&tab, window, Self::lifecycle).detach();
         // A PTY frame normally only invalidates the terminal. Rebuild the tab
         // strip on metadata changes, and the queue while it is visible.
@@ -439,6 +453,9 @@ impl Render for Workspace {
             Pane::Terminal => body.children(self.active(cx).cloned()),
         };
         root.child(body)
+            .when_some(self.tool.as_ref(), |s, tool| {
+                s.child(self.tool_view(tool, window, cx))
+            })
             .when(self.pane == Pane::Queue && self.queue.in_details(), |s| {
                 s.child(self.queue_details(cx))
             })

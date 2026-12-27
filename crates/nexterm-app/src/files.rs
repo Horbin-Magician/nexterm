@@ -300,6 +300,22 @@ impl Tab {
         self.browse_route(Route::visit(path));
     }
 
+    pub(crate) fn locate_remote_path(&mut self, path: &str) {
+        if !self.browse_available() || self.files.editor.is_some() || !path.starts_with('/') {
+            return;
+        }
+        self.files.hidden = false;
+        let (parent, name) = path.rsplit_once('/').unwrap_or(("/", ""));
+        self.list_directory(if parent.is_empty() {
+            "/".to_owned()
+        } else {
+            parent.to_owned()
+        });
+        if !name.is_empty() {
+            self.files.locate = Some((self.files.history.latest_request, name.into()));
+        }
+    }
+
     fn locate_upload(&mut self) {
         let Some(report) = &self.files.report else {
             return;

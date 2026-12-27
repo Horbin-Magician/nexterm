@@ -1,0 +1,152 @@
+//! Window-owned tools. While a panel is open its text fields and actions are
+//! local. Losing focus disarms PTY input and discards any pending paste.
+mod settings;
+use super::{Pane, Workspace};
+use crate::{field::Field, ui::*};
+use gpui::{prelude::*, *};
+use nexterm_session::settings::Preferences;
+
+pub(super) enum Tool {
+    Settings(Box<settings::Editor>),
+}
+
+impl Workspace {
+    pub(crate) fn tools_button(&self, cx: &Context<Self>) -> Stateful<Div> {
+        Button::icon(
+            if self.in_profiles() {
+                "profile-tools"
+            } else {
+                "workspace-tools"
+            },
+            "settings",
+        )
+        .on_click(cx.listener(|ui, _, w, cx| ui.open_settings(w, cx)))
+        .tooltip(hint(if cfg!(target_os = "macos") {
+            "终端设置  ⌘,"
+        } else {
+            "终端设置  Ctrl+,"
+        }))
+    }
+
+    fn open_tool(
+        &mut self,
+        tool: Tool,
+        focus: Option<FocusHandle>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.quitting
+            || self.confirmation.is_some()
+            || self.profiles.pending.is_some()
+            || self.tool_busy
+        {
+            return;
+        }
+        if self.tool.is_none() {
+            self.leave(w, cx);
+        }
+        self.tool = Some(tool);
+        self.tool_error = None;
+        focus.as_ref().unwrap_or(&self.root_focus).focus(w, cx);
+        w.refresh();
+        cx.notify();
+    }
+
+    fn close_tool(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.tool_busy {
+            return;
+        }
+        self.tool = None;
+        self.tool_error = None;
+        self.restore(w, cx);
+    }
+
+    pub(super) fn tool_key(
+        &mut self,
+        event: &KeyDownEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = event.keystroke.key.as_str();
+        let modifiers = event.keystroke.modifiers;
+        if self.tool_busy {
+            // A write in progress owns the dialog.
+        } else if event.prefer_character_input {
+            return;
+        } else if key == "escape" {
+            self.close_tool(w, cx);
+        } else if key == "enter" && (modifiers.control || modifiers.platform) && !event.is_held {
+            match self.tool {
+                Some(Tool::Settings(_)) => self.save_settings(w, cx),
+                None => return,
+            }
+        } else {
+            return;
+        }
+        w.prevent_default();
+        cx.stop_propagation();
+    }
+
+    pub(super) fn tool_view(&self, tool: &Tool, window: &Window, cx: &Context<Self>) -> Div {
+        let body = match tool {
+            Tool::Settings(editor) => self.settings_view(editor, window, cx),
+        };
+        decision::overlay(CLOSE_SCRIM).child(
+            body.when_some(self.tool_error.as_ref(), |s, err| {
+                s.child(form::error(err.clone()))
+            })
+            .when(self.tool_busy, |s| {
+                s.child(div().text_color(rgb(SUBTLE)).child("处理中…"))
+            }),
+        )
+    }
+
+    pub(crate) fn apply_preferences(&mut self, cx: &mut Context<Self>) {
+        for tab in &self.tabs {
+            tab.update(cx, |t, cx| {
+                t.apply_style(self.preferences.data.resolve(&t.target.profile), cx)
+            });
+        }
+    }
+
+    fn save_preferences(&mut self, data: Preferences, w: &mut Window, cx: &mut Context<Self>) {
+        if self.tool_busy {
+            return;
+        }
+        if let Some(error) = &self.preference_error {
+            self.tool_error = Some(error.clone());
+            cx.notify();
+            return;
+        }
+        let Some(directory) = self.directory.clone() else {
+            self.tool_error = Some("找不到用户配置目录".into());
+            cx.notify();
+            return;
+        };
+        self.tool_busy = true;
+        self.tool_error = None;
+        let old = self.preferences.clone();
+        let job = self
+            .runtime
+            .spawn_blocking(move || old.save(&directory, data));
+        cx.spawn_in(w, async move |view, cx| {
+            let result = job
+                .await
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("保存任务中断")));
+            let _ = view.update_in(cx, |ui, w, cx| {
+                ui.tool_busy = false;
+                match result {
+                    Ok(saved) => {
+                        ui.preferences = saved;
+                        ui.apply_preferences(cx);
+                        ui.close_tool(w, cx);
+                    }
+                    Err(err) => ui.tool_error = Some(err.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+}

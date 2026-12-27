@@ -472,6 +472,7 @@ impl Workspace {
                 .flatten();
             (
                 filter,
+                reload.then(|| nexterm_session::settings::Store::<nexterm_session::settings::Preferences>::load(&directory)),
                 match change {
                     None => ProfileBook::load(&directory),
                     Some(edit) => original.commit(&directory, edit),
@@ -479,11 +480,21 @@ impl Workspace {
             )
         });
         cx.spawn_in(window, async move |view, cx| {
-            let (filter, result) = job
+            let (filter, preferences, result) = job
                 .await
                 .context("配置任务未完成")
-                .unwrap_or_else(|err| (None, Err(err)));
+                .unwrap_or_else(|err| (None, None, Err(err)));
             let _ = view.update_in(cx, |ui, window, cx| {
+                if let Some(result) = preferences {
+                    match result {
+                        Ok(store) => {
+                            ui.preferences = store;
+                            ui.preference_error = None;
+                            ui.apply_preferences(cx);
+                        }
+                        Err(err) => ui.preference_error = Some(err.to_string()),
+                    }
+                }
                 let p = &mut ui.profiles;
                 p.busy = false;
                 if let Some(state) = filter {

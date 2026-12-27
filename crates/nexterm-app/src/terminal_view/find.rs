@@ -101,6 +101,15 @@ impl Finder {
 }
 
 impl Tab {
+    #[cfg(feature = "ui-smoke")]
+    pub(crate) fn find_status(&self) -> String {
+        self.surface
+            .find
+            .as_ref()
+            .map(Finder::status)
+            .unwrap_or_default()
+    }
+
     pub(crate) fn find_open(&self) -> bool {
         self.surface.find.is_some()
     }
@@ -370,7 +379,10 @@ impl Tab {
                 Button::icon("find-copy", "copy")
                     .disabled_when(f.result.matches.is_empty(), "没有匹配项")
                     .on_click(cx.listener(|t, _, _, cx| t.copy_match(cx)))
-                    .tooltip(hint("复制当前匹配")),
+                    .map(smoke_target!(Button("find-copy")))
+                    .when(!f.result.matches.is_empty(), |s| {
+                        s.tooltip(hint("复制当前匹配"))
+                    }),
             )
             .child(
                 Button::icon("find-close", "close")

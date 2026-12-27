@@ -81,6 +81,9 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.tool.is_some() {
+            return;
+        }
         if let Some(request) = &mut self.confirmation {
             if let Some(approve) = request.focus.up(e) {
                 self.answer_close(approve, w, cx);
@@ -109,6 +112,10 @@ impl Workspace {
         } else {
             m.control && !m.platform
         };
+        if self.tool.is_some() {
+            self.tool_key(e, w, cx);
+            return;
+        }
         if self.quitting {
             // Cleanup cannot be interrupted.
         } else if let Some(request) = &mut self.confirmation {
@@ -125,6 +132,8 @@ impl Workspace {
             self.queue_key(e, w, cx);
         } else if e.prefer_character_input || m.alt {
             return;
+        } else if command && !m.shift && name == "," {
+            self.open_settings(w, cx);
         } else if m.control && !m.platform && name == "tab" {
             self.cycle(m.shift, w, cx);
         } else if command && (mac || m.shift) && name == "t" {
@@ -322,7 +331,7 @@ impl Workspace {
             - profiles_width
             - queue_width
             - 2. * padding
-            - metrics::COMPACT;
+            - 2. * metrics::COMPACT;
         let range = page(self.tabs.len(), self.selected_index(cx), available);
         let overflow = range.len() < self.tabs.len();
         let width = ((available - if overflow { 2. * metrics::COMPACT } else { 0. })
@@ -418,6 +427,7 @@ impl Workspace {
                         .on_click(cx.listener(|ui, _, w, cx| ui.show_profiles(w, cx))),
                 ),
             )
+            .child(self.tools_button(cx))
             .child(
                 navigation(
                     "transfer-queue",

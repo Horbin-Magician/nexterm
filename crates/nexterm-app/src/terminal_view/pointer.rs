@@ -162,6 +162,17 @@ impl Tab {
             }
         } else {
             let hit = grid.hit(e.position);
+            if button == Button::Left
+                && (if cfg!(target_os = "macos") {
+                    e.modifiers.platform
+                } else {
+                    e.modifiers.control
+                })
+                && !e.modifiers.alt
+                && self.inspect_link(hit, window, cx)
+            {
+                return;
+            }
             if self.pointer_mode().mouse != Tracking::Off && !e.modifiers.shift && !e.modifiers.alt
             {
                 self.surface.drag = Some(Drag::Remote(button));

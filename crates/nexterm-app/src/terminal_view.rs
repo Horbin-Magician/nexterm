@@ -1,5 +1,6 @@
 //! The GPUI surface renders cell coordinates, including wide glyphs and
 //! selection spans. Network I/O and VT parsing stay in nexterm-session.
+pub(crate) mod appearance;
 mod commands;
 mod find;
 mod ime;
@@ -38,6 +39,12 @@ impl Geometry {
 
 #[derive(Default)]
 pub struct Surface {
+    pub(crate) style: nexterm_session::settings::Appearance,
+    pub(crate) encoding: nexterm_session::Encoding,
+    face: Option<Font>,
+    markers: Vec<nexterm_session::Pattern>,
+    blink: Option<Task<()>>,
+    cursor_off: bool,
     pub size: Option<GridSize>,
     pub(super) grid: Option<Geometry>,
     ime: Composition,
@@ -79,14 +86,14 @@ impl Surface {
     }
 
     pub(super) fn prefer_terminal_only(&self, window: &Window) -> bool {
-        let cell = line(window, "M", font(MONO), self.font_size(), TEXT, None)
+        let cell = line(window, "M", self.face(), self.font_size(), TEXT, None)
             .width
             .max(px(1.));
         metrics::prefer_terminal_only(window.viewport_size().width.into(), cell.into())
     }
 
     fn font_size(&self) -> f32 {
-        FONT_SIZE + self.zoom as f32
+        (self.style.size.map(f32::from).unwrap_or(FONT_SIZE) + self.zoom as f32).clamp(10., 48.)
     }
 
     fn end_drag(&mut self) {
@@ -109,6 +116,11 @@ impl Surface {
         let zoom = self.zoom;
         *self = Self {
             zoom,
+            style: self.style.clone(),
+            encoding: self.encoding,
+            face: self.face.clone(),
+            markers: std::mem::take(&mut self.markers),
+            blink: self.blink.take(),
             #[cfg(feature = "ui-smoke")]
             test_clipboard: self.test_clipboard.as_ref().map(|_| String::new()),
             ..Self::default()
@@ -138,13 +150,13 @@ impl Tab {
         }
     }
 
-    pub(super) fn terminal_view(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn terminal_view(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let entity = cx.entity();
         div()
             .relative()
             .flex_1()
             .min_w_0()
-            .bg(rgb(nexterm_session::BACKGROUND))
+            .bg(rgb(appearance::colors(&self.surface.style, window).1))
             .pl(px(metrics::TERM_LEFT))
             .pr(px(metrics::TERM_RIGHT))
             .py(px(metrics::TERM_VERTICAL))
@@ -187,11 +199,13 @@ impl Tab {
         cx: &mut Context<Self>,
     ) {
         let font_size = self.surface.font_size();
-        let face = font(MONO);
+        let face = self.surface.face();
         let cell = line(window, "M", face.clone(), font_size, TEXT, None)
             .width
             .max(px(1.));
-        let height = px((font_size * 1.45).round());
+        let cell = (cell + px(self.surface.style.spacing.unwrap_or(0) as f32)).max(px(1.));
+        let height =
+            px((font_size * self.surface.style.height.unwrap_or(145) as f32 / 100.).round());
         let dimensions = GridSize::new(
             (bounds.size.width / cell) as u16,
             (bounds.size.height / height) as u16,
@@ -229,7 +243,16 @@ impl Tab {
         // Explicit masking avoids a stale wide frame spilling into the file
         // pane during the round trip for SSH window-change.
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            paint_cells(frame, grid, &face, font_size, window, cx);
+            paint_cells(
+                frame,
+                grid,
+                &face,
+                font_size,
+                appearance::colors(&self.surface.style, window),
+                window,
+                cx,
+            );
+            self.surface.paint_markers(frame, grid, window);
             if let Some(find) = &self.surface.find {
                 find.paint(frame, grid, window);
             }
@@ -244,9 +267,12 @@ impl Tab {
                 if self.surface.ime.active() {
                     self.surface
                         .ime
-                        .paint(grid, caret.origin, font_size, window, cx);
-                } else if frame.cursor.is_some() && frame.size == dimensions {
-                    paint_cursor(caret, frame.cursor_shape, window);
+                        .paint(grid, caret.origin, font_size, &face, window, cx);
+                } else if frame.cursor.is_some()
+                    && frame.size == dimensions
+                    && !self.surface.cursor_off
+                {
+                    paint_cursor(caret, self.surface.shape(frame.cursor_shape), window);
                 }
             }
         });
@@ -286,6 +312,7 @@ fn paint_cells(
     grid: Geometry,
     face: &Font,
     font_size: f32,
+    (fg, bg): (u32, u32),
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -299,7 +326,7 @@ fn paint_cells(
             let origin = grid.point(span.column, y);
             let width = grid.cell * span.width as f32;
             let style = span.style;
-            if style.background != nexterm_session::BACKGROUND {
+            if !style.default_background && style.background != bg {
                 window.paint_quad(fill(
                     Bounds::new(origin, size(width, grid.height)),
                     rgb(style.background),
@@ -313,7 +340,12 @@ fn paint_cells(
                 font = font.italic();
             }
             let force = span.text.is_ascii().then_some(grid.cell);
-            let glyphs = line(window, &span.text, font, font_size, style.foreground, force);
+            let color = if style.default_foreground {
+                fg
+            } else {
+                style.foreground
+            };
+            let glyphs = line(window, &span.text, font, font_size, color, force);
             let _ = glyphs.paint(origin, grid.height, TextAlign::Left, None, window, cx);
             for offset in [
                 style.underline.then_some(grid.height - px(3.)),
@@ -324,7 +356,7 @@ fn paint_cells(
             {
                 window.paint_quad(fill(
                     Bounds::new(point(origin.x, origin.y + offset), size(width, px(1.))),
-                    rgb(style.foreground),
+                    rgb(color),
                 ));
             }
         }

@@ -3554,6 +3554,7 @@ dependencies = [
  "nexterm-session",
  "tokio",
  "unicode-segmentation",
+ "url",
  "zeroize",
 ]
 

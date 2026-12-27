@@ -103,10 +103,11 @@ impl Composition {
         grid: Geometry,
         point: Point<Pixels>,
         font_size: f32,
+        face: &Font,
         window: &mut Window,
         cx: &mut App,
     ) {
-        let shaped = line(window, &self.text, font(MONO), font_size, ACCENT, None);
+        let shaped = line(window, &self.text, face.clone(), font_size, ACCENT, None);
         let selected = bytes(&self.text, self.selection.clone());
         let x1 = shaped.x_for_index(selected.start);
         let x2 = shaped.x_for_index(selected.end);

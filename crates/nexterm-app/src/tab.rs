@@ -242,10 +242,11 @@ impl Tab {
             .profile
             .connection(secret, self.target.trust.clone())
             .and_then(|config| {
-                Session::start(
+                Session::start_with(
                     &self.runtime,
                     config,
                     self.surface.size.unwrap_or(GridSize::new(90, 26)),
+                    self.surface.style.terminal(),
                 )
             });
         let (session, mut updates) = match result {
@@ -396,6 +397,7 @@ impl Tab {
                 };
                 self.files.connected(attempt.retry);
                 self.files.hidden = hidden && !self.files.needs_decision();
+                self.surface.encoding = self.surface.style.terminal().encoding;
                 self.surface.reset_session();
                 if self.foreground {
                     self.focus.focus(window, cx);

@@ -190,6 +190,11 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003):
             elif command == "m2-history":
                 for i in range(180):
                     out.write(f"\033[36mrow-{i:03d}\033[0m  中文日志  |  session {i:03d}\n")
+            elif command == "m5-sample":
+                for n, level in enumerate(("Error", "ERROR", "error")):
+                    out.write(f"{level}  {n:03d}  " + "中文测试" * 38 + "日志结尾\n")
+                for n in range(50):
+                    out.write(f"later-{n:03d}\n")
             elif command == "m2-wrap":
                 out.write("wrap-" + "0123456789" * 12 + "中文结尾\n")
             elif command == "m2-brief-editor":

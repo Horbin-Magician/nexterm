@@ -339,7 +339,9 @@ impl Tab {
                         },
                     ),
             )
-            .when(!compact && keys.is_none(), |s| s.child("UTF-8"))
+            .when(!compact && keys.is_none(), |s| {
+                s.child(self.surface.encoding.name())
+            })
             .when_some(keys, |s, keys| {
                 s.child(div().text_color(rgb(FOCUS)).flex_shrink_0().child(keys))
             })
@@ -376,7 +378,7 @@ impl Render for Tab {
                         .flex()
                         .flex_1()
                         .min_h_0()
-                        .child(self.terminal_view(cx))
+                        .child(self.terminal_view(window, cx))
                         .when(!self.files.hidden, |s| s.child(self.files_view(window, cx))),
                 )
                 .child(self.footer(window, cx)),

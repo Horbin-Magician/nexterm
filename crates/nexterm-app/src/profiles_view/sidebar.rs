@@ -62,6 +62,7 @@ impl Workspace {
                         format!("已保存的会话   {total}")
                     }),
             )
+            .child(self.tools_button(cx))
             .child(
                 Button::icon("reload-profiles", "refresh")
                     .focused(focused(1))

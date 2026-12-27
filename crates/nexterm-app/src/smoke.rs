@@ -19,6 +19,7 @@ use crate::{
 
 mod files;
 mod profiles;
+mod roadmap;
 mod tabs;
 pub(crate) mod targets;
 mod terminal;
@@ -35,6 +36,7 @@ pub(super) fn test_directory() -> Option<std::path::PathBuf> {
         "--demo"
             | "--bench"
             | "--smoke"
+            | "--m5"
             | "--terminal"
             | "--terminal-linux"
             | "--terminal-demo"
@@ -86,7 +88,9 @@ pub fn start(window: &Window, cx: &mut Context<Workspace>) {
     let output = std::path::PathBuf::from(output);
     cx.set_global(targets::Frame::default());
     cx.spawn_in(window, async move |ui, cx| {
-        let result = if mode.starts_with("--tabs-") {
+        let result = if mode == "--m5" {
+            roadmap::terminal(&ui, cx, &root, &output).await
+        } else if mode.starts_with("--tabs-") {
             tabs::run(&mode, &ui, cx, &root, &output).await
         } else if mode.starts_with("--file-") {
             files::run(&mode, &ui, cx, &root, &output).await

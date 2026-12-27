@@ -14,6 +14,8 @@ const ANSI: [u32; 16] = [
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Style {
+    pub default_foreground: bool,
+    pub default_background: bool,
     pub foreground: u32,
     pub background: u32,
     pub bold: bool,
@@ -107,6 +109,16 @@ impl Frame {
                 fg = dim(fg);
             }
             let style = Style {
+                default_foreground: matches!(
+                    item.fg,
+                    Color::Named(alacritty_terminal::vte::ansi::NamedColor::Foreground)
+                ) && !flags.intersects(Flags::INVERSE | Flags::DIM)
+                    && content.colors[256].is_none(),
+                default_background: matches!(
+                    item.bg,
+                    Color::Named(alacritty_terminal::vte::ansi::NamedColor::Background)
+                ) && !flags.contains(Flags::INVERSE)
+                    && content.colors[257].is_none(),
                 foreground: fg,
                 background: bg,
                 bold: flags.contains(Flags::BOLD),
@@ -121,7 +133,11 @@ impl Frame {
                 item.c
             };
             let marks = if hidden { None } else { item.zerowidth() };
-            if ch == ' ' && marks.is_none() && bg == BACKGROUND && !style.underline && !style.strike
+            if ch == ' '
+                && marks.is_none()
+                && style.default_background
+                && !style.underline
+                && !style.strike
             {
                 continue;
             }
