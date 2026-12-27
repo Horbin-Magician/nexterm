@@ -40,7 +40,9 @@ async fn local_shell_cjk_resize_exit_and_close() {
             "Windows PowerShell" | "PowerShell 7" => {
                 "Write-Output ('本地'+$PWD.Path); Get-Content -LiteralPath ./cwd-check.txt\r"
             }
-            _ => "printf '本地%s\\n' \"$PWD\"; cat cwd-check.txt; echo; stty size\r",
+            _ => {
+                "/bin/stty size > pty-size.txt; cat pty-size.txt; printf '本地%s\\n' \"$PWD\"; cat cwd-check.txt; echo\r"
+            }
         };
         let shell = LocalShell {
             program,
@@ -61,9 +63,9 @@ async fn local_shell_cjk_resize_exit_and_close() {
         if !matches!(ready, Event::Ready | Event::Frame(_)) {
             panic!("unexpected initial state")
         }
-        session.resize(Size::new(124, 32));
-        // Resize and the first default prompt arrive independently. In
-        // particular PSReadLine may flush input while it starts up.
+        // Observe the first prompt before resizing. Some shells restore their
+        // saved dimensions during startup, and PSReadLine can flush early input.
+        let mut resized = false;
         let mut screen = String::new();
         let mut submitted = false;
         let matched = timeout(Duration::from_secs(25), async {
@@ -71,10 +73,22 @@ async fn local_shell_cjk_resize_exit_and_close() {
                 match events.next().await.expect("PTY worker ended") {
                     Event::Frame(frame) => {
                         screen = frame.text().replace('\n', "");
+                        if !resized {
+                            let prompted = if cfg!(windows) {
+                                screen.contains("中文 目录>")
+                            } else {
+                                screen.trim_end().ends_with(['$', '%', '#'])
+                            };
+                            if prompted {
+                                session.resize(Size::new(124, 32));
+                                resized = true;
+                            }
+                            continue;
+                        }
                         if frame.size != Size::new(124, 32) {
                             continue;
                         }
-                        if !submitted && (!cfg!(windows) || screen.contains("中文 目录>")) {
+                        if !submitted {
                             session.send(Input::Text(cmd.into())).unwrap();
                             submitted = true;
                         }
@@ -97,12 +111,18 @@ async fn local_shell_cjk_resize_exit_and_close() {
         .await;
         assert!(
             matched.is_ok(),
-            "{name} CJK test stalled, submitted={submitted}, cwd={}, token={}, marker={}, frame chars={}",
+            "{name} CJK test stalled, submitted={submitted}, cwd={}, token={}, marker={}, frame chars={}, stty={:?}",
             screen.contains("中文 目录"),
             screen.contains(&token),
             screen.contains("本地"),
-            screen.len()
+            screen.len(),
+            std::fs::read_to_string(cwd.join("pty-size.txt")).ok()
         );
+        if !cfg!(windows) {
+            let size = cwd.join("pty-size.txt");
+            assert_eq!(std::fs::read_to_string(&size).unwrap().trim(), "32 124");
+            std::fs::remove_file(size).unwrap();
+        }
         if name == "CMD" || name == "zsh" {
             session.send(Input::Text("exit\r".into())).unwrap();
         } else {
