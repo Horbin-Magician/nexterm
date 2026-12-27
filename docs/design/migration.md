@@ -2,45 +2,55 @@
 
 [总览](README.md) · [规范](DESIGN.md) · [核查清单](inventory.md) · [验收矩阵](validation.md)
 
-以下是后续工作提案。本轮不创建 Rust 模块、不迁移数据、不变更交互。阶段代号 D0–D6 专用于设计落地，与产品路线图 M5–M11 分开。建议以 A 为首个试点，三个方向只实现最终选定的一种。
+方案 A「紧凑双栏」已用于默认界面。D0–D6 是设计迁移阶段，与产品里程碑独立。组件改动限于 `nexterm-app`，没有变更 SSH 协议、SFTP 任务引擎、终端模拟器、配置格式或依赖。
+
+| 阶段 | 主要提交 | 实现与证据 |
+| --- | --- | --- |
+| D0 基准 | `01466af`、`ea16d9b`、`e0fc96c` | [同帧定位](../../crates/nexterm-app/src/smoke/targets.rs)和[隔离采集](../../tests/ui_regression.py)。先核对原坐标和新定位的流程，再对比 D0、D1 共 43 对截图 |
+| D1 基础 | `0722805` | 等值提取颜色、尺寸、按钮、提示与平台按键文字，原有字体测量和终端颜色保持独立 |
+| D2 决策与异常 | `ec79790`、`6f9a0f6`、`74df856`、`84b21ba` | 共用[传输展示](../../crates/nexterm-app/src/files/presentation.rs)、[确认焦点](../../crates/nexterm-app/src/ui/decision.rs)、完整端点、离线详情与显式粘贴预览 |
+| D3 工作区 | `0471114`、`78c553b` | 统一标签和状态层级。先收紧双栏，再单独加入不足 80 列时首次收起的规则 |
+| D4 会话 | `c71a9ef` 至 `9141a5c`、`12c7342`、`ebf4709` | 先测千条配置，再改表单、错误定位、焦点分组与混合行高的虚拟列表 |
+| D5 队列和操作 | `f5cb254`、`9043065`、`fc7966a`、`c0f1390`、`977e215`、`1dce439` | [队列键盘处理](../../crates/nexterm-app/src/workspace/queue/controls.rs)、[工具栏与文件导航](../../crates/nexterm-app/src/files/controls.rs)、输入隔离和重连取消时的草稿恢复 |
+| D6 验收修正 | `1b0e19f`、`4e21b02`、`df163e6`、`c1307fc`、`7d96aad`、`b301371` | 后台登录失败、凭据清空说明、长路径与紧凑表单、队列复制及默认构建。Windows 自动化范围与未测项分列在[回归记录](regression.md) |
 
 ## 约束和职责
 
 - 保持 Rust、锁定版本 GPUI 与 `app → session → terminal`。不新增 UI 库、网络请求、字体包、单独常驻运行时或 WebView。继续用平台标题栏、私钥选择器、上传多选、下载另存和原生断开警告。
 - Workspace 拥有顶层 Pane、会话草稿、标签顺序、队列筛选和全窗关闭。Tab 持有连接目标、代次、重连、Surface 和 Explorer。可复用组件接受显示值与动作标识，**不拥有** Session、FileTicket、HostKey 回复、凭据或剪贴板正文。
-- 保持 `ui.rs` 作为模块入口，按实际复用拆出 `ui/*.rs`。不要同时新增 `ui/mod.rs`。先保留现有导出作适配，调用方全部迁移后再移除旧接口。只在需要独立焦点或生命周期时引入 Entity。
+- 保持 `ui.rs` 作为模块入口，按实际复用拆出 `ui/*.rs`。不要同时新增 `ui/mod.rs`。由模块入口集中导出公共控件与常量。只在需要独立焦点或生命周期时引入 Entity。
 - 按钮颜色、间距和焦点属于 UI。重试资格、取消与提交互斥、目标路径、认证和输入编码继续取自现有对象。避免在组件层复制状态机或根据中文文案推断动作。
 
-## 从现有代码到建议边界
+## 组件边界与维护入口
 
-| 现有位置 | 提议拆分或复用 | 接口与责任 | 避免的回归 |
+| 调用位置 | 复用单元 | 接口与责任 | 避免的回归 |
 | --- | --- | --- | --- |
 | [ui.rs](../../crates/nexterm-app/src/ui.rs) | `ui/theme.rs`、`ui/metrics.rs`，保留 row、col、line 和图标资源 | 结构化色板、排版、间距、尺寸。第一步映射原值，第二步启用新值 | 不在 paint 循环解析主题、分配 SVG 或全局刷新 |
-| ui::button、small_button、[card::action](../../crates/nexterm-app/src/files/view/card.rs#L15)、[队列行操作](../../crates/nexterm-app/src/workspace/queue.rs#L273) | `ui/button.rs` | 统一 variant、size、可选图标、label、enabled、disabled_reason、焦点外观。保留调用方提供的唯一 ID 和 listener | 禁用移除动作，键盘也不可触发。关闭图标阻止事件冒泡，图标名不作唯一身份 |
-| [files::hint](../../crates/nexterm-app/src/files/view.rs#L12)、菜单、底栏、标签提示 | `ui/hint.rs`、`ui/shortcut.rs` | 共用提示宽度、折行、平台按键文本。先集中显示映射，保留各页实际处理器 | 标签编号与位置不同。不能机械地把全部 Ctrl 替换成 ⌘ |
+| [文件操作](../../crates/nexterm-app/src/files/view/card.rs)、[队列行操作](../../crates/nexterm-app/src/workspace/queue/view.rs) | [Button](../../crates/nexterm-app/src/ui/button.rs) | 统一外观、大小、图标、标签、禁用原因和焦点。保留调用方提供的唯一 ID 和 listener | 禁用移除动作，键盘也不可触发。关闭图标阻止事件冒泡，图标名不作唯一身份 |
+| 菜单、底栏、文件与标签提示 | [hint](../../crates/nexterm-app/src/ui/hint.rs)、[shortcut](../../crates/nexterm-app/src/ui/shortcut.rs) | 共用提示宽度、折行、平台按键文本。保留各页实际处理器 | 标签编号与位置不同。不能机械地把全部 Ctrl 替换成 ⌘ |
 | [field.rs](../../crates/nexterm-app/src/field.rs)、profiles_view、files/editor | 保留 Field 实体，只抽出 `ui/form.rs` 的标签、说明、错误框架 | 组合 field 与相邻文案。复用已有 Edited 语义。输入法仍用 EntityInputHandler | 不重建正在输入的 Field，不把秘密值复制进普通字符串、提示、派生模型或缓存 |
-| [profiles_view.rs](../../crates/nexterm-app/src/profiles_view.rs) | 在原模块内拆 sidebar、profile_row、form、feedback | 保持同一份 rows 供显示和键盘移动。按 ID 与端点算在线数，分别表现候选、选中和焦点 | 分组行和会话行不同高。先测后决定是否缓存搜索与在线索引，不得直接假设等高 |
+| [profiles_view.rs](../../crates/nexterm-app/src/profiles_view.rs) | [侧栏](../../crates/nexterm-app/src/profiles_view/sidebar.rs)、[表单](../../crates/nexterm-app/src/profiles_view/form_view.rs)、[键盘](../../crates/nexterm-app/src/profiles/controls.rs) | 保持同一份 rows 供显示和键盘移动。按 ID 与端点算在线数，分别表现候选、选中和焦点 | 用 `ListState` 虚拟化变高行，筛选重置索引。候选移出视口时随键盘滚动 |
 | [workspace/bar.rs](../../crates/nexterm-app/src/workspace/bar.rs)、[tab/view.rs](../../crates/nexterm-app/src/tab/view.rs) | `ui/endpoint.rs`、`ui/status.rs` 配合原布局函数 | 精简标签、连接栏和底栏。输入为目标快照、连接状态、需处理原因、进度与宽度预算 | 标签仍按 TabId 路由，翻页仍选择相邻组。不能从已保存配置重新推导当前会话 |
-| host_key、reconnect、workspace/closing、terminal_view/commands | `ui/decision.rs` | 仅共用标题、完整目标、说明、操作槽、可滚动正文和焦点框架 | 指纹在连接页，重连是标签页，粘贴只遮终端，关闭遮全窗。每种确认单独处理 Enter / Esc |
-| [files/view.rs](../../crates/nexterm-app/src/files/view.rs)、files/view/card | 保留 Explorer，拆目录头、地址、条目、错误、任务详情 | 仍用 uniform_list。用请求 ID 核验原目录。另存和路径共用 Field。短错误有键盘详情 | 不因改布局关闭编辑器、刷新目录、改变选中文件或重新发起任务 |
+| host_key、reconnect、workspace/closing、terminal_view/commands | [decision](../../crates/nexterm-app/src/ui/decision.rs) | 复用标题、可滚动正文、焦点框架和双选确认。粘贴另行判断批准键 | 指纹在连接页，重连是标签页，粘贴只遮终端，关闭遮全窗。每种确认单独处理 Enter / Esc |
+| [files/view.rs](../../crates/nexterm-app/src/files/view.rs)、files/view/card | 保留 Explorer，复用[工具导航](../../crates/nexterm-app/src/files/controls.rs)、[路径详情](../../crates/nexterm-app/src/files/detail.rs) | 仍用 uniform_list。用请求 ID 核验原目录。另存和路径共用 Field。短错误有键盘详情 | 不因改布局关闭编辑器、刷新目录、改变选中文件或重新发起任务 |
 | files/queue、files/transfer、files/view/card、workspace/queue | `files/presentation.rs`，放在文件域内 | 从现有 Stage、Status、cleanup、进度和可用动作生成展示结果，面板和队列复用标题、优先级和颜色 | 不额外持有任务，不扩大重试资格。区分分类、已结束可清除和阻塞三种判断 |
 | [terminal_view.rs](../../crates/nexterm-app/src/terminal_view.rs) 与四个子模块 | 原位保留 canvas、Geometry、Surface、Composition、菜单和指针处理 | 只改外框、内边距、菜单控件和提示。仍使用实测字格和裁剪 | 保持 ASCII 合并、宽字命中、候选窗位置、内容遮罩、不可见帧抑制、离线回看 |
 
-不建议预建通用表格框架、通用弹窗行为、全局 Toast 总线或统一输入框替代终端。颜色、间距、控件状态和重复的状态说明已经足够形成第一版复用边界。
+终端编辑、表单输入和文件路径各自持有状态。共用的显示控件不接管其生命周期。
 
-## 四个需要提前定下的实现细节
+## 四项实现约定
 
 ### 1　让键盘到达操作，保留远端输入
 
-在 [Workspace::shortcut](../../crates/nexterm-app/src/workspace/bar.rs#L63) 把窗口级、局部页和遮挡逻辑分开。全窗确认或退出仍先拦截。队列使用专属焦点和局部处理器，优先派发已登记的窗口快捷键，再在队列内解释筛选、选行、详情和动作，未处理的键不得落到隐藏终端。复用 Field 的焦点机制，按控件组选择可聚焦入口，避免每个虚拟行都成为 Tab 停靠点。
+在 [Workspace::shortcut](../../crates/nexterm-app/src/workspace/bar.rs) 把窗口级、局部页和遮挡逻辑分开。全窗确认或退出仍先拦截。队列使用专属焦点和局部处理器，优先派发已登记的窗口快捷键，再在队列内解释筛选、选行、详情和动作，未处理的键不得落到隐藏终端。复用 Field 的焦点机制，按控件组选择可聚焦入口，避免每个虚拟行都成为 Tab 停靠点。
 
-当前全窗确认在根捕获阶段只处理 Esc，其余键会被截停。D2 先在该分支内把 Tab、Shift+Tab 和显式操作交给关闭确认，再阻止继续传播。退出清理中仍拦截全部输入。标签内的信任、重连和[粘贴](../../crates/nexterm-app/src/terminal_view/commands.rs#L264)各自处理，禁止把 Space 或 Enter 注册为通用批准键。通过鼠标[打开路径编辑](../../crates/nexterm-app/src/files/editor.rs#L49)会清除待粘贴内容，新增预览也要同步释放。
+全窗确认在根捕获阶段处理 Esc、Tab、Shift+Tab、正文滚动和 Space，阻止其余按键穿透。默认焦点在返回。Space 必须在同一选择上按下和释放，忽略连发和裸 Enter。退出清理中仍拦截全部输入。标签内的信任、重连和[粘贴](../../crates/nexterm-app/src/terminal_view/commands.rs)各自处理，禁止把 Space 或 Enter 注册为通用批准键。通过鼠标[打开路径编辑](../../crates/nexterm-app/src/files/editor.rs)会清除待粘贴内容，预览同步释放。
 
-保存焦点时使用稳定身份与动作类型。队列刷新后若同一任务仍在，随任务移动。若身份失效，焦点回列表，不能自动激活当前位置的新任务。按下到释放期间目标改变则取消。关闭、切页、输入法预编辑、原生选择器回调都沿用原守卫。队列访问原标签后定位文件区，Esc 返回来源的行为不改。新增键盘交互单独提交并对照[键位表](inventory.md)验收。
+保存焦点时使用稳定身份与动作类型。队列刷新后若同一任务仍在，随任务移动。若身份失效，焦点回筛选组，不能自动激活当前位置的新任务。按下到释放期间目标改变则取消。关闭、切页、输入法预编辑、原生选择器回调都沿用原守卫。从[队列](../../crates/nexterm-app/src/workspace/queue/controls.rs)按 Enter 访问原标签后聚焦文件工具，Esc 回到终端。鼠标访问保留原先的终端输入方式。
 
 ### 2　同一任务只有一套解释
 
-建议显示层先判断**提交未知**，再判断**临时路径待核对**，其次同名冲突，再呈现实际阶段和结果。多种情况同时存在时，次行保留原结果与另一风险。未确认结果不显示成功。临时路径的存在不能把已确认目标误写成提交失败。将“100%”限制为目标提交已确认，清理另记。
+[文件展示层](../../crates/nexterm-app/src/files/presentation.rs)先判断**提交未知**，再判断**临时路径待核对**，其次同名冲突，再呈现实际阶段和结果。多种情况同时存在时，次行保留原结果与另一风险。未确认结果不显示成功。临时路径的存在不能把已确认目标误写成提交失败。将“100%”限制为目标提交已确认，清理另记。
 
 | 已有数据 | 面板与队列共用首行 | 辅助信息及动作 |
 | --- | --- | --- |
@@ -55,28 +65,28 @@
 
 ### 3　布局由可用空间驱动
 
-| 区域 | 建议尺寸和退让顺序 |
+| 区域 | 尺寸和退让顺序 |
 | --- | --- |
 | 标签 | 40 高。先量会话、＋、分页和队列动作，剩余宽度再算容量。当前项永在可见组。若标签放不下完整名称和百分比，先撤百分比，再截名称。至少保留编号、异常和关闭 |
 | 连接与底栏 | 36 和 24 高。连接栏保留端点和状态。低于 960 先撤常驻快捷键，再按实际宽度让出静态编码。长地址完整详情可聚焦查看。紧急信息在所属区域常驻 |
 | 终端 | 左 12、右 16、上 10、下 10。当前滚动条在 grid 右侧 8，宽 5。保留至少 13 的右侧绘制空间和整个右内边命中区，不把滑块置于 SFTP 上 |
-| SFTP | ≥1024 宽用 304，低于 1024 用 280。首开时若并排预测少于 80 列，建议初始收起，仅作新标签 UI 偏好。文件请求照旧。强制核对、用户显式开关和已有草稿优先于默认值 |
+| SFTP | ≥1024 宽用 304，低于 1024 用 280。首开时若并排预测少于 80 列，初始收起，仅作新标签 UI 偏好。文件请求照旧。强制核对、用户显式开关和已有草稿优先于默认值 |
 | 文件区内部 | 标题 36、导航 32、地址槽 36、列名 28，共 132。条目 32。路径错误和另存编辑可增高。优先保留风险、输入和动作。详情过高可局部滚动，目录区域不可被挤成负高度 |
-| 会话 | 宽度低于 960 侧栏 232，否则 264。表单建议最大宽 520，左右按可用空间留 16–28。正文可滚动，底部动作固定，错误字段自动滚入视野 |
+| 会话 | 宽度低于 960 侧栏 232，否则 264。表单内容最大宽 520，含两侧焦点和内边的容器最大宽 532。正文可滚动，底部动作固定，错误字段自动滚入视野 |
 | 队列 | 标签 40、标题 48、筛选 40、表头 32、底栏 24，行 64。760×550 剩余 366，容纳 5 整行。低于 960 保持四列，先省中间路径，编号、端口、状态、操作留足空间 |
 
-**断点行为**　初始收起仅改变显示，不改变 SFTP 连接与列目录时机。基于已有字格或合理的首帧测量一次决定，禁止在每帧按即时列数反复开关。用户显式选择后，改窗、缩放与切页不得自动覆写。未确认文件任务需保留提醒和直达入口，断线核对按现有要求展开。先验证窄窗并排，再单独试验默认收起，避免一次引入两项行为变化。
+**断点行为**　初始收起仅改变显示，不改变 SFTP 连接与列目录时机。新标签用字格和可用空间计算一次。用户显式选择后，改窗、缩放与切页不得自动覆写。未确认文件任务需保留提醒和直达入口，断线核对按现有要求展开。[实测行列](regression.md)分别记录窄窗并排和初始收起。
 
 ### 4　保留绘制和并发边界
 
-- 普通 PTY 帧仍只更新所属实体，保留 [badge 比较](../../crates/nexterm-app/src/workspace.rs#L256)和后台 [visible 控制](../../crates/nexterm-session/src/ssh.rs#L258)。禁止把完整帧或逐字输入作为全窗口主题、列表重排的触发器。
-- 继续用 [Geometry](../../crates/nexterm-app/src/terminal_view.rs#L158) 同时驱动绘制、命中、候选定位和 resize。仅当行列实际变化才通知远端。不要动画化终端尺寸。
+- 普通 PTY 帧仍只更新所属实体，保留 [badge 比较](../../crates/nexterm-app/src/workspace.rs)和后台 [visible 控制](../../crates/nexterm-session/src/ssh.rs)。禁止把完整帧或逐字输入作为全窗口主题、列表重排的触发器。
+- 继续用 [Geometry](../../crates/nexterm-app/src/terminal_view.rs) 同时驱动绘制、命中、候选定位和 resize。仅当行列实际变化才通知远端。不要动画化终端尺寸。
 - 保留会话层常规可见快照最短 8 ms 间隔、传输进度约 100 ms 间隔和停滞时局部更新。不要用逐帧进度动画或全局计时器。只对可见行生成长路径提示和细节，先采样分析再加派生缓存。
 - 获取长地址、目录、错误和任务详情只使用已有状态。UI 线程不新增磁盘、网络或阻塞式字体探测。清空报告、断开、关闭、退出继续由原协调器处理。
 
-## 实施顺序
+## 原始阶段目标及回退边界
 
-每阶段独立变更，可分别回退。D0 只准备证据与测试，D1 先做保持原外观的结构迁移。其后先处理高风险路径，再决定是否推广布局。以下均未执行。
+下表保留原计划的验收条件，便于追溯决策和定位回归。实际完成范围见页首和[回归报告](regression.md)。Windows 本机结果不能替代 macOS、系统输入法、读屏和用户评审。
 
 | 阶段 | 工作与范围 | 通过条件 | 回退方式 |
 | --- | --- | --- | --- |

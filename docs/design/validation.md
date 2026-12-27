@@ -30,7 +30,7 @@ python tests/ui_regression.py compare target/design/d0 target/design/d1
 | 组 | 样本 | 必查内容 |
 | --- | --- | --- |
 | 最小窗 | 760×550，文件收起与展开各一次 | 私钥 + 错误 + 有标签、五标签末页、同名另存、提交待核对、关闭。按钮不越界，队列至少 5 整行 |
-| 断点两侧 | 949 / 950、959 / 960、1023 / 1024 宽，639 / 640、693 / 694 高 | 原队列与底栏断点、提案文件栏宽度、表单紧凑切换。跨断点前后保留草稿、焦点与未决风险，避免往复开合 |
+| 断点两侧 | 949 / 950、959 / 960、1023 / 1024 宽，623 / 624、639 / 640、693 / 694 高 | 原队列与底栏断点、文件栏宽度、表单紧凑切换。跨断点前后保留草稿、焦点与未决风险，避免往复开合 |
 | 默认窗 | 1120×700 | 三种顶层视图、五标签、双上传、指纹、重连、终端和目录同屏。同字号展开时行列不低于同机原版 |
 | 常用与宽屏 | 1280×720、1920×1080，能达到时再测更宽 | 不拉伸表单，不让工具离所属区域过远。10、15、32 号终端重测 |
 | Windows x64 | 100%、125%、150%、200%，跨两台不同 DPI 显示器 | 候选窗、菜单边界、字格点击、右滚动条、系统多选与另存、跨应用剪贴板 |
@@ -64,12 +64,12 @@ python tests/ui_regression.py compare target/design/d0 target/design/d1
 3. **V05、V06**　同一请求分别试失活再恢复、鼠标开启路径编辑、切标签、切备用屏、切括号粘贴模式与重连。窗口恢复不自动执行，其他导致旧请求失效的操作之后不能残留预览或误发到新对象。
 4. **V02、V09**　首登信任、关闭确认先测初始焦点，按普通 Enter、长按 Space、切换风险状态，再主动聚焦确认按钮并单次激活。确认只影响原对象。重连表单另测打开快捷键长按、口令为空、填妥后单次 Enter。原生断开框独立检查系统默认按钮与返回路径。
 
-## 测试迁移要点
+## 回归夹具的维护约定
 
-1. [smoke/files.rs](../../crates/nexterm-app/src/smoke/files.rs#L114) 使用相对窗口右侧位置、固定顶部偏移和 36 行高，[smoke/tabs.rs](../../crates/nexterm-app/src/smoke/tabs.rs#L384) 有绝对坐标。优先在 ui-smoke 条件下记录关键控件本帧实际边界，按语义 ID 与原实体身份定位，检查点落在可见区域再派发鼠标。不可通过删除点击断言换取通过。
-2. [smoke/terminal.rs](../../crates/nexterm-app/src/smoke/terminal.rs#L117) 已按 Geometry 生成鼠标位置。保持实际选字、滚动条与远端报告测试。菜单仍有偏移坐标，历史页断言和 less 样本受可见行数影响，调整时要用网格和目标行语义验证。改变布局后比较新网格与 PTY，不能硬写 93 × 24。
-3. [capture](../../crates/nexterm-app/src/smoke.rs#L226) 检查窗口尺寸与粗略非空。补充控件边界、命中目标、键盘焦点、错误与选中可见性检查，再做人工视觉比较。仅在临时配置中生成样本。真实主机、口令、私钥、命令和文件内容不可作为团队基准图。
-4. 保持 UI 测试与正常构建隔离。对同一测试场景分别记录改版前后结果，避免后一次测试覆盖前一批 target/m0 至 target/m4 产物。失败至少保留场景 ID、平台、尺寸、脱敏截图及状态摘要，不保存输入正文。
+1. [smoke/targets.rs](../../crates/nexterm-app/src/smoke/targets.rs) 仅用于 `ui-smoke`。以最后绘制帧的实际可见边界派发鼠标事件。文件行使用 `Entry(TabId, directory_id, index)`，队列用带标签、代次和任务 ID 的 `QueueRow` 与 `QueueAction`，避免用行号代替身份。控件被裁掉、命中多次或帧过期均应失败。
+2. [终端](../../crates/nexterm-app/src/smoke/terminal.rs)以当前 Geometry 生成选择、滚动条和鼠标报告位置。菜单用实际菜单项，文件行高由 32 的布局决定。比较 PTY 与实测网格，历史页和 less 依据可见行数与目标行验证，不硬写原来的 93×24。
+3. [截图](../../crates/nexterm-app/src/smoke.rs)与同名 `.layout.tsv` 成对保存。`Frame` 为逻辑视口，`Field`、`Profile`、`Region`、`Error` 等记录已绘制边界、候选和焦点。真实选择器、跨屏候选窗和读屏需另行检查。仅允许测试配置、临时文件与合成剪贴板文本入图，归档时排除机器路径。
+4. [采集器](../../tests/ui_regression.py)为每次采集保留独立目录，所有指定场景成功后才写完成标记。失败先查相应日志与状态，修复后换新目录重跑。发布构建不启用探针。完整截图与本机日志留在 `target`，仓库只收经复核的图片与数值样本。
 
 ## 性能判定
 
@@ -81,7 +81,7 @@ python tests/ui_regression.py compare target/design/d0 target/design/d1
 | Q06，M6 | 5 活动标签切换 100 次至首帧，P95 < 50 ms。1,000 配置检索 100 次，结果正确且 P95 ≤ 100 ms |
 | 资源与负载 | 20 轮开关后核对任务与实体引用，另测进程资源。目录与队列滚动观察绘制开销，单独检查 1 GiB 往返。长期目标按[需求](../requirements.md)独立验收 |
 
-历史回环数据见[证据](evidence.md)。现有 Python 窗口脚本构建 debug + ui-smoke，产品性能目标使用 Release。不可将两种构建的数据直接混比。后续如扩展 Release 夹具，要同时核对构建参数和实际启动路径。
+历史回环数据见[证据](evidence.md)。窗口脚本默认使用 debug + `ui-smoke`。M1、M4 可显式指定 `--release`，同时切换编译参数和程序路径。按构建类型分表，回环回显不能替代真实局域网、逐帧滚动或裸发布包数据。
 
 ## 可复用命令
 
@@ -89,6 +89,7 @@ python tests/ui_regression.py compare target/design/d0 target/design/d1
 
 ```sh
 cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --locked
 cargo test --workspace --all-features --locked
@@ -99,10 +100,20 @@ python tests/m2.py
 python tests/m3.py
 python tests/m4.py
 python tests/m4.py --bench
+python tests/m1.py --many --release
+python tests/m4.py --lists --release
+python tests/m4.py --bench --release
 cargo build --workspace --release --locked
 ```
 
 具备 [Linux 来宾资源](../m2.md) 后，分别运行 `python tests/m2.py --linux`、`python tests/m3.py --linux`、`python tests/m4.py --linux`。具备足够测试空间时运行 `python tests/m3.py --large`。来宾是远端环境，不能替代 macOS 客户端验收。
+
+以下示例的 `d0` 是同机保留的基准目录。M1 与 M4 单项采样可分别指定 `NEXTERM_SMOKE_OUTPUT` 指向独立目录，避免同名样本覆盖。使用 `CARGO_TARGET_DIR` 隔离测试可执行文件与常规发布包。
+
+```sh
+python tests/ui_regression.py capture target/design/d6 --linux --large
+python tests/ui_regression.py compare target/design/d0 target/design/d6 --latency-only
+```
 
 ## 评审任务卡
 
