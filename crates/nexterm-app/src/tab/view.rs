@@ -80,9 +80,7 @@ impl Tab {
                     .when(self.files.tool_focused(Tool::Endpoint), |s| {
                         s.child(decision::ring(metrics::COMPACT_RADIUS, false))
                     })
-                    .on_click(
-                        cx.listener(|ui, _, w, cx| ui.open_detail(Detail::Connection, w, cx)),
-                    ),
+                    .on_click(self.tool_click(Tool::Endpoint, cx)),
             )
             .child(
                 row()
@@ -103,7 +101,7 @@ impl Tab {
                         .ghost()
                         .selected(!hidden)
                         .focused(self.files.tool_focused(Tool::Toggle))
-                        .on_click(cx.listener(|ui, _, w, cx| ui.toggle_files(w, cx)))
+                        .on_click(self.tool_click(Tool::Toggle, cx))
                         .tooltip(hint(if hidden {
                             "显示文件面板"
                         } else {
@@ -131,7 +129,7 @@ impl Tab {
                         .ghost()
                         .primary(closed)
                         .focused(self.files.tool_focused(Tool::Reconnect))
-                        .on_click(cx.listener(|ui, _, w, cx| ui.reconnect(w, cx)))
+                        .on_click(self.tool_click(Tool::Reconnect, cx))
                         // Don't let the enclosing terminal steal the editor's
                         // focus before the prompt records where to return.
                         .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default()),
@@ -151,7 +149,7 @@ impl Tab {
                     .focused(self.files.tool_focused(Tool::Disconnect))
                     .compact()
                     .ghost()
-                    .on_click(cx.listener(|ui, _, w, cx| ui.disconnect(w, cx))),
+                    .on_click(self.tool_click(Tool::Disconnect, cx)),
                 )
             })
     }

@@ -289,13 +289,7 @@ impl Tab {
         let check = report.status == Status::Review || report.cleanup.is_some();
         let conflict = self.tool_enabled(Tool::Rename);
         let visit = self.tool_enabled(Tool::Locate);
-        let dismiss = if !check {
-            "跳过"
-        } else if report.status == Status::Review && self.files.observed_target().is_none() {
-            "放弃任务"
-        } else {
-            "已核对"
-        };
+        let dismiss = self.files.resolve_label();
         let retry = self.tool_enabled(Tool::Retry);
         if visit || check || conflict || retry {
             card = card.child(

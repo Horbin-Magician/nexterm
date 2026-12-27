@@ -127,6 +127,14 @@ impl Explorer {
         }
     }
 
+    pub(super) fn resolve_label(&self) -> &'static str {
+        match &self.report {
+            Some(r) if r.status == Status::Review && self.observed_target().is_none() => "放弃任务",
+            Some(r) if r.status == Status::Review || r.cleanup.is_some() => "已核对",
+            _ => "跳过",
+        }
+    }
+
     pub(crate) fn tool_hint(&self) -> Option<String> {
         let target = self.controls.as_ref()?.current;
         let label = match target.tool {
@@ -162,8 +170,9 @@ impl Explorer {
             Dismiss => "关闭提示",
             CopyDestination => "复制目标",
             CopyCleanup => "复制临时路径",
+            Locate if self.report.as_ref().is_some_and(|r| r.needs_decision()) => "刷新核对",
             Locate => "查看目录",
-            Resolve => "处理结果",
+            Resolve => self.resolve_label(),
             Rename => "另存为",
             KeepBoth => "保留两份",
             Retry => "重试",
@@ -342,9 +351,19 @@ impl Tab {
             return;
         }
         let current = keys.current;
-        if self.bind_tool(current.tool) != current || !self.tool_enabled(current.tool) {
+        let now = self.bind_tool(current.tool);
+        let valid = self.tool_enabled(current.tool);
+        if now != current || !valid {
+            // A completed transfer can enable download without changing the
+            // listing. Disarm a held action, but keep the selected filename.
             self.choose_tool(
-                if matches!(current.tool, Entry(_)) && self.tool_enabled(Entry(0)) {
+                if valid
+                    && matches!(current.tool, Entry(_))
+                    && now.directory == current.directory
+                    && now.generation == current.generation
+                {
+                    current.tool
+                } else if matches!(current.tool, Entry(_)) && self.tool_enabled(Entry(0)) {
                     Entry(0)
                 } else if current.job.is_some() && self.tool_enabled(Inspect) {
                     Inspect
@@ -499,7 +518,7 @@ impl Tab {
         if self.blocked()
             || !self.foreground
             || self.page != Page::Terminal
-            || self.pending_host.is_some()
+            || (self.pending_host.is_some() && !matches!(tool, Endpoint | Disconnect))
             || self.files.in_dialog()
             || target != self.bind_tool(tool)
             || !self.tool_enabled(tool)
