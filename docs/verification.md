@@ -1,0 +1,90 @@
+# Nexterm 0.1.0 验证记录
+
+[下载与安装](releases/v0.1.0.md) · [运行指南](../CONTRIBUTING.md) · [验收用例](roadmap.md) · [性能标准](requirements.md#非功能需求与测量)
+
+这是首个双平台试用版。Windows x64 和 macOS arm64 已构建并启动分发包。M5–M11 共 44 条用例的步骤、预期和实测见下方分章。**单项通过只适用于记录的环境**。原生输入、真机显示、物理局域网与连续 72 小时运行还需要独立复核。
+
+## 如何读这份记录
+
+- [分发程序](../packaging/build.py)使用 `cargo build --workspace --release --locked`，内含版本信息，禁止带测试入口的程序打包。安装验证检查原生可见窗口、进程退出、资源和安装前后的配置。
+- [窗口测试](../tests/desktop.py)使用另一次 Release 构建，启用 `ui-smoke`。测试驱动真实的 GPUI、PTY、SSH 和 SFTP，使用临时配置和两组隔离的测试身份。发送事件到绘制回调的耗时不含显示器延迟。部分系统交互由固定输入替代。
+- [协议测试](../crates/nexterm-session/tests/loopback.rs)使用独立的 AsyncSSH 服务。失联、超时、拒绝、替换密钥和延迟响应均由本机夹具控制。另有通过虚拟网卡连接的 Linux OpenSSH 来宾。两项测试均不使用个人主机和个人密钥。
+- [原始数据](evidence/0.1.0/)按系统和采样时的提交归档。初测、失败和修复后的数据分别保留。复测使用同一脚本时，主机负载、系统缓存和后台任务仍会影响耗时。
+
+## 分发包与凭据库
+
+| 平台 | 已执行的检查 | 仍需复核 |
+| --- | --- | --- |
+| Windows Server 2025 x64 | [编译和凭据库](https://github.com/Horbin-Magician/nexterm/actions/runs/52154254050/job/161272129272) · [ZIP 和 MSI](https://github.com/Horbin-Magician/nexterm/actions/runs/52154254050/job/161280234286)。解压打开 1024 × 700 窗口，当前用户安装，检查可选 SSH 关联，再启动和卸载 | Windows 11 干净用户、原生关联选择与通知送达 |
+| macOS 15.8.3 arm64 | [编译和钥匙串](https://github.com/Horbin-Magician/nexterm/actions/runs/52154254050/job/161272129587) · [ZIP 和 DMG](https://github.com/Horbin-Magician/nexterm/actions/runs/52154254050/job/161280234298)。ZIP 窗口 1024 × 681，验证并挂载磁盘映像，检查签名，复制应用，启动并移除 | 下载隔离属性、真实访达安装、Retina 与通知中心 |
+
+以上为 7f1c02e 的[汇总验证](https://github.com/Horbin-Magician/nexterm/actions/runs/52154254050/job/161280529177)。两端在托管机上运行，启动子进程的搜索路径去除开发工具，未连接个人 Agent。系统本身仍有开发工具。预置 v1 数据逐字节比对通过。凭据库用例在一次性账户创建、读取、替换和清除测试记录。Windows 未签名，macOS 为临时签名且未公证。
+
+## 共同回归
+
+| [路线图场景](roadmap.md#4-windows-和-macos-通用回归) | 覆盖和结果 | 边界 |
+| --- | --- | --- |
+| 信任与登录 | [M0](m0.md)、[M1](m1.md) 和 [42 项协议记录](evidence/0.1.0/windows-x64/4913209/protocol.txt)。首连拒绝、超时、密码和私钥、密钥变更、通道开闭均通过 | 私钥选择窗口与独立主机待验 |
+| 真实终端 | [M2](m2.md)、[M5](m5.md#验证记录)。中文、选区、滚动、缩放、退出恢复和窗口尺寸均有固定样本。Windows 经 Linux 来宾复测六个全屏程序 | 不同键盘、系统输入法和跨应用剪贴板待验 |
+| 文件正确性 | [M3](m3.md)、[M8](m8.md#验证记录)。空文件、中文名二进制、1 GiB 与 10 GiB 各核对原件、服务端与下载件 | 真实磁盘、局域网组合待验 |
+| 传输故障 | 已覆盖取消、拒绝写入、晚到的同名文件、断线、清理失败、重试与核对后续传 | 提交应答丢失时保留「待核对」，请人工比较两端文件 |
+| 通道隔离 | 禁用 SFTP 后 PTY 仍能回显，坏掉的文件通道不终止整个会话。另测 [OpenSSH 文件服务](m3.md) | 其他服务端实现待验 |
+| 并发与重连 | [M4](m4.md) 的[20 轮报告](evidence/0.1.0/windows-x64/440eb8d/m4/tabs-check.txt)、[Q07 断开一路](evidence/0.1.0/windows-x64/4913209/protocol.txt)和 M7 心跳恢复核对了输入、文件队列归属及资源回收 | 物理局域网下的 Q04 仍待验 |
+
+## M5–M11 功能覆盖
+
+各行首列链接到逐项实测。窗口场景名可传给 `python tests/desktop.py --only`，不含协议、操作系统凭据库和来宾测试。Windows 11 的[首轮完整记录](evidence/0.1.0/windows-x64/440eb8d/README.md)和[1024 × 653 窄窗口复测](evidence/0.1.0/windows-x64/bdceb5b/compact/results.tsv)可分别查看。
+
+| 用例 | 窗口场景与其他检查 | 人工复测重点 |
+| --- | --- | --- |
+| [M5-01–06](m5.md#验证记录) | `m5`、`m2`，大小写、正则、软折行、宽字符复制、链接、编码、字体及 Q03 / Q05 | Windows 125% / 150%、Retina、输入法候选窗、图标字体、高刷屏 |
+| [M6-01–06](m6.md#验证记录) | `m6`、`m6-organize`、`q06-search`、`q06-tabs`，窗格输入归属、转移标签、离线恢复、继承、并发编辑、环境标识 | 移除外接屏、跨屏缩放与换主题组合 |
+| [M7-01–07](m7.md#验证记录) | `m7`、`m7-mfa`、`m7-config`、`m7-lock`、`m7-retry`、`m7-outage`，另测系统凭据、Agent、多跳和代理。[Windows PowerShell 和 CMD](evidence/0.1.0/windows-x64/4913209/local.txt)及 macOS Bash 和 zsh 运行本地 PTY | WSL、实体安全设备、独立网络间切换 |
+| [M8-01–07](m8.md#验证记录) | `m8-manage`、`m8-resume`、`m8-pool`，目录树与符号链接、队列并发、前缀核对、编辑冲突和 SFTP 跟随 | Finder / 资源管理器拖放、下载定位、系统文件选择 |
+| [M9-01–05](m9.md#验证记录) | `m9`、`m9-startup`、`m9-events`，模板、历史、广播、连接后动作、退出码、过期事件、日志及快捷键 | 系统通知点击与不同键盘布局 |
+| [M10-01–05](m10.md#验证记录) | `m10`，隔离服务上的 SSH 转发、多跳校验、批量执行与取消，另用两种 Linux 来宾核对采样和进程操作 | 其他 Linux 发行版、受限权限和网络组合 |
+| [M11-01–08](m11.md#验证记录) | `m11-backup`、`m11-link`、`m11-recover`、`m11-tray`、`m11-language`，另测版本和摘要校验、中断、迁移、异常退出与安装 | 首次发布无前一正式版本。原生托盘、系统入口、完整升级与 Q09 待验 |
+
+## 性能样本
+
+以[标准](requirements.md#非功能需求与测量)为准。下表按 **Windows 11 开发机**、**Windows Server 托管机**、**macOS 托管机**区分。初测时分别为 60 Hz / 200%、虚拟显示 / 100%、虚拟显示 / 1 倍。系统版本、处理器、内存、窗口和二进制摘要见各份记录。
+
+| 指标 | Windows 11 | Windows Server | macOS arm64 |
+| --- | --- | --- | --- |
+| Q01 启动中位值 / 最大值，5 次 | 141.639 / 197.055 ms | 97.783 / 178.494 ms | 390.689 / 2,005.839 ms |
+| Q02 单核平均 CPU / 常驻集峰值 | 0.5937% / 57,544,704 B | 0.5521% / 42,504,192 B | 0.0300% / 71,794,688 B |
+| Q03 本地回显 P95，100 次 | 1.379 ms | 2.898 ms | 1.386 ms |
+| Q03 30 秒滚动 / 最长帧间隔 | 58.97 FPS / 33.67 ms，复测 60.00 / 19.92 ms | 55.90 FPS / 49.12 ms | 20.40 FPS / 68.73 ms |
+| Q04 空闲 / 两路上传 P95，回环各 100 次 | 24.3 / 24.3 ms | 33.8 / 34.8 ms | 首轮中止 |
+| Q05 连续输出 120,000 行，保留序号连续 | 100,022 行 | 100,022 行 | 100,020 行 |
+| Q06 检索 / 切换标签 P95，各 100 次 | 23.477 / 8.274 ms | 39.596 / 18.959 ms | 首轮中止 |
+| Q07 断开 1 路后的存活数 / 清理后任务 | 49 / 0 | 49 / 0 | 49 / 0 |
+| Q08 1 与 10 GiB 峰值之差 | +0.012 MiB | 初测仅 1 GiB | 首轮中止 |
+| Q09 72 小时 | 待验 | 待验 | 待验 |
+
+- Windows 11 的 [Q01–Q05](evidence/0.1.0/windows-x64/b7c62db/README.md)、[绘制复测](evidence/0.1.0/windows-x64/bdceb5b/README.md)、[检索和大文件](evidence/0.1.0/windows-x64/440eb8d/README.md)、[并发](evidence/0.1.0/windows-x64/4913209/protocol.txt)。Q04 另测 OpenSSH 来宾，空闲、上传、下载的 P95 为 32.4、49.8、39.3 ms，虚拟网卡承载 64 MiB 双向传输。
+- [Windows Server 初测](evidence/0.1.0/windows-server/440eb8d/README.md)与 [macOS 初测](evidence/0.1.0/macos-arm64/440eb8d/README.md)。Mac 第一次出现窄窗口文件栏被自动收起，测试未主动展开导致 M0 中止。上表保留这次失败。
+- Q01 每次使用新进程和空配置，未清除操作系统缓存。Q02 单窗口空闲 60 秒后连续采样 300 秒。Q03 两个托管桌面初测均低于 60 FPS。Windows 11 使用独立节拍投递滚轮事件后达到 60 FPS，高刷屏仍待验。Q04 仍缺 RTT ≤ 10 ms 的物理局域网。Q05 末行均为 119999，保留行数包括 100,000 行历史和当前可见的带序号内容。
+- Q07 使用两个独立回环服务。Q08 普通文件与稀疏夹具分开记录，均通过 SFTP 传输实际字节。Q09 需 5 个会话连续运行 72 小时，每小时一轮，末 6 小时的空闲常驻集中位值相对前 6 小时增幅不超过 10%，最终任务数回到起点。快速循环仅检查回收趋势。
+
+## 复现与扩大验证
+
+先按[贡献指南](../CONTRIBUTING.md)准备依赖和隔离测试账户。窗口探针会写入测试剪贴板，建议在独立桌面运行。只使用测试数据，勿在生产主机上执行故障、进程和凭据用例。
+
+```sh
+python tests/m0.py
+cargo test -p nexterm-session --locked --test local -- --nocapture
+cargo test -p nexterm-session --lib --locked vault::tests:: -- --ignored --nocapture
+python tests/quality.py startup echo output
+python tests/desktop.py --large
+python tests/soak.py
+```
+
+- [质量测量](../tests/quality.py)输出到 `target/quality`。[桌面回归](../tests/desktop.py)输出到 `target/desktop`，可分别指定 `--only m5 m6` 或 `--large --sparse`。后者让源文件和测试服务器使用稀疏文件，客户端仍完整下载，需另备至少 12 GiB 空闲空间。
+- [稳定性](../tests/soak.py)默认每 3,600 秒一轮，共 72 轮，含预热和结束清理，输出到 `target/q09`。缩短间隔或轮数均记录为诊断。请关闭自动睡眠，电源接通，另外记录机器是否锁屏或承受其他负载。
+- [Linux 来宾](../tests/linux_guest.py)需要 QEMU。首次运行 `python tests/m2.py --linux --fullscreen --release --fetch` 下载并校验夹具。然后运行 `python tests/m3.py --linux --release`、`python tests/m4.py --linux --release`、`python tests/m10.py`、`python tests/m10.py --minimal`。本机测试网络只绑定回环。
+- [工作流](../.github/workflows/ci.yml)将桌面测试程序与分发包分开。启用桌面测量可采集两平台样本。分发前在各自平台启动产物，解压检查版本、许可文本和资源，汇合后再核对提交、文件名、字节数和 SHA-256。
+
+## 依赖与发布边界
+
+`cargo audit` 使用当前 RustSec 数据检查锁文件。记录时无已知漏洞报告，有两项停止维护提示。[paste](https://rustsec.org/advisories/RUSTSEC-2024-0436.html) 在锁文件的 rav1e 依赖链上，当前两个分发目标的普通依赖树均未选中。[ttf-parser](https://rustsec.org/advisories/RUSTSEC-2026-0192.html) 由 GPUI 0.3 的依赖链引入。需跟进上游升级并复测字体回退、宽字符和窗口渲染。依赖扫描无法排除所有缺陷。

@@ -1,0 +1,61 @@
+# 参与 Nexterm 开发
+
+[架构](docs/architecture.md) · [需求](docs/requirements.md) · [路线图](docs/roadmap.md) · [测试结果](docs/verification.md) · [安全问题](SECURITY.md)
+
+## 本机准备
+
+项目使用 Rust 2024 edition 和 Cargo 解析器 3。使用 stable 工具链、`rustfmt`、`clippy` 与提交的 `Cargo.lock`。各平台原生编译。0.1.0 验证使用 Rust 1.101.0 和 Python 3.14。
+
+- Windows x64 使用 [Visual Studio C++ 桌面开发与 Windows SDK](https://gpui.rs/docs/platforms/windows/)。推荐 Developer PowerShell，检查 `Get-Command cargo, cl, fxc`。本机 SDK 的 `bin\<版本>\x64` 需在 PATH。`.cargo/config.toml` 为 AWS-LC 启用预编译汇编对象选项。
+- Apple 芯片 Mac 使用 [Xcode 与 Metal 工具](https://gpui.rs/docs/platforms/macos/)。用 `xcrun --sdk macosx metal --version` 和 `xcrun --sdk macosx --find metallib` 检查。新版 Xcode 缺少 Metal 编译器时可运行 `xcodebuild -downloadComponent MetalToolchain`。
+- Rust 构建不依赖 Python。运行测试脚本时，可在仓库根目录用 `python -m venv .local/venv` 建立独立环境。Windows 激活 `.\.local\venv\Scripts\Activate.ps1`，macOS 运行 `source .local/venv/bin/activate`。macOS 未激活前可用 `python3`。
+
+```sh
+rustup component add rustfmt clippy
+cargo fetch --locked
+cargo run --locked
+```
+
+普通开发程序使用当前系统用户的 Nexterm 配置。避免用真实会话测试导入、回退、删除或写入冲突。下面的测试脚本使用独立临时目录和测试服务。
+
+## 常用检查
+
+```sh
+python -m pip install --only-binary=:all: -r tests/requirements.txt
+python tests/i18n.py
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+cargo test --workspace --locked
+python tests/m0.py
+cargo build --workspace --release --locked
+```
+
+- `tests/m0.py` 启动受控的 AsyncSSH 和文件服务，按测试分别创建主机和用户密钥。它单独运行依赖该服务的 `loopback` 测试。默认 Rust 测试输出中的忽略项应按用途分开执行。可将环境变量 `RUST_TEST_THREADS` 设为 `4` 限制并行量。
+- 需要图形桌面时运行 `python tests/desktop.py`，或用 `python tests/desktop.py --only m5 m6 m8-manage` 选择一组。`NEXTERM_SMOKE_COMPACT=1` 可复测 1024 × 653 窗口。界面基线另见[设计回归](docs/design/validation.md)。使用受控桌面，避免测试期间操作测试窗口。
+- `python tests/desktop.py --large` 加入 1 和 10 GiB 往返。普通数据约需 31 GiB 临时空间。可选 `--sparse` 降到约 12 GiB，仍会实际传输和校验全部字节。磁盘不足时检查 `results.tsv` 中的跳过记录。
+- 性能、稳定性、Windows Credential Manager 与 macOS Keychain、受限 QEMU Linux 来宾复测见[平台验证](docs/verification.md)。凭据库用例仅在可用的隔离账户中执行。`--fetch` 需要联网下载固定摘要的来宾资源。
+- 窗口脚本会重新构建启用 `ui-smoke` 的可执行文件。`--prebuilt` 只接受同版本的 Release 测试程序。`tests/quality.py` 还需要以相同参数构建 `--example key_echo`。发布前重新执行普通的 `cargo build --workspace --release --locked`。
+
+## 提交改动
+
+围绕一个用户场景说明问题、重现步骤、行为变化及平台差异。涉及界面时附脱敏前后截图与键盘操作，涉及连接、凭据或文件提交时补充取消、失败、断线和异步结果过期的回归测试。新增本地文案补充中英文目录。保留远端文本原样。不要提交个人配置、密钥、未脱敏日志、大文件或构建输出。
+
+每个变更可通过普通分支或 Pull Request 验证。请在描述中列出已运行的命令、结果和未运行项。新增依赖需要说明用途并复核源代码与许可证。项目按 [MIT](LICENSE) 分发，第三方组件保留各自许可。
+
+## 生成发布产物
+
+在干净检出中进行。Windows 另需 WiX Toolset 3.14，可通过 `WIX_BIN` 指向含 `candle.exe` 和 `light.exe` 的目录。Mac 需 `ditto`、`codesign`、`hdiutil`。示例使用与[工作流](.github/workflows/ci.yml)相同版本的检查工具。
+
+```sh
+cargo install cargo-about --locked --version 0.9.3 --features cli
+cargo install cargo-audit --locked --version 0.23.0
+cargo fetch --locked
+cargo audit
+python packaging/notices.py
+cargo build --workspace --release --locked
+python packaging/build.py
+```
+
+各平台写入 `dist`，包含 ZIP、MSI 或 DMG 及清单。把同一次提交的两套产物放在一个干净的 `dist`，运行 `python packaging/verify.py` 校验版本、架构、锁文件摘要、实际文件及 ZIP 内容，生成 `SHA256SUMS`。本机默认只验证包内容与程序版本。真实安装、卸载和故障模拟仅在专用 GitHub 托管环境运行。
+
+分支构建与 Pull Request 不创建 Release。维护者可在 Actions 手动启用 `desktop_metrics` 运行桌面与性能检查，或在分支推送的最后一条提交信息加入 `[desktop-metrics]`。同时加 `[desktop-soak]` 可把加速回收测试从 3 轮扩到 72 轮，仍然不等同于 72 小时。仅推送形如 `vX.Y.Z` 且匹配项目版本的发布标签才进入发布流程。发布说明位于 `docs/releases/vX.Y.Z.md`。工作流先在草稿中上传产物，重新下载并复核后再公开。

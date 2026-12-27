@@ -1,0 +1,5 @@
+suite	result	seconds
+m7-retry	PASS	9.19
+m7-outage	PASS	23.76
+q08-1	PASS	20.70
+q08-10	PASS	139.25
