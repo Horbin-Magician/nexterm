@@ -1,14 +1,11 @@
 use super::{Geometry, Surface};
-use crate::{
-    tab::{Page, Phase, Tab},
-    ui::*,
-};
+use crate::{tab::Tab, ui::*};
 use gpui::*;
 use nexterm_session::{
-    CellPoint, CursorShape, Frame, Hit, Input, Pattern, Snapshot, ViewAction,
+    CursorShape, Frame, Input, Pattern, Snapshot, ViewAction,
     settings::{Appearance, Cursor, Theme},
 };
-use std::{net::IpAddr, sync::LazyLock, time::Duration};
+use std::{sync::LazyLock, time::Duration};
 
 pub(crate) fn colors(style: &Appearance, window: &Window) -> (u32, u32) {
     match style.theme.unwrap_or_default() {
@@ -31,49 +28,26 @@ pub(crate) fn colors(style: &Appearance, window: &Window) -> (u32, u32) {
 
 static ALERTS: LazyLock<Pattern> = LazyLock::new(|| {
     Pattern::new(
-        r"(?i)\b(?:error|warn(?:ing)?|(?:\d{1,3}\.){3}\d{1,3})\b",
+        concat!(
+            r"(?i)\b(?:error|warn(?:ing)?|(?:[0-9]{1,3}\.){3}[0-9]{1,3})\b",
+            r"|(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}"
+        ),
         true,
         true,
     )
     .unwrap()
 });
-static LINKS: LazyLock<Pattern> = LazyLock::new(|| {
-    Pattern::new(
-        r#"https?://[^\s<>"']+|(?:[\da-f]*:){2,7}[\da-f]+|(?:\d{1,3}\.){3}\d{1,3}|/[^\s<>"']+"#,
-        false,
-        true,
-    )
-    .unwrap()
-});
-
-#[derive(Debug, PartialEq)]
-enum Link {
-    Web(String),
-    Address(String),
-    Remote(String),
-}
-
-fn link(text: &str) -> Option<Link> {
-    if text.len() > 2048
-        || text.chars().any(|ch| {
-            ch.is_control()
-                || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\\')
-        })
+fn alert_color(text: &str) -> Option<u32> {
+    if text.eq_ignore_ascii_case("error") {
+        Some(0xff667c55)
+    } else if text.eq_ignore_ascii_case("warn")
+        || text.eq_ignore_ascii_case("warning")
+        || text.parse::<std::net::IpAddr>().is_ok()
     {
-        return None;
+        Some(0xf0bf7544)
+    } else {
+        None
     }
-    if let Ok(ip) = text.parse::<IpAddr>() {
-        return Some(Link::Address(ip.to_string()));
-    }
-    if text.starts_with('/') && !text.starts_with("//") {
-        return Some(Link::Remote(text.to_owned()));
-    }
-    let url = url::Url::parse(text.trim_end_matches(['.', ',', ';', '。', '，'])).ok()?;
-    (matches!(url.scheme(), "http" | "https")
-        && url.has_host()
-        && url.username().is_empty()
-        && url.password().is_none())
-    .then(|| Link::Web(url.into()))
 }
 
 impl Surface {
@@ -103,13 +77,10 @@ impl Surface {
             for m in &hits.matches {
                 let color = if i > 0 {
                     0x72e2c344
-                } else if doc
-                    .matched_text(m)
-                    .is_some_and(|s| s.eq_ignore_ascii_case("error"))
-                {
-                    0xff667c55
+                } else if let Some(color) = doc.matched_text(m).and_then(alert_color) {
+                    color
                 } else {
-                    0xf0bf7544
+                    continue;
                 };
                 for line in m.first.line..=m.last.line {
                     if let Some(cols) = m.columns(line, frame.size.cols() as usize) {
@@ -189,105 +160,25 @@ impl Tab {
         }
         cx.notify();
     }
-
-    pub(super) fn inspect_link(
-        &mut self,
-        hit: Hit,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(frame) = &self.frame else {
-            return false;
-        };
-        let doc = Snapshot::visible(frame);
-        let point = CellPoint {
-            line: hit.row as i32 - frame.offset as i32,
-            column: hit.col as u16,
-        };
-        let Some(target) = doc.find(&LINKS, || false).and_then(|result| {
-            result
-                .matches
-                .iter()
-                .find(|m| m.contains(point))
-                .and_then(|m| doc.matched_text(m))
-                .and_then(link)
-        }) else {
-            return false;
-        };
-        let (text, action) = match &target {
-            Link::Web(url) => (url, Some(i18n::t("打开网页"))),
-            Link::Address(ip) => (ip, None),
-            Link::Remote(path) => (
-                path,
-                (self.phase == Phase::Live).then_some(i18n::t("在文件面板定位")),
-            ),
-        };
-        let mut buttons = vec![
-            PromptButton::cancel(i18n::t("取消")),
-            PromptButton::new(i18n::t("复制")),
-        ];
-        if let Some(action) = action {
-            buttons.push(PromptButton::new(action));
-        }
-        let answer = window.prompt(
-            PromptLevel::Info,
-            i18n::t("核对终端输出中的目标"),
-            Some(text),
-            &buttons,
-            cx,
-        );
-        let generation = self.generation;
-        cx.spawn_in(window, async move |view, cx| {
-            let choice = answer.await.ok();
-            let _ = view.update_in(cx, |t, _, cx| {
-                if !t.foreground
-                    || t.generation != generation
-                    || t.page != Page::Terminal
-                    || t.blocked()
-                {
-                    return;
-                }
-                match (choice, target) {
-                    (Some(1), Link::Web(s) | Link::Address(s) | Link::Remote(s)) => {
-                        t.copy_local(s, i18n::t("已复制目标"), cx)
-                    }
-                    (Some(2), Link::Web(s)) => cx.open_url(&s),
-                    (Some(2), Link::Remote(path)) if t.phase == Phase::Live => {
-                        t.locate_remote_path(&path);
-                        cx.notify();
-                    }
-                    _ => {}
-                }
-            });
-        })
-        .detach();
-        true
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Link, link};
+    use super::alert_color;
     #[test]
-    fn untrusted_links_never_launch_arbitrary_protocols_or_hide_the_host() {
-        for s in [
-            "file:///tmp/x",
-            "javascript:alert(1)",
-            "https://user@example.org",
-            "https://example.org/\u{202e}evil",
-            "//server/share",
-            "/a\nb",
+    fn markers_validate_addresses_before_painting() {
+        for text in [
+            "ERROR",
+            "Warn",
+            "warning",
+            "127.0.0.1",
+            "::1",
+            "2001:db8::1",
         ] {
-            assert_eq!(link(s), None);
+            assert!(alert_color(text).is_some(), "{text}");
         }
-        assert_eq!(
-            link("https://example.org."),
-            Some(Link::Web("https://example.org/".into()))
-        );
-        assert_eq!(link("::1"), Some(Link::Address("::1".into())));
-        assert_eq!(
-            link("/var/log/warn"),
-            Some(Link::Remote("/var/log/warn".into()))
-        );
+        for text in ["25:22:00", "999.222.4.5", "abc::def::45", "WARNX"] {
+            assert!(alert_color(text).is_none(), "{text}");
+        }
     }
 }

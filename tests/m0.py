@@ -355,6 +355,7 @@ PAGE 4096
                     out.write(f"{level}  {n:03d}  " + "中文测试" * 38 + "日志结尾\n")
                 for n in range(50):
                     out.write(f"later-{n:03d}\n")
+                out.write("https://example.org/test\n2001:db8::1\n'/docs/demo file'\n/docs/readme.md\n")
             elif command == "m2-wrap":
                 out.write("wrap-" + "0123456789" * 12 + "中文结尾\n")
             elif command == "m2-brief-editor":

@@ -151,10 +151,25 @@ pub(super) fn drag(
     count: usize,
     shift: bool,
 ) -> Result<()> {
-    let modifiers = Modifiers {
-        shift,
-        ..Default::default()
-    };
+    drag_with(
+        cx,
+        start,
+        end,
+        count,
+        Modifiers {
+            shift,
+            ..Default::default()
+        },
+    )
+}
+
+pub(super) fn drag_with(
+    cx: &mut Cx,
+    start: Point<Pixels>,
+    end: Point<Pixels>,
+    count: usize,
+    modifiers: Modifiers,
+) -> Result<()> {
     mouse_move(cx, start, modifiers, false)?;
     dispatch(
         cx,

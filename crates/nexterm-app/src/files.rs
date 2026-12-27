@@ -324,8 +324,12 @@ impl Tab {
         self.browse_route(Route::visit(path));
     }
 
+    pub(crate) fn can_locate_remote(&self) -> bool {
+        self.browse_available() && self.files.editor.is_none() && self.files.directory.is_some()
+    }
+
     pub(crate) fn locate_remote_path(&mut self, path: &str) {
-        if !self.browse_available() || self.files.editor.is_some() || !path.starts_with('/') {
+        if !self.can_locate_remote() || !path.starts_with('/') {
             return;
         }
         self.files.hidden = false;

@@ -19,9 +19,10 @@ pub(super) async fn terminal(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) ->
     until(tab, cx, "M5 history", |t| {
         t.frame
             .as_ref()
-            .is_some_and(|f| f.text().contains("later-049"))
+            .is_some_and(|f| f.text().contains("/docs/readme.md"))
     })
     .await?;
+    check_links(tab, cx).await?;
     press(cx, find).await?;
     text(cx, "Error").await?;
     until(tab, cx, "M5 all results", |t| {
@@ -1688,4 +1689,47 @@ pub(super) async fn language(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) ->
     until(tab, cx, "exit", |t| t.phase == Phase::Closed).await?;
     fs::write(marker, "first launch complete")?;
     Ok(())
+}
+
+async fn check_links(tab: &super::Ui, cx: &mut Cx) -> Result<()> {
+    use gpui::{Modifiers, point, px};
+    let mac = cfg!(target_os = "macos");
+    let modifiers = Modifiers {
+        control: !mac,
+        platform: mac,
+        ..Default::default()
+    };
+    for (line, expected, choice) in [
+        ("https://example.org/test", "https://example.org/test", 0),
+        ("2001:db8::1", "2001:db8::1", 1),
+        ("'/docs/demo file'", "/docs/demo file", 1),
+        ("/docs/readme.md", "/docs/readme.md", 2),
+    ] {
+        settle(cx).await;
+        let p = tab.update_in(cx, |t, _, _| {
+            t.surface.link_prompt = Some((choice, String::new()));
+            t.surface.test_clipboard = Some("untouched".to_owned());
+            let frame = t.frame.as_ref().unwrap();
+            let row = (0..frame.rows.len())
+                .find(|i| frame.line(*i).trim() == line)
+                .ok_or_else(|| anyhow::anyhow!("sample link not visible {line}"))?;
+            Ok::<_, anyhow::Error>(t.surface.grid.unwrap().point(3, row) + point(px(1.), px(2.)))
+        })??;
+        super::terminal::drag_with(cx, p, p, 1, modifiers)?;
+        settle(cx).await;
+        tab.update_in(cx, |t, _, _| {
+            let (_, preview) = t.surface.link_prompt.take().unwrap();
+            ensure!(preview == expected, "unexpected link preview {preview:?}");
+            ensure!(
+                t.surface.test_clipboard.as_deref()
+                    == Some(if choice == 1 { expected } else { "untouched" })
+            );
+            if choice != 2 {
+                ensure!(t.files.directory.as_ref().unwrap().path == "/");
+            }
+            Ok::<_, anyhow::Error>(())
+        })??;
+    }
+    super::files::directory(tab, cx, "/docs").await?;
+    super::files::entry(tab, cx, "readme.md").await
 }

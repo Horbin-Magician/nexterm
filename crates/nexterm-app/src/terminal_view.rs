@@ -4,6 +4,7 @@ pub(crate) mod appearance;
 mod commands;
 mod find;
 mod ime;
+mod links;
 mod menu;
 mod pointer;
 
@@ -68,6 +69,8 @@ pub struct Surface {
     // replace the user's system clipboard.
     #[cfg(feature = "ui-smoke")]
     pub(super) test_clipboard: Option<String>,
+    #[cfg(feature = "ui-smoke")]
+    pub(super) link_prompt: Option<(usize, String)>,
 }
 
 impl Surface {
