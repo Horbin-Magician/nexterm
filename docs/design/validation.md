@@ -1,6 +1,6 @@
 # 验收与视觉回归计划
 
-[总览](README.md) · [审计发现](ui-audit.md) · [现有键位](inventory.md) · [实施顺序](migration.md) · [历史证据](evidence.md)
+[总览](README.md) · [审计发现](ui-audit.md) · [现有键位](inventory.md) · [实施顺序](migration.md) · [历史证据](evidence.md) · [本轮记录](regression.md)
 
 下表以“现有”表示审计时已有的测试入口或历史证据，“补测”表示需要新增的用例或人工操作。结果以实际运行记录为准，提案图不作为通过证据。
 
