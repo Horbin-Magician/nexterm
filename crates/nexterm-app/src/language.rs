@@ -28,7 +28,11 @@ impl Settings for Preference {
 
 fn locale() -> Option<String> {
     #[cfg(feature = "ui-smoke")]
-    if let Some(dir) = crate::smoke::test_directory() {
+    if let Some(dir) = crate::smoke::test_directory()
+        && !std::env::args_os()
+            .nth(1)
+            .is_some_and(|s| s == "--quality-start" || s == "--quality-idle")
+    {
         return Some(
             std::fs::read_to_string(dir.join("system-language.txt"))
                 .unwrap_or_else(|_| "zh-CN".into()),

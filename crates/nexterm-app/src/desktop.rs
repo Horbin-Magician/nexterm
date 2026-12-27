@@ -73,7 +73,7 @@ pub(crate) fn install(cx: &mut App) {
     let enabled = crate::smoke::test_directory().is_none()
         || std::env::args_os()
             .nth(1)
-            .is_some_and(|s| s == "--m11-tray");
+            .is_some_and(|s| s == "--m11-tray" || s == "--quality-start" || s == "--quality-idle");
     #[cfg(not(feature = "ui-smoke"))]
     let enabled = true;
     let icon = enabled.then(create).and_then(Result::ok);

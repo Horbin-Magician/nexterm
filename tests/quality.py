@@ -1,0 +1,131 @@
+"""Native Release probes for Q01 and Q02. No sampling in the measured process.
+
+Each cold start has a fresh configuration directory and process. The OS page
+cache is not flushed. The idle probe has the native tray enabled and no tabs.
+"""
+from datetime import datetime, timezone
+from hashlib import sha256
+import os
+from pathlib import Path
+import platform
+import shutil
+import statistics
+import subprocess
+import tempfile
+import time
+
+from m0 import CARGO, PROJECT
+from soak import measure
+
+
+def cpu_seconds(proc):
+    """Kernel plus user time accumulated across threads, measured in seconds."""
+    if os.name != "nt":
+        value = subprocess.check_output(["ps", "-o", "time=", "-p", str(proc.pid)], text=True)
+        total = 0.0
+        for part in value.strip().split(":"):
+            total = 60 * total + float(part)
+        return total
+
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetProcessTimes.argtypes = [wintypes.HANDLE, *([ctypes.POINTER(wintypes.FILETIME)] * 4)]
+    times = [wintypes.FILETIME() for _ in range(4)]
+    if not kernel.GetProcessTimes(int(proc._handle), *(ctypes.byref(t) for t in times)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return sum((t.dwHighDateTime << 32) | t.dwLowDateTime for t in times[2:]) * 1e-7
+
+
+def wait_started(proc, root, before):
+    ready = root / "started.tsv"
+    deadline = time.perf_counter() + 25
+    while not ready.is_file():
+        if proc.poll() is not None:
+            raise RuntimeError(f"client exited before first input, code {proc.returncode}")
+        if time.perf_counter() > deadline:
+            raise TimeoutError("client never accepted first input")
+        time.sleep(.005)
+    received, width, height, scale, tray = ready.read_text().strip().split("\t")
+    elapsed = (int(received) - before) / 1e6
+    if not 0 < elapsed < 25000:
+        raise RuntimeError("clock discontinuity during startup")
+    return elapsed, width, height, scale, tray
+
+
+def idle(proc, output):
+    time.sleep(60)
+    rss = []
+    with (output / "idle.tsv").open("w", encoding="utf-8") as log:
+        print("elapsed_s\tcpu_s\tresident_bytes", file=log)
+        start = time.perf_counter()
+        initial = cpu_seconds(proc)
+        for index in range(301):
+            time.sleep(max(0, start + index - time.perf_counter()))
+            if proc.poll() is not None:
+                raise RuntimeError("client closed during idle probe")
+            rss.append(measure(proc))
+            spent = cpu_seconds(proc) - initial
+            elapsed = time.perf_counter() - start
+            print(f"{elapsed:.6f}\t{spent:.6f}\t{rss[-1]}", file=log, flush=True)
+            if index % 60 == 0:
+                print(f"Idle {index}s  RSS {rss[-1]}  CPU {spent:.4f}s", flush=True)
+    return spent * 100 / elapsed, max(rss)
+
+
+def launch(binary, output, sample_idle=False):
+    with tempfile.TemporaryDirectory(prefix="nexterm-quality-") as path:
+        root = Path(path).resolve()
+        mode = "--quality-idle" if sample_idle else "--quality-start"
+        argv = [binary, mode, root, output]
+        before = time.time_ns()
+        proc = subprocess.Popen(argv)
+        try:
+            details = wait_started(proc, root, before)
+            result = idle(proc, output) if sample_idle else details
+            if proc.wait(timeout=20) or (sample_idle and not (root / "idle.passed").is_file()):
+                raise RuntimeError("unexpected exit")
+            return result
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+
+def prepare():
+    target = Path(os.getenv("CARGO_TARGET_DIR", PROJECT / "target")).resolve()
+    subprocess.run([CARGO, "build", "--locked", "--release", "--features", "ui-smoke"],
+                   cwd=PROJECT, check=True)
+    output = target / "quality" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    output.mkdir(parents=True)
+    binary = output / ("nexterm.exe" if os.name == "nt" else "nexterm")
+    shutil.copy2(target / "release" / binary.name, binary)
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=PROJECT, text=True).strip()
+    dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=PROJECT))
+    meta = (f"{revision} dirty={dirty} release ui-smoke\n{platform.platform()} {platform.machine()}\n"
+            f"binary sha256 {sha256(binary.read_bytes()).hexdigest()}\n")
+    (output / "build.txt").write_text(meta, encoding="utf-8")
+    print(output, meta, flush=True)
+    return binary, output
+
+
+def startup(binary, output):
+    samples = []
+    with (output / "start.tsv").open("w", encoding="utf-8") as log:
+        print("trial\tms\twidth\theight\tscale\ttray", file=log)
+        for i in range(5):
+            millis, *details = launch(binary, output)
+            samples.append(millis)
+            print(i + 1, f"{millis:.3f}", *details, sep="\t", file=log, flush=True)
+            print(f"First keystroke {i + 1}  {millis:.3f} ms", *details, flush=True)
+    median = statistics.median(samples)
+    q01 = f"Q01 median={median:.3f}ms max={max(samples):.3f}ms pass={median < 1000}"
+    print(q01, flush=True)
+    usage, peak = launch(binary, output, sample_idle=True)
+    q02 = f"Q02 CPU={usage:.4f}% peak_rss={peak}B pass={usage < 1 and peak < 100_000_000}"
+    print(q02, flush=True)
+    (output / "summary.txt").write_text(f"{q01}\n{q02}\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    startup(*prepare())
