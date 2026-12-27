@@ -135,25 +135,53 @@ async fn local_shell_cjk_resize_exit_and_close() {
     assert!(!tested.is_empty());
 }
 
+async fn assert_launch_rejected(program: LocalProgram, directory: &std::path::Path, reason: &str) {
+    let bad = LocalShell {
+        program,
+        directory: Some(directory.to_owned()),
+        clean_start: true,
+    };
+    let (_session, events) = Session::start_local(
+        &Handle::current(),
+        bad,
+        Size::new(80, 24),
+        TerminalOptions::default(),
+    );
+    let error = closed(events).await.unwrap_err();
+    assert!(error.to_string().contains(reason), "{error:#}");
+}
+
 #[tokio::test]
 async fn missing_program_and_directory_fail_without_opening_a_shell() {
     let dir = tempfile::tempdir().unwrap();
-    for program in [
-        LocalProgram::custom(dir.path().join("missing")),
+    // Break only one setting at a time. A missing directory must not
+    // accidentally satisfy the assertion for a missing executable.
+    assert_launch_rejected(
+        LocalProgram::custom(dir.path().join("missing.exe")),
+        dir.path(),
+        "程序不可用",
+    )
+    .await;
+    assert_launch_rejected(
         LocalProgram::available().remove(0),
-    ] {
-        let bad = LocalShell {
-            program,
-            directory: Some(dir.path().join("missing")),
-            clean_start: true,
-        };
-        let (_session, events) = Session::start_local(
-            &Handle::current(),
-            bad,
-            Size::new(80, 24),
-            TerminalOptions::default(),
-        );
-        let error = closed(events).await.unwrap_err();
-        assert!(format!("{error}").contains("不可用"));
-    }
+        &dir.path().join("missing"),
+        "启动目录不可用",
+    )
+    .await;
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn removed_wsl_distribution_is_rejected_before_creating_a_pty() {
+    let dir = tempfile::tempdir().unwrap();
+    // A regular file passes path validation without invoking the system
+    // WSL stub, installing a distribution or using anyone's shell profile.
+    let path = dir.path().join("wsl.exe");
+    std::fs::write(&path, []).unwrap();
+    let stale = LocalProgram {
+        label: "WSL · Nexterm-test".into(),
+        path,
+        distribution: Some("Nexterm-test".into()),
+    };
+    assert_launch_rejected(stale, dir.path(), "WSL 发行版不可用").await;
 }
