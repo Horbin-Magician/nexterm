@@ -3,7 +3,7 @@ use nexterm_session::{Collision, Operation};
 
 use crate::{
     files::{
-        Status,
+        Stage, Status,
         editor::Edit,
         transfer::{Job, Report, destination, name, readable, remote_dir},
     },
@@ -45,28 +45,18 @@ fn heading(op: &Operation, title: &'static str, color: u32) -> Div {
 
 impl Tab {
     fn active_card(&self, card: Div, job: &Job, cx: &mut Context<Self>) -> Div {
-        let upload = matches!(job.operation, Operation::Upload { .. });
         let id = job.id;
-        let cancelling = job.ticket.is_cancelled() && !job.committing();
-        let label = if job.committing() {
-            "正在提交"
-        } else if cancelling {
-            "正在取消"
-        } else if job.total.is_none() {
-            "正在检查"
-        } else if upload {
-            "正在上传"
-        } else {
-            "正在下载"
-        };
-        let color = if cancelling { AMBER } else { ACCENT };
+        let stage = job.stage();
+        let cancelling = stage == Stage::Cancelling;
+        let state = stage.present(&job.operation, job.total, false);
+        let color = state.color;
         let amount = job.total.map_or_else(
             || "正在准备文件…".to_string(),
             |n| format!("{} / {}", readable(job.bytes), readable(n)),
         );
         let path = destination(&job.operation);
         let percent = job.percent();
-        card.child(heading(&job.operation, label, color))
+        card.child(heading(&job.operation, state.title, color))
             .child(
                 div()
                     .id("active-destination")
@@ -80,36 +70,36 @@ impl Tab {
                     .justify_between()
                     .text_color(rgb(SUBTLE))
                     .child(amount)
-                    .child(div().text_color(rgb(color)).child(format!("{percent}%"))),
+                    .when_some(percent, |s, n| {
+                        s.child(div().text_color(rgb(color)).child(format!("{n}%")))
+                    }),
             )
-            .child(
-                div().w_full().h(px(5.)).rounded_full().bg(rgb(RULE)).child(
-                    div()
-                        .w(relative(percent as f32 / 100.))
-                        .h_full()
-                        .rounded_full()
-                        .bg(rgb(color)),
-                ),
-            )
+            .when_some(percent, |s, percent| {
+                s.child(
+                    div().w_full().h(px(5.)).rounded_full().bg(rgb(RULE)).child(
+                        div()
+                            .w(relative(percent as f32 / 100.))
+                            .h_full()
+                            .rounded_full()
+                            .bg(rgb(color)),
+                    ),
+                )
+            })
             .child(
                 row()
                     .h(px(29.))
                     .gap(px(8.))
                     .text_color(rgb(SUBTLE))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(if job.committing() {
-                                "正在等待提交确认…".to_string()
-                            } else if cancelling {
-                                "正在清理临时文件…".to_string()
-                            } else {
-                                job.speed()
-                            }),
-                    )
-                    .when(!cancelling && !job.committing(), |s| {
+                    .child(div().flex_1().min_w_0().truncate().child(
+                        if stage == Stage::Committing {
+                            "正在等待提交确认…".to_string()
+                        } else if cancelling {
+                            "正在清理临时文件…".to_string()
+                        } else {
+                            job.speed()
+                        },
+                    ))
+                    .when(stage == Stage::Running, |s| {
                         s.child(action("cancel-file", "取消", false).on_click(cx.listener(
                             move |ui, _, _, cx| {
                                 ui.files.cancel_job(id);
@@ -122,30 +112,10 @@ impl Tab {
 
     fn completed_card(&self, card: Div, report: &Report, cx: &mut Context<Self>) -> Div {
         let upload = matches!(report.operation, Operation::Upload { .. });
-        let (label, color) = match report.status {
-            Status::Success => (if upload { "已上传" } else { "已下载" }, ACCENT),
-            Status::Cancelled => ("已取消", SUBTLE),
-            Status::Failed => (
-                if upload {
-                    "上传失败"
-                } else {
-                    "下载失败"
-                },
-                RED,
-            ),
-            Status::Conflict => (
-                if upload {
-                    "远程文件已存在"
-                } else {
-                    "本地文件已存在"
-                },
-                AMBER,
-            ),
-            Status::Skipped => ("已跳过", SUBTLE),
-            Status::Review => ("请先核对", AMBER),
-        };
+        let state =
+            Stage::Done(report.status).present(&report.operation, None, report.cleanup.is_some());
         let close = !report.needs_decision();
-        let head = heading(&report.operation, label, color).when(close, |s| {
+        let head = heading(&report.operation, state.title, state.color).when(close, |s| {
             s.child(
                 small_button("dismiss-report", "close")
                     .tooltip(hint("关闭提示"))
@@ -170,9 +140,17 @@ impl Tab {
                 if report.message.starts_with("副本编号") {
                     report.message.clone()
                 } else {
-                    format!("原文件将保留   ·   {dest}")
+                    format!(
+                        "{}原件保留   ·   {dest}",
+                        if upload { "远端" } else { "本地" }
+                    )
                 }
             }
+        };
+        let info = if let Some(note) = state.note {
+            format!("{note} · {info}")
+        } else {
+            info
         };
         let mut card = card.child(head).child(
             div()

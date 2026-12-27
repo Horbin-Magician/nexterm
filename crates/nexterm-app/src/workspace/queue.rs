@@ -44,26 +44,6 @@ fn category(r: &Row<'_>) -> Filter {
     }
 }
 
-fn status(r: &Row<'_>) -> (&'static str, u32) {
-    if r.cleanup {
-        return ("待核对", AMBER);
-    }
-    match r.stage {
-        Stage::Running => ("传输中", ACCENT),
-        Stage::Cancelling => ("正在取消", AMBER),
-        Stage::Committing => ("正在提交", ACCENT),
-        Stage::Waiting => ("等待中", SUBTLE),
-        Stage::Done(s) => match s {
-            Status::Success => ("已完成", ACCENT),
-            Status::Conflict => ("同名冲突", AMBER),
-            Status::Review => ("提交待核对", AMBER),
-            Status::Failed => ("传输失败", RED),
-            Status::Cancelled => ("已取消", SUBTLE),
-            Status::Skipped => ("已跳过", SUBTLE),
-        },
-    }
-}
-
 impl Workspace {
     pub(crate) fn queue_action(
         &mut self,
@@ -132,7 +112,8 @@ impl Workspace {
             return item;
         };
         let profile = &t.target.profile;
-        let (label, color) = status(&r);
+        let state = r.stage.present(r.operation, r.total, r.cleanup.is_some());
+        let color = state.color;
         let (symbol, direction, source) = match r.operation {
             Operation::Upload { local, .. } => ("upload", "上传", local.display().to_string()),
             Operation::Download { remote, .. } => ("download", "下载", remote.clone()),
@@ -143,8 +124,13 @@ impl Workspace {
             Operation::Download { remote, .. } => format!("下载自  {remote}"),
             _ => format!("上传至  {target}"),
         };
-        let details = format!("{direction}    {source}  →  {target}");
-        let amount = if let Some(total) = r.total {
+        let mut details = format!("{direction}    {source}  →  {target}");
+        if let Some(path) = r.cleanup {
+            details.push_str(&format!("\n临时路径  {path}"));
+        }
+        let amount = if let Some(note) = state.note {
+            note.to_owned()
+        } else if let Some(total) = r.total {
             format!("{} / {}", files::readable(r.bytes), files::readable(total))
         } else if r.stage == Stage::Done(Status::Success) {
             files::readable(r.bytes)
@@ -242,7 +228,7 @@ impl Workspace {
                 row()
                     .gap(px(8.))
                     .justify_between()
-                    .child(div().text_color(rgb(color)).child(label))
+                    .child(div().text_color(rgb(color)).child(state.title))
                     .when_some(r.percent, |s, n| {
                         s.child(
                             div()
@@ -252,17 +238,20 @@ impl Workspace {
                         )
                     }),
             )
-            .when_some(r.percent.filter(|_| !r.finished()), |s, n| {
-                s.child(
-                    div().w_full().h(px(4.)).rounded_full().bg(rgb(RULE)).child(
-                        div()
-                            .w(relative(n as f32 / 100.))
-                            .h_full()
-                            .bg(rgb(color))
-                            .rounded_full(),
-                    ),
-                )
-            })
+            .when_some(
+                r.percent.filter(|_| !matches!(r.stage, Stage::Done(_))),
+                |s, n| {
+                    s.child(
+                        div().w_full().h(px(4.)).rounded_full().bg(rgb(RULE)).child(
+                            div()
+                                .w(relative(n as f32 / 100.))
+                                .h_full()
+                                .bg(rgb(color))
+                                .rounded_full(),
+                        ),
+                    )
+                },
+            )
             .child(
                 div()
                     .truncate()

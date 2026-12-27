@@ -53,8 +53,10 @@ impl Job {
         self.finalizing || self.ticket.is_committing()
     }
 
-    pub fn percent(&self) -> u8 {
-        in_progress(self.bytes, self.total.unwrap_or_default())
+    pub fn percent(&self) -> Option<u8> {
+        self.total
+            .filter(|&n| n > 0)
+            .map(|n| in_progress(self.bytes, n))
     }
 
     pub fn speed(&self) -> String {

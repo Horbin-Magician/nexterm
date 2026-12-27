@@ -82,25 +82,27 @@ pub(crate) struct Row<'a> {
     pub percent: Option<u8>,
     pub bytes: u64,
     pub total: Option<u64>,
-    pub cleanup: bool,
+    pub cleanup: Option<&'a str>,
     pub detail: Cow<'a, str>,
 }
 
 impl Row<'_> {
     pub fn attention(&self) -> bool {
-        self.cleanup || matches!(self.stage, Stage::Done(Status::Conflict | Status::Review))
+        self.cleanup.is_some()
+            || matches!(self.stage, Stage::Done(Status::Conflict | Status::Review))
     }
     pub fn finished(&self) -> bool {
         matches!(self.stage, Stage::Done(_)) && !self.attention()
     }
     pub fn retryable(&self) -> bool {
-        !self.cleanup && matches!(self.stage, Stage::Done(Status::Failed | Status::Cancelled))
+        self.cleanup.is_none()
+            && matches!(self.stage, Stage::Done(Status::Failed | Status::Cancelled))
     }
 }
 
 impl Explorer {
     pub fn percent(&self) -> Option<u8> {
-        self.active.as_ref().map(Job::percent)
+        self.active.as_ref().and_then(Job::percent)
     }
     pub fn waiting_count(&self) -> usize {
         self.queue.waiting.len()
@@ -156,21 +158,15 @@ impl Explorer {
 
     pub fn rows(&self) -> impl Iterator<Item = Row<'_>> {
         let active = self.active.iter().map(|job| {
-            let stage = if job.committing() {
-                Stage::Committing
-            } else if job.ticket.is_cancelled() {
-                Stage::Cancelling
-            } else {
-                Stage::Running
-            };
+            let stage = job.stage();
             Row {
                 id: job.id,
                 operation: &job.operation,
                 stage,
                 bytes: job.bytes,
                 total: job.total,
-                percent: Some(job.percent()),
-                cleanup: false,
+                percent: job.percent(),
+                cleanup: None,
                 detail: job.speed().into(),
             }
         });
@@ -181,7 +177,7 @@ impl Explorer {
             bytes: 0,
             total: None,
             percent: None,
-            cleanup: false,
+            cleanup: None,
             detail: if self.needs_decision() {
                 "等待处理前一项".into()
             } else {
@@ -195,7 +191,7 @@ impl Explorer {
             bytes: r.bytes,
             total: None,
             percent: (r.status == Status::Success).then_some(100),
-            cleanup: r.cleanup.is_some(),
+            cleanup: r.cleanup.as_deref(),
             detail: r.message.as_str().into(),
         });
         active.chain(waiting).chain(results)

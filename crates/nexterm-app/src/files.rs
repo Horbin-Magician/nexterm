@@ -2,6 +2,7 @@
 //! A transfer keeps its original endpoints even if the user navigates away.
 mod editor;
 mod navigation;
+mod presentation;
 mod queue;
 mod transfer;
 pub(crate) use queue::{Row, Stage};
@@ -72,13 +73,19 @@ impl Explorer {
         if !self.hidden {
             return None;
         }
-        if let Some(job) = &self.active {
-            Some(format!("{}%", job.percent()))
-        } else if self.attention() {
-            Some("!".to_owned())
-        } else {
-            None
+        if self.attention() {
+            return Some("!".to_owned());
         }
+        self.active.as_ref().map(|job| {
+            let stage = job.stage();
+            match (stage, job.percent()) {
+                (Stage::Running, Some(n)) => format!("{n}%"),
+                _ => stage
+                    .present(&job.operation, job.total, false)
+                    .title
+                    .to_owned(),
+            }
+        })
     }
 
     pub fn dismiss_editor(&mut self) {
