@@ -15,6 +15,7 @@ import time
 import platform
 
 from m0 import CARGO, PROJECT, fixture, smoke_output
+import sparse_fixture
 
 PAYLOAD = "部署 包.bin"
 FOLDER = "项目 资料"
@@ -32,12 +33,19 @@ def verify(*paths):
     return hashes[0]
 
 
+def required_space(gib, sparse):
+    return ((gib + 2) if sparse else (gib * 3 + 1)) * 1024**3
+
+
 def prepare(root, args):
     if args.large:
-        if shutil.disk_usage(root).free < (args.gib * 3 + 1) * 1024**3:
+        if shutil.disk_usage(root).free < required_space(args.gib, args.sparse):
             raise RuntimeError("Insufficient free temporary space for the large round trip")
         rng = random.Random(334)
         with (root / LARGE).open("xb") as output:
+            if args.sparse:
+                sparse_fixture.source(output, args.gib * 1024**3)
+                return
             for _ in range(args.gib * 1024):
                 output.write(rng.randbytes(1024**2))
         return
@@ -70,8 +78,9 @@ async def server(root, args, target):
         with guest(root, target / "m2/linux", args.qemu, args.fetch):
             yield
     else:
-        async with fixture(root, write_delay=0 if args.large else 0.006):
-            yield
+        peer = sparse_fixture.SparsePeer() if args.large and args.sparse else None
+        async with fixture(root, write_delay=0 if args.large else 0.006, sparse_peer=peer):
+            yield peer
 
 
 def check_local(root):
@@ -180,7 +189,7 @@ async def run(args):
     output = smoke_output(target, f"q08/{args.gib}GiB" if args.large else "m3")
     with tempfile.TemporaryDirectory(prefix="nexterm-m3-") as directory:
         root = Path(directory).resolve()
-        async with server(root, args, target):
+        async with server(root, args, target) as sparse_peer:
             prepare(root, args)
             mode = "--file-demo" if args.demo else "--file-linux" if args.linux else "--file-large" if args.large else "--file-check"
             proc = subprocess.Popen([str(binary), mode, str(root), str(output)])
@@ -213,6 +222,8 @@ async def run(args):
                     assert events[name] == expected, (name, events)
                 if args.large:
                     assert not list(root.rglob("*.part"))
+                    if sparse_peer is not None:
+                        summary += "\n" + sparse_peer.check(args.gib * 1024**3)
                     summary += f"\n{args.gib} GiB source / server / download SHA-256 " + verify(
                         root / LARGE, root / "remote" / LARGE, root / "download.bin")
                 else:
@@ -227,6 +238,8 @@ if __name__ == "__main__":
     backend = parser.add_mutually_exclusive_group()
     backend.add_argument("--linux", action="store_true", help="real internal-sftp in an isolated OpenSSH guest")
     backend.add_argument("--large", action="store_true", help="1 GiB in each direction, needs 4 GiB free")
+    parser.add_argument("--sparse", action="store_true",
+                        help="use sparse test files with --large, full SFTP byte count required")
     parser.add_argument("--gib", choices=(1, 10), type=int, default=1)
     parser.add_argument("--release", action="store_true")
     parser.add_argument("--fetch", action="store_true", help="download missing pinned Linux assets")
@@ -235,6 +248,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if not args.linux and (args.fetch or args.qemu):
         parser.error("--fetch and --qemu apply to --linux")
+    if args.sparse and not args.large:
+        parser.error("--sparse requires --large")
     if args.demo and args.large:
         parser.error("--large cannot be used with --demo")
     subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke"] + (["--release"] if args.release else []), cwd=PROJECT, check=True)

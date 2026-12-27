@@ -29,7 +29,7 @@ def smoke_output(target: Path, suite: str) -> Path:
 
 
 @asynccontextmanager
-async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *, bind="127.0.0.1"):
+async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *, bind="127.0.0.1", sparse_peer=None):
     # AsyncSSH canonicalizes its chroot. macOS temp paths often start with
     # /var, a symlink to /private/var. Compare fault targets in the same
     # namespace so CLOSE actually performs the requested mutation.
@@ -173,9 +173,14 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
                 await asyncio.sleep(2.5)
             if (root / "slow-read").exists():
                 await asyncio.sleep(0.004)
-            return super().read(file_obj, offset, size)
+            data = super().read(file_obj, offset, size)
+            if sparse_peer is not None:
+                sparse_peer.downloaded += len(data)
+            return data
 
         async def write(self, file_obj, offset, data):
+            if sparse_peer is not None:
+                return sparse_peer.write(file_obj, offset, data)
             # Make overlap with the terminal observable even on fast loopback.
             if bench or write_delay:
                 await asyncio.sleep(0.017 if bench else write_delay)

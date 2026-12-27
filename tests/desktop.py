@@ -37,8 +37,9 @@ def metadata(binary):
     def command(*argv):
         return subprocess.check_output(argv, cwd=m0.PROJECT, text=True, stderr=subprocess.DEVNULL).strip()
 
+    dirty = bool(command("git", "status", "--porcelain"))
     info = [
-        command("git", "rev-parse", "HEAD") + " release ui-smoke",
+        command("git", "rev-parse", "HEAD") + f" dirty={dirty} release ui-smoke",
         platform.platform() + " " + platform.machine(),
         "logical CPUs " + str(os.cpu_count()),
         "binary sha256 " + hashlib.sha256(binary.read_bytes()).hexdigest(),
@@ -61,10 +62,10 @@ def metadata(binary):
     return "\n".join(info) + "\n"
 
 
-async def check(suite):
+async def check(suite, *, sparse=False):
     options = argparse.Namespace(suite=suite, release=True, demo=False, fetch=False, linux=False,
                                  bench=suite == "q04-loopback", lists=suite == "q06-tabs", fullscreen=False,
-                                 large=suite.startswith("q08-"), gib=10 if suite == "q08-10" else 1)
+                                 large=suite.startswith("q08-"), sparse=sparse, gib=10 if suite == "q08-10" else 1)
     if suite == "m0":
         return await m0.gui(options)
     if suite in ("m1", "q06-search"):
@@ -81,8 +82,12 @@ async def check(suite):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--large", action="store_true", help="include 1 and 10 GiB transfers where space permits")
+    parser.add_argument("--sparse", action="store_true",
+                        help="use sparse source and server files for both Q08 sizes")
     parser.add_argument("--only", choices=SUITES, nargs="+", help="limit the window scenarios")
     args = parser.parse_args()
+    if args.sparse and not args.large:
+        parser.error("--sparse requires --large")
     subprocess.run([m0.CARGO, "build", "--release", "--locked", "-p", "nexterm-app",
                     "--features", "ui-smoke"], cwd=m0.PROJECT, check=True)
     target = Path(os.getenv("CARGO_TARGET_DIR", m0.PROJECT / "target")).resolve()
@@ -99,7 +104,11 @@ def main():
     print(output, info, flush=True)
     (output / "build.txt").write_text(info, encoding="utf-8")
     items = list(args.only or SUITES)
+    sparse = args.sparse
     if args.large:
+        free = shutil.disk_usage(tempfile.gettempdir()).free
+        sparse = sparse or free < m3.required_space(10, False)
+        print(f"Q08 disposable disk {free/1024**3:.1f} GiB free, sparse test files={sparse}", flush=True)
         items += ["q08-1", "q08-10"]
     errors = []
     peaks = {}
@@ -113,12 +122,12 @@ def main():
                 # Use a separate event loop so a failed window can't keep a
                 # fixture alive for the next test. m0 launches a subprocess
                 # using asyncio and requires Proactor on Windows.
-                if item.startswith("q08-") and shutil.disk_usage(tempfile.gettempdir()).free < (
-                        (31 if item == "q08-10" else 4) * 1024**3):
+                if (item.startswith("q08-") and shutil.disk_usage(tempfile.gettempdir()).free
+                        < m3.required_space(10 if item == "q08-10" else 1, sparse)):
                     result = "SKIP (disk space)"
                 else:
                     with asyncio.Runner(loop_factory=None if item == "m0" else asyncio.SelectorEventLoop) as loop:
-                        value = loop.run(check(item))
+                        value = loop.run(check(item, sparse=sparse))
                     if item.startswith("q08-"):
                         if not value:
                             raise RuntimeError("Missing process memory measurement")
