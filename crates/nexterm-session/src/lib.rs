@@ -13,6 +13,7 @@ mod request;
 pub mod scheduler;
 pub mod settings;
 mod sftp;
+pub mod shell;
 mod ssh;
 pub mod vault;
 pub use ssh::retryable;
@@ -119,6 +120,7 @@ pub enum Event {
     Ready,
     /// No further input is accepted. A running SFTP job may still finish.
     ShellExited,
+    Integration(shell::Signal),
     PasteCancelled,
     Unrepresentable(Encoding),
     Frame(Arc<Frame>),
@@ -149,6 +151,7 @@ pub enum Event {
 }
 
 pub enum Input {
+    Submit(shell::Submission),
     Text(String),
     Paste {
         text: Zeroizing<String>,
@@ -185,6 +188,8 @@ pub struct Updates {
     events: mpsc::Receiver<Event>,
     frames: watch::Receiver<Option<Arc<Frame>>>,
     frames_open: bool,
+    integration: watch::Receiver<Option<shell::Signal>>,
+    shell_open: bool,
 }
 
 impl Updates {
@@ -199,6 +204,10 @@ impl Updates {
                     }
                 }
                 event = self.events.recv() => return event,
+                changed=self.integration.changed(),if self.shell_open=>{
+                    self.shell_open=changed.is_ok();
+                    if self.shell_open && let Some(status)=self.integration.borrow_and_update().clone(){return Some(Event::Integration(status));}
+                }
             }
         }
     }
@@ -210,6 +219,7 @@ enum Backend {
 }
 
 struct Worker {
+    integration: watch::Sender<Option<shell::Signal>>,
     management: mpsc::Receiver<manager::Request>,
     peer: Arc<std::sync::OnceLock<transfer::resume::Peer>>,
     terminal: TerminalOptions,
@@ -280,7 +290,9 @@ impl Session {
         let (frames, frame_rx) = watch::channel(None);
         let stop = CancellationToken::new();
         let peer = Arc::default();
+        let (integration, signals) = watch::channel(None);
         let worker = Worker {
+            integration,
             management: actions,
             peer: Arc::clone(&peer),
             terminal,
@@ -316,6 +328,8 @@ impl Session {
                 events: event_rx,
                 frames: frame_rx,
                 frames_open: true,
+                integration: signals,
+                shell_open: true,
             },
         )
     }

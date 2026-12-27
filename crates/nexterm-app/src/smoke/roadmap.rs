@@ -547,3 +547,180 @@ pub(super) async fn resume(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> R
     )?;
     Ok(())
 }
+
+pub(super) async fn manage(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
+    use crate::manager::Manager;
+    use gpui::{
+        MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, WeakEntity, px,
+    };
+    use nexterm_session::manager::Outcome;
+    use targets::{
+        Target::{Button, Column, Managed},
+        center, click,
+    };
+    async fn ready(panel: &WeakEntity<Manager>, cx: &mut Cx) -> Result<()> {
+        for _ in 0..200 {
+            settle(cx).await;
+            if panel.read_with(cx, |p, _| p.ready())? {
+                return Ok(());
+            }
+        }
+        anyhow::bail!("manager timed out")
+    }
+    run(ui, cx, root, out, true, false).await?;
+    let tab = &active(ui, cx)?;
+    until(tab, cx, "SSH directory", |t| t.files.directory.is_some()).await?;
+    let mac = cfg!(target_os = "macos");
+    let all = if mac { "cmd-a" } else { "ctrl-a" };
+    press(cx, if mac { "cmd-shift-g" } else { "ctrl-shift-g" }).await?;
+    let panel = tab.read_with(cx, |t, _| t.manager.as_ref().unwrap().downgrade())?;
+    ready(&panel, cx).await?;
+    capture(cx, out, "manager.png").await?;
+    ensure!(panel.read_with(cx, |m, _| m.sides.iter().all(|s| s.data.is_some()))?);
+    let start = center(cx, Managed(0, 0))?;
+    let end = center(cx, Column(1))?;
+    cx.update(|w, cx| {
+        w.dispatch_event(
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position: start,
+                ..Default::default()
+            }),
+            cx,
+        );
+        w.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                position: start,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+        let mut next = start;
+        next.x += px(18.);
+        w.dispatch_event(
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position: next,
+                pressed_button: Some(MouseButton::Left),
+                ..Default::default()
+            }),
+            cx,
+        );
+    })?;
+    settle(cx).await;
+    cx.update(|w, cx| {
+        w.dispatch_event(
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position: end,
+                pressed_button: Some(MouseButton::Left),
+                ..Default::default()
+            }),
+            cx,
+        );
+    })?;
+    settle(cx).await;
+    cx.update(|w, cx| {
+        w.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                position: end,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        )
+    })?;
+    ready(&panel, cx).await?;
+    ensure!(
+        panel.read_with(cx, |m, _| m.test_preview())?,
+        "no drag preview"
+    );
+    ensure!(!root.join("remote/报告 2026").exists());
+    capture(cx, out, "plan.png").await?;
+    click(cx, Button("manager-confirm")).await?;
+    ready(&panel, cx).await?;
+    ensure!(panel.read_with(cx, |p, _| {
+        p.report
+            .as_ref()
+            .is_some_and(|r| r.count(Outcome::Success) == 4)
+    })?);
+    click(cx, Button("report-close")).await?;
+    let row = panel
+        .read_with(cx, |p, _| {
+            let s = &p.sides[1];
+            s.rows
+                .iter()
+                .position(|&i| s.data.as_ref().unwrap().items[i].path.name() == "日记.txt")
+        })?
+        .unwrap();
+    click(cx, Managed(1, row)).await?;
+    click(cx, Button("manage-delete")).await?;
+    press(cx, "escape").await?;
+    ensure!(root.join("remote/日记.txt").exists());
+    click(cx, Button("manage-edit")).await?;
+    ready(&panel, cx).await?;
+    let field = panel.read_with(cx, |p, _| p.draft.as_ref().unwrap().input.clone())?;
+    targets::click_field(cx, field).await?;
+    press(cx, all).await?;
+    text(cx, "修改内容").await?;
+    press(cx, "enter").await?;
+    text(cx, "第二行").await?;
+    ensure!(tab.read_with(cx, |t, _| t.files.draft)?);
+    capture(cx, out, "draft.png").await?;
+    fs::write(root.join("remote/日记.txt"), "另一份")?;
+    click(cx, Button("draft-save")).await?;
+    click(cx, Button("manager-confirm")).await?;
+    ready(&panel, cx).await?;
+    ensure!(panel.read_with(cx, |p, _| {
+        p.test_error().is_some_and(|e| e.contains("变化"))
+    })?);
+    capture(cx, out, "conflict.png").await?;
+    click(cx, Button("draft-as")).await?;
+    text(cx, "/副本.txt").await?;
+    click(cx, Button("manager-confirm")).await?;
+    ready(&panel, cx).await?;
+    ensure!(tab.read_with(cx, |t, _| !t.files.draft)?, "save as failed");
+    press(cx, "escape").await?;
+    ready(&panel, cx).await?;
+    click(cx, Button("shell-link")).await?;
+    capture(cx, out, "link.png").await?;
+    click(cx, Button("manager-confirm")).await?;
+    until(tab, cx, "follow latest", |t| {
+        t.signal
+            .as_ref()
+            .and_then(|s| s.last.as_ref())
+            .is_some_and(|v| v.exit == 7)
+            && t.files
+                .directory
+                .as_ref()
+                .is_some_and(|dir| dir.path == "/日志 ' 01")
+    })
+    .await?;
+    ready(&panel, cx).await?;
+    ensure!(panel.read_with(cx, |m, _| {
+        m.sides[1]
+            .data
+            .as_ref()
+            .is_some_and(|d| d.directory.name() == "日志 ' 01")
+    })?);
+    click(cx, Button("open-terminal-dir")).await?;
+    capture(cx, out, "cd.png").await?;
+    press(cx, "escape").await?;
+    ensure!(!fs::read_to_string(root.join("events"))?.contains("correct-cd"));
+    click(cx, Button("open-terminal-dir")).await?;
+    click(cx, Button("manager-confirm")).await?;
+    click(cx, Button("shell-link")).await?;
+    click(cx, Button("manager-confirm")).await?;
+    settle(cx).await;
+    ensure!(tab.read_with(cx, |t, _| {
+        t.integration.is_none()
+            && t.files
+                .directory
+                .as_ref()
+                .is_some_and(|dir| dir.path == "/日志 ' 01")
+    })?);
+    press(cx, "escape").await?;
+    fs::write(
+        root.join("m8-manage.passed"),
+        "directory DnD and explicit preview, cancel delete, edit/save conflict, save as",
+    )?;
+    Ok(())
+}

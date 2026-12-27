@@ -298,6 +298,7 @@ pub(super) async fn run(shell: LocalShell, mut worker: Worker) -> Result<()> {
         .await
         .map_err(|_| anyhow::anyhow!("窗口已关闭"))?;
     let io = TerminalIo {
+        integration: worker.integration,
         encoding: crate::Encoding::Utf8,
         input: worker.input,
         sizes: worker.size,

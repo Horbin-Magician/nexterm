@@ -141,6 +141,8 @@ impl Workspace {
             self.queue_key(e, w, cx);
         } else if e.prefer_character_input || m.alt {
             return;
+        } else if command && m.shift && name == "g" && !e.is_held && self.pane == Pane::Terminal {
+            self.open_manager(w, cx);
         } else if command && m.shift && name == "i" && !e.is_held {
             self.open_network(w, cx);
         } else if command && m.shift && name == "u" && !e.is_held {

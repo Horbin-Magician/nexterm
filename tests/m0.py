@@ -6,6 +6,7 @@ from hashlib import sha256
 import os
 from pathlib import Path
 import secrets
+import re
 import shutil
 import subprocess
 import sys
@@ -117,6 +118,7 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
             nonlocal sftp_channel
             super().__init__(channel, chroot=str(remote))
             sftp_channel = channel
+            self.read_pass = 0
             record("sftp")
 
         # Integration tests enable individual faults with marker files in
@@ -135,6 +137,16 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
             return super().realpath(path)
 
         async def read(self, file_obj, offset, size):
+            if offset == 0:
+                self.read_pass += 1
+            if (self.read_pass >= 2 and offset >= 9 * 1024**2
+                    and (root / "gate-download").exists()):
+                # Hold the second (data) pass at 75% until the shell aborts.
+                # Fast SFTP read-ahead otherwise finishes before the disconnect.
+                for _ in range(400):
+                    if not (root / "gate-download").exists():
+                        break
+                    await asyncio.sleep(.01)
             if offset >= 4 * 1024**2 and (root / "pause-once").exists():
                 # Leave a deterministic cancellation window even when the
                 # server accepts large, pipelined reads on a fast loopback.
@@ -199,6 +211,7 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
             return
         record("shell")
         out = process.stdout
+        marker = ""
         out.write("\033[1;36mNexterm\033[0m  你好 123\n")
         out.write("Local SSH test server  •  Type help for commands.\n\n")
         while True:
@@ -212,7 +225,23 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
             if not line or line.strip() == "exit":
                 break
             command = line.strip()
-            if command == "stty size":
+            if "__nx_after()" in command and (root / "signal-test").exists():
+                marker = re.search("aid=([a-f0-9]{32})", command).group(1)
+                record("hook")
+                (remote / "日志 ' 01").mkdir(exist_ok=True)
+                out.write(f"\033]7;file://nexterm-{marker}/logs\007")
+                await asyncio.sleep(.045)
+                out.write(f"\033]133;C;aid={marker}\007")
+                await asyncio.sleep(.018)
+                out.write(f"\033]7;file://nexterm-{marker}/日志 ' 01\007")
+                out.write(f"\033]133;D;7;aid={marker}\007")
+                out.write("\033]7;file://nexterm-wrong/docs\007")
+            elif command.startswith("builtin cd -- ") and marker:
+                record("correct-cd" if command == r"builtin cd -- '/日志 '\'' 01'" else "bad-cd")
+            elif "unset -f __nx_after" in command and marker:
+                record("unhook")
+                out.write(f"\033]7;file://nexterm-{marker}/docs\007")
+            elif command == "stty size":
                 cols, rows, _, _ = process.get_terminal_size()
                 out.write(f"size={rows}x{cols}\n")
             elif command == "whoami":
@@ -249,6 +278,7 @@ async def fixture(root: Path, deny_sftp=False, bench=False, write_delay=0.003, *
                 out.write("help   whoami   pwd   ls   echo   stty size   exit\n")
             elif command == "drop-connection":
                 process.get_extra_info("connection").abort()
+                (root / "gate-download").unlink(missing_ok=True)
                 return
             elif command == "close-sftp" and sftp_channel is not None:
                 sftp_channel.close()

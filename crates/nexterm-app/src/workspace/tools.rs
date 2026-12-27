@@ -11,6 +11,10 @@ use gpui::{prelude::*, *};
 use nexterm_session::settings::Preferences;
 
 pub(super) enum Tool {
+    Files {
+        panel: Entity<crate::manager::Manager>,
+        _observer: Subscription,
+    },
     Connections(Box<connections::Editor>),
     Settings(Box<settings::Editor>),
     Lock(super::lock::Setup),
@@ -20,6 +24,33 @@ pub(super) enum Tool {
 }
 
 impl Workspace {
+    pub(crate) fn open_manager(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.blocked() || self.pane != Pane::Terminal {
+            return;
+        }
+        let Some(tab) = self.active(cx).cloned() else {
+            return;
+        };
+        if tab.read(cx).local.is_some() {
+            return;
+        }
+        let panel = crate::manager::Manager::open(&tab, self.directory.clone(), cx);
+        let observer = cx.subscribe_in(&panel, w, |d, panel, _: &crate::manager::Close, w, cx| {
+            if matches!(&d.tool,Some(Tool::Files{panel:current,..}) if current==panel) {
+                d.close_tool(w, cx);
+            }
+        });
+        let focus = panel.read(cx).focus.clone();
+        self.open_tool(
+            Tool::Files {
+                panel,
+                _observer: observer,
+            },
+            Some(focus),
+            w,
+            cx,
+        );
+    }
     pub(crate) fn tools_button(&self, cx: &Context<Self>) -> Stateful<Div> {
         Button::icon(
             if self.in_profiles() {
@@ -79,6 +110,13 @@ impl Workspace {
     ) {
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
+        if let Some(Tool::Files { panel, .. }) = &self.tool
+            && panel.update(cx, |p, cx| p.key(event, w, cx))
+        {
+            w.prevent_default();
+            cx.stop_propagation();
+            return;
+        }
         if self.tool_busy {
             // A write in progress owns the dialog.
         } else if event.prefer_character_input {
@@ -107,6 +145,7 @@ impl Workspace {
             self.close_tool(w, cx);
         } else if key == "enter" && (modifiers.control || modifiers.platform) && !event.is_held {
             match self.tool {
+                Some(Tool::Files { .. }) => return,
                 Some(Tool::Connections(_)) => self.save_connection_panel(w, cx),
                 Some(Tool::Settings(_)) => self.save_settings(w, cx),
                 Some(Tool::Organize(_)) => self.apply_organization(w, cx),
@@ -124,6 +163,10 @@ impl Workspace {
 
     pub(super) fn tool_view(&self, tool: &Tool, window: &Window, cx: &Context<Self>) -> Div {
         let body = match tool {
+            Tool::Files { panel, .. } => div()
+                .w(relative(0.975))
+                .h(relative(0.94))
+                .child(panel.clone()),
             Tool::Connections(editor) => self.connection_panel(editor, window, cx),
             Tool::Settings(editor) => self.settings_view(editor, window, cx),
             Tool::Organize(editor) => self.organize_view(editor, window, cx),

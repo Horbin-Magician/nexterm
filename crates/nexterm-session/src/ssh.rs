@@ -434,6 +434,7 @@ async fn drive(
         .await
         .map_err(|_| anyhow::anyhow!("窗口已关闭"))?;
     let io = TerminalIo {
+        integration: worker.integration,
         encoding: worker.terminal.encoding,
         input: worker.input,
         sizes: worker.size,

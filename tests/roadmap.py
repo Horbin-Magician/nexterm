@@ -41,6 +41,13 @@ Host lab
 """)
             if args.suite == "m8-resume":
                 (root / "upload.bin").write_bytes(bytes(range(256)) * (12 * 4096))
+            if args.suite == "m8-manage":
+                (root / "signal-test").touch()
+                (root / "slow-listing").touch()
+                sample = root / "source" / "报告 2026"
+                (sample / "日志" / "归档").mkdir(parents=True)
+                (sample / "日志" / "记录.log").write_text("测试", encoding="utf-8")
+                (root / "remote" / "日记.txt").write_text("原始内容", encoding="utf-8")
             proc = subprocess.Popen([binary, "--" + args.suite, root, output])
             try:
                 code = await asyncio.to_thread(proc.wait, timeout=120)
@@ -51,6 +58,17 @@ Host lab
             marker = root / (args.suite + ".passed")
             if code or not marker.is_file():
                 raise RuntimeError(f"{args.suite} failed, exit {code}")
+            if args.suite == "m8-manage":
+                events = (root / "events").read_text().splitlines()
+                assert events.count("correct-cd")==1 and events.count("hook")==1 and events.count("unhook")==1
+                assert "bad-cd" not in events
+                remote = root / "remote"
+                assert (remote / "日记.txt").read_text(encoding="utf-8") == "另一份"
+                assert (remote / "副本.txt").read_bytes() == "修改内容\n第二行".encode()
+                assert (remote / "报告 2026" / "日志" / "归档").is_dir()
+                assert (remote / "报告 2026" / "日志" / "记录.log").read_text(encoding="utf-8") == "测试"
+                assert not list(root.rglob("*.part"))
+                assert "unexpected-input" not in (root / "events").read_text()
             if args.suite == "m5":
                 prefs = (root / "preferences.toml").read_bytes()
                 assert tomllib.loads(prefs.decode())["settings"]["terminal"]["size"] == 17
@@ -106,7 +124,7 @@ Host lab
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=["m5", "m6", "m7", "m7-mfa", "m7-retry", "m7-config", "m8-resume", "m7-lock"])
+    parser.add_argument("suite", choices=["m5", "m6", "m7", "m7-mfa", "m7-retry", "m7-config", "m8-resume", "m8-manage", "m7-lock"])
     parser.add_argument("--release", action="store_true")
     options = parser.parse_args()
     subprocess.run([CARGO, "build", "--locked", "--features", "ui-smoke"] +

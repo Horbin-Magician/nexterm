@@ -35,6 +35,9 @@ use transfer::{Job, Report, remote_dir};
 #[derive(Default)]
 pub struct Explorer {
     pub hidden: bool,
+    pub(crate) managed: usize,
+    pub(crate) draft: bool,
+    pub(crate) batch_note: Option<String>,
     dialog: Option<detail::Dialog>,
     controls: Option<controls::Controls>,
     pub directory: Option<Directory>,
@@ -169,6 +172,9 @@ impl Explorer {
             } else {
                 None
             },
+            managed: self.managed,
+            draft: self.draft,
+            batch_note: self.batch_note.take(),
             checked: self.checked,
             report,
             queue,

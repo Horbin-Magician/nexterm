@@ -1,5 +1,6 @@
-//! A single-line field. GPUI input-method ranges are UTF-16. Internally
+//! Text fields and multi-line drafts. GPUI input-method ranges are UTF-16. Internally
 //! positions are UTF-8 byte boundaries. Secrets are shaped only as bullets.
+mod multi;
 use std::ops::Range;
 
 use gpui::{prelude::*, *};
@@ -19,6 +20,7 @@ pub struct Field {
     anchor: usize,
     marked: Option<Range<usize>>,
     layout: Option<(Point<Pixels>, ShapedLine)>,
+    sheet: Option<Box<multi::Sheet>>,
 }
 
 /// User edits only. Cursor movements, focus and programmatic loads are not edits.
@@ -55,6 +57,7 @@ impl Field {
             anchor: value.len(),
             marked: None,
             layout: None,
+            sheet: None,
         })
     }
 
@@ -84,6 +87,10 @@ impl Field {
     pub fn set(&mut self, value: &str, cx: &mut Context<Self>) {
         self.cleared = None;
         self.value = Zeroizing::new(value.to_owned());
+        if let Some(sheet) = &mut self.sheet {
+            **sheet = multi::Sheet::default();
+            sheet.changed(value);
+        }
         self.cursor = value.len();
         self.anchor = self.cursor;
         self.marked = None;
@@ -111,6 +118,10 @@ impl Field {
         self.anchor = 0;
         self.layout = None;
         cx.notify();
+        if let Some(sheet) = &mut self.sheet {
+            **sheet = multi::Sheet::default();
+            sheet.changed("");
+        }
         std::mem::take(&mut self.value)
     }
 
@@ -139,16 +150,35 @@ impl Field {
             .map(|r| self.bytes(r))
             .or_else(|| self.marked.clone())
             .unwrap_or_else(|| self.selection());
-        let clean = Zeroizing::new(
-            text.chars()
-                .filter(|c| !c.is_control())
-                .take(4096)
-                .collect::<String>(),
-        );
+        let clean = if let Some(sheet) = &mut self.sheet {
+            if self.value.len() - dest.len() + text.len() > nexterm_session::manager::MAX_TEXT
+                || text
+                    .chars()
+                    .any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n'))
+            {
+                sheet.error = Some("未插入。内容超过 512 KiB 或含无效控制符，请缩小选区。");
+                cx.emit(Edited);
+                return self.cursor..self.cursor;
+            }
+            Zeroizing::new(text.to_owned())
+        } else {
+            Zeroizing::new(
+                text.chars()
+                    .filter(|c| !c.is_control())
+                    .take(4096)
+                    .collect::<String>(),
+            )
+        };
         let mut next = Zeroizing::new(String::with_capacity(self.value.len() + clean.len()));
         next.push_str(&self.value[..dest.start]);
         next.push_str(&clean);
         next.push_str(&self.value[dest.end..]);
+        if let Some(sheet) = &mut self.sheet {
+            if next != self.value {
+                sheet.remember(&self.value, self.cursor, self.anchor);
+            }
+            sheet.changed(&next);
+        }
         if next != self.value {
             self.cleared = None;
             cx.emit(Edited);
@@ -186,6 +216,16 @@ impl Field {
             .graphemes(true)
             .next()
             .map_or(self.cursor, |s| self.cursor + s.len());
+        if let Some(sheet) = &mut self.sheet {
+            sheet.follow = true;
+        }
+        if self.multi_key(key, cmd, cx) {
+            window.prevent_default();
+            cx.stop_propagation();
+            window.notify_text_input_changed(&self.focus);
+            cx.notify();
+            return;
+        }
         match name {
             "a" if cmd => self.select_all(cx),
             "v" if cmd => {
@@ -250,6 +290,9 @@ impl Field {
     }
 
     fn hit(&self, point: Point<Pixels>) -> usize {
+        if let Some(sheet) = &self.sheet {
+            return sheet.hit(point).unwrap_or(self.cursor);
+        }
         if let Some((origin, line)) = &self.layout {
             let i = line.closest_index_for_x(point.x - origin.x);
             if self.secret {
@@ -272,6 +315,10 @@ impl Field {
                 ElementInputHandler::new(bounds, cx.entity()),
                 cx,
             );
+        }
+        if self.sheet.is_some() {
+            self.paint_sheet(bounds, window, cx);
+            return;
         }
         let empty = self.value.is_empty();
         let content = if empty {
@@ -330,8 +377,23 @@ impl Render for Field {
                 focused: self.focus.is_focused(window)
             }))
             .relative()
-            .h(px(metrics::INPUT_HEIGHT))
-            .flex_shrink_0()
+            .when(self.sheet.is_none(), |s| {
+                s.h(px(metrics::INPUT_HEIGHT)).flex_shrink_0()
+            })
+            .when(self.sheet.is_some(), |s| {
+                s.h_full()
+                    .min_h(px(72.))
+                    .py_1()
+                    .on_scroll(cx.listener(Self::scroll_sheet))
+                    .on_mouse_move(cx.listener(|f, event: &MouseMoveEvent, w, cx| {
+                        if event.pressed_button == Some(MouseButton::Left) && f.focus.is_focused(w)
+                        {
+                            f.cursor = f.hit(event.position);
+                            w.notify_text_input_changed(&f.focus);
+                            cx.notify();
+                        }
+                    }))
+            })
             .w_full()
             .px(px(10.))
             .border_1()
@@ -456,6 +518,9 @@ impl EntityInputHandler for Field {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
+        if let Some(sheet) = &self.sheet {
+            return sheet.bounds(self.bytes(range)).or(Some(bounds));
+        }
         let Some((origin, layout)) = &self.layout else {
             return Some(bounds);
         };

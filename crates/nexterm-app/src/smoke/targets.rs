@@ -26,6 +26,8 @@ pub(crate) enum Target {
     Tab(TabId),
     CloseTab(TabId),
     Navigation(&'static str),
+    Managed(usize, usize),
+    Column(usize),
     Entry(TabId, u64, usize),
     Crumb(usize),
     QueueRow(Key),

@@ -111,7 +111,10 @@ impl Explorer {
         self.queue.waiting.len()
     }
     pub fn outstanding(&self) -> usize {
-        self.waiting_count() + usize::from(self.transferring())
+        self.waiting_count()
+            + usize::from(self.transferring())
+            + self.managed
+            + usize::from(self.draft)
     }
     pub fn busy(&self) -> bool {
         self.outstanding() != 0

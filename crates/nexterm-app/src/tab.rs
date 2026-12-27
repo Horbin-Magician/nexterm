@@ -61,6 +61,7 @@ enum Closing {
 }
 
 pub(crate) enum TabEvent {
+    Manage,
     Connected,
     Remove,
     Retain,
@@ -99,9 +100,12 @@ pub(crate) struct Tab {
     end: End,
     pub session: Option<Session>,
     pub generation: u64,
+    pub integration: Option<nexterm_session::shell::Installation>,
+    pub signal: Option<nexterm_session::shell::Signal>,
     pub frame: Option<Arc<Frame>>,
     pub surface: Surface,
     pub files: Explorer,
+    pub(crate) manager: Option<Entity<crate::manager::Manager>>,
     pub focus: FocusHandle,
     // Releasing a tab must also remove its window listeners, including
     // when the window stays active through many open/close cycles.
@@ -159,11 +163,14 @@ impl Tab {
             resume_field: false,
             session: None,
             generation: 0,
+            integration: None,
+            signal: None,
             phase: Phase::Closed,
             end: End::Disconnected,
             frame: None,
             surface: Surface::default(),
             files: Explorer::default(),
+            manager: None,
             message: None,
         }
     }
@@ -285,6 +292,8 @@ impl Tab {
             return;
         }
         self.generation += 1;
+        self.integration = None;
+        self.signal = None;
         let generation = self.generation;
         let result = if let Some(shell) = &self.local {
             Ok(Session::start_local(
@@ -501,6 +510,7 @@ impl Tab {
                     self.files.hidden = false;
                 }
             }
+            Event::Integration(signal) => self.signal(signal, cx),
             Event::PasteCancelled => self.paste_cancelled(cx),
             Event::Unrepresentable(enc) => {
                 self.terminal_notice(format!("{} 无法表示本次输入，未发送", enc.name()), cx)

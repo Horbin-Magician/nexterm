@@ -106,6 +106,9 @@ impl Workspace {
             quitting: false,
         };
         view.focus_editor(window, cx);
+        if primary && let Some(dir) = view.directory.as_ref() {
+            crate::manager::load_settings(dir);
+        }
         view.sync_profiles(None, window, cx);
         view.refresh_guard(window, cx);
         cx.observe_window_activation(window, |ui, w, cx| {
@@ -333,6 +336,11 @@ impl Workspace {
             return;
         }
         match event {
+            TabEvent::Manage => {
+                if self.pane == Pane::Terminal && self.selected == Some(id) && !self.blocked() {
+                    self.open_manager(window, cx);
+                }
+            }
             TabEvent::Connected => {
                 let profile = &tab.read(cx).target.profile;
                 if self.profiles.book.get(profile.id) == Some(profile) {

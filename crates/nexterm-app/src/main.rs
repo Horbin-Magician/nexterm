@@ -4,6 +4,7 @@ mod challenge;
 mod field;
 mod files;
 mod host_key;
+mod manager;
 mod profiles;
 mod profiles_view;
 mod reconnect;

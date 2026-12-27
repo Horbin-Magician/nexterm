@@ -63,6 +63,7 @@ impl Writer {
 }
 
 pub(super) struct TerminalIo {
+    pub integration: watch::Sender<Option<crate::shell::Signal>>,
     pub encoding: crate::Encoding,
     pub input: mpsc::Receiver<Input>,
     pub sizes: watch::Receiver<Size>,
@@ -88,6 +89,7 @@ impl TerminalIo {
         };
         tokio::pin!(writer);
 
+        let mut observer: Option<crate::shell::Observer> = None;
         let mut codec = Codec::new(self.encoding);
         let initial = term.feed(&codec.decode(&prefix, false));
         if !initial.is_empty() {
@@ -119,7 +121,9 @@ impl TerminalIo {
                 msg = read.next() => match msg? {
                     Some(data) => {
                         dirty = true;
-                        term.feed(&codec.decode(&data, false))
+                        let text=codec.decode(&data,false);
+                        if let Some(o)=&mut observer{o.feed(&text,&self.integration);}
+                        term.feed(&text)
                     }
                     None => {
                         term.feed(&codec.decode(&[], true));
@@ -153,6 +157,21 @@ impl TerminalIo {
                         dirty |= term.view(ViewAction::Clear);
                     }
                     match input {
+                        Input::Submit(request)=>{
+                            let bytes=match request.encode(term.mode(),self.encoding){
+                                Ok(bytes)=>bytes,
+                                Err(err)=>{let _=request.accepted.send(Err(err));continue}
+                            };
+                            if let Some(change)=request.change{observer=change.map(crate::shell::Observer::new);}
+                            dirty |= term.bottom();
+                            dirty |= term.view(ViewAction::Clear);
+                            tokio::select! {
+                                sent=tx.send(bytes)=>sent?,
+                                status=&mut writer=>return status,
+                            }
+                            let _=request.accepted.send(Ok(()));
+                            continue;
+                        }
                         Input::View(action) => {
                             dirty |= term.view(action);
                             continue;

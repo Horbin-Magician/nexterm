@@ -1576,7 +1576,7 @@ async fn interrupted_checked_transfers_need_manual_same_peer_continuation() {
         },
     ] {
         if matches!(op, Operation::Download { .. }) {
-            fs::write(peer.path("slow-read"), "").unwrap();
+            fs::write(peer.path("gate-download"), "").unwrap();
         }
         let (session, mut events) = peer.connect().await;
         let ticket = session.request_checked(op.clone(), Collision::Ask).unwrap();
