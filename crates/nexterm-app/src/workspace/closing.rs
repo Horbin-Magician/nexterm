@@ -5,19 +5,19 @@ use crate::{profiles::Navigation, tab::TabId, ui::*};
 use gpui::{prelude::*, *};
 
 pub(crate) struct Confirmation {
-    target: Option<TabId>,
+    target: Option<Vec<TabId>>,
     warned: Vec<Key>,
     pub(super) focus: DecisionFocus,
 }
 
 impl Workspace {
     // A warning for one file cannot authorize losing another tab's report.
-    fn close_risks(&self, target: Option<TabId>, cx: &App) -> Vec<Key> {
+    fn close_risks(&self, target: Option<&[TabId]>, cx: &App) -> Vec<Key> {
         self.tabs
             .iter()
             .filter_map(|tab| {
                 let t = tab.read(cx);
-                if target.is_some_and(|id| id != t.id) || !t.files.needs_decision() {
+                if target.is_some_and(|ids| !ids.contains(&t.id)) || !t.files.needs_decision() {
                     return None;
                 }
                 Some(Key {
@@ -59,19 +59,34 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.blocked() {
-            return;
+        self.close_panes(target.map(|id| vec![id]), window, cx);
+    }
+
+    pub(super) fn close_group(&mut self, id: TabId, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(group) = self.groups.iter().find(|g| g.tree.contains(id)) {
+            self.close_panes(Some(group.tree.ids()), w, cx);
         }
-        if let Some(id) = target
-            && self.tab(id, cx).is_none()
+    }
+
+    fn close_panes(
+        &mut self,
+        target: Option<Vec<TabId>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.blocked()
+            || target.as_ref().is_some_and(|ids| {
+                ids.is_empty() || ids.iter().any(|id| self.tab(*id, cx).is_none())
+            })
         {
             return;
         }
-        let mut ask = target.is_none()
-            && (self.tabs.len() > 1 || (!self.in_profiles() && self.profiles.modified(cx)));
+        let mut ask = target.as_ref().is_some_and(|ids| ids.len() > 1)
+            || target.is_none()
+                && (self.tabs.len() > 1 || (!self.in_profiles() && self.profiles.modified(cx)));
         for tab in &self.tabs {
             let t = tab.read(cx);
-            if target.is_some_and(|id| t.id != id) {
+            if target.as_ref().is_some_and(|ids| !ids.contains(&t.id)) {
                 continue;
             }
             if t.blocked() {
@@ -80,8 +95,8 @@ impl Workspace {
             ask |= t.files.busy();
         }
         let request = Confirmation {
+            warned: self.close_risks(target.as_deref(), cx),
             target,
-            warned: self.close_risks(target, cx),
             focus: DecisionFocus::default(),
         };
         if ask || !request.warned.is_empty() {
@@ -108,7 +123,7 @@ impl Workspace {
             return;
         };
         if approve {
-            let current = self.close_risks(request.target, cx);
+            let current = self.close_risks(request.target.as_deref(), cx);
             if current.iter().any(|key| !request.warned.contains(key)) {
                 self.confirmation = Some(Confirmation {
                     warned: current,
@@ -125,11 +140,16 @@ impl Workspace {
 
     fn finish_close(&mut self, request: Confirmation, window: &mut Window, cx: &mut Context<Self>) {
         if request.target.is_none() {
+            self.remember_layout(window, cx);
             self.quitting = true;
             self.root_focus.focus(window, cx);
         }
         for tab in &self.tabs {
-            if request.target.is_none_or(|id| tab.read(cx).id == id) {
+            if request
+                .target
+                .as_ref()
+                .is_none_or(|ids| ids.contains(&tab.read(cx).id))
+            {
                 tab.update(cx, |t, cx| {
                     let acknowledged = request.warned.iter().any(|key| {
                         key.tab == t.id
@@ -148,20 +168,28 @@ impl Workspace {
         let mut committing = false;
         for tab in &self.tabs {
             let t = tab.read(cx);
-            if request.target.is_none_or(|id| t.id == id) {
+            if request
+                .target
+                .as_ref()
+                .is_none_or(|ids| ids.contains(&t.id))
+            {
                 jobs += t.files.outstanding();
                 committing |= t.files.committing();
             }
         }
-        let title = if request.target.is_some() {
-            "关闭此标签？".to_owned()
-        } else {
-            format!("关闭 Nexterm 的全部 {} 个标签？", self.tabs.len())
+        let title = match request.target.as_deref() {
+            Some([_]) => "关闭当前窗格？".to_owned(),
+            Some(ids) => format!("关闭此标签中的 {} 个窗格？", ids.len()),
+            None => format!("关闭本窗口中的全部 {} 个窗格？", self.tabs.len()),
         };
         let mut details = request.focus.body("close-details");
         for tab in &self.tabs {
             let t = tab.read(cx);
-            if request.target.is_some_and(|id| id != t.id) {
+            if request
+                .target
+                .as_ref()
+                .is_some_and(|ids| !ids.contains(&t.id))
+            {
                 continue;
             }
             let count = t.files.outstanding();

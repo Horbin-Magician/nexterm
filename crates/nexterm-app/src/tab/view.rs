@@ -58,6 +58,14 @@ impl Tab {
             .bg(rgb(PANEL))
             .border_b_1()
             .border_color(rgb(RULE))
+            .when(self.split, |s| {
+                s.child(
+                    div()
+                        .text_size(px(metrics::META))
+                        .text_color(rgb(ACCENT))
+                        .child(format!("#{}", self.id.0)),
+                )
+            })
             .child(
                 row()
                     .id("connection-target")
@@ -82,15 +90,17 @@ impl Tab {
                     })
                     .on_click(self.tool_click(Tool::Endpoint, cx)),
             )
-            .child(
-                row()
-                    .gap(px(6.))
-                    .flex_shrink_0()
-                    .text_size(px(metrics::META))
-                    .text_color(rgb(color))
-                    .child(status::dot(color))
-                    .child(status),
-            )
+            .when(!self.split || !live, |s| {
+                s.child(
+                    row()
+                        .gap(px(6.))
+                        .flex_shrink_0()
+                        .text_size(px(metrics::META))
+                        .text_color(rgb(color))
+                        .child(status::dot(color))
+                        .child(status),
+                )
+            })
             .child(div().flex_1())
             .when(self.frame.is_some() && (live || closed), |s| {
                 s.child(
@@ -233,7 +243,7 @@ impl Tab {
         let mouse =
             self.phase == Phase::Live && frame.is_some_and(|f| f.mode.mouse != Tracking::Off);
         let alt = frame.is_some_and(|f| f.mode.alternate);
-        let compact = window.viewport_size().width < px(metrics::NARROW);
+        let compact = self.split || window.viewport_size().width < px(metrics::NARROW);
         let keys = self.files.tool_hint();
         let note = self.files.attention_label();
         let (message, color) = if let Some(risk) = note {

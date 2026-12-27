@@ -23,6 +23,10 @@ impl Tab {
         {
             return;
         }
+        if self.target.profile.host.is_empty() {
+            self.terminal_notice("配置缺失，请在工作空间中选择会话", cx);
+            return;
+        }
         self.files.leave_tools();
         self.remember_editor(window, cx);
         self.clear_retry(cx);

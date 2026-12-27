@@ -48,7 +48,7 @@ pub struct Explorer {
     queue: queue::Queue,
     pub(crate) report: Option<Report>,
     editor: Option<Editor>,
-    picking: bool,
+    pub(crate) picking: bool,
     #[cfg(feature = "ui-smoke")]
     pub(crate) test_picker: Option<Option<Vec<PathBuf>>>,
     pub error: Option<String>,

@@ -473,6 +473,7 @@ impl Workspace {
             (
                 filter,
                 reload.then(|| nexterm_session::settings::Store::<nexterm_session::settings::Preferences>::load(&directory)),
+                reload.then(|| nexterm_session::settings::Store::<crate::workspace::layout::Layouts>::load(&directory)),
                 match change {
                     None => ProfileBook::load(&directory),
                     Some(edit) => original.commit(&directory, edit),
@@ -480,11 +481,20 @@ impl Workspace {
             )
         });
         cx.spawn_in(window, async move |view, cx| {
-            let (filter, preferences, result) = job
+            let (filter, preferences, layouts, result) = job
                 .await
                 .context("配置任务未完成")
-                .unwrap_or_else(|err| (None, None, Err(err)));
+                .unwrap_or_else(|err| (None, None, None, Err(err)));
             let _ = view.update_in(cx, |ui, window, cx| {
+                if let Some(result) = layouts {
+                    match result {
+                        Ok(store) => {
+                            ui.layouts = store;
+                            ui.layout_error = None;
+                        }
+                        Err(err) => ui.layout_error = Some(err.to_string()),
+                    }
+                }
                 if let Some(result) = preferences {
                     match result {
                         Ok(store) => {
@@ -542,6 +552,17 @@ impl Workspace {
                     }
                     Err(err) if reload => p.load_error = Some(format!("{err:#}")),
                     Err(err) => p.error = Some(Issue::general(format!("{err:#}"))),
+                }
+                if load_filter && let Some(layout) = ui.take_pending_layout() {
+                    ui.restore_layout(layout, window, cx);
+                } else if load_filter
+                    && ui.primary
+                    && ui.layouts.data.restore_on_start
+                    && ui.tabs.is_empty()
+                    && ui.profiles.load_error.is_none()
+                    && let Some(layout) = ui.layouts.data.last.clone()
+                {
+                    ui.restore_layout(layout, window, cx);
                 }
                 cx.notify();
             });

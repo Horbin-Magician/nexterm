@@ -2,8 +2,11 @@
 //! callbacks capture a weak Tab entity, never the selected index.
 mod bar;
 mod closing;
+pub(crate) mod layout;
+mod panes;
 pub(crate) mod queue;
 mod tools;
+mod windows;
 
 use directories::ProjectDirs;
 use gpui::{prelude::*, *};
@@ -42,20 +45,34 @@ pub struct Workspace {
     pub(super) navigation_id: u64,
     queue_return: Pane,
     queue: queue::QueueView,
-    next_tab: u64,
+    groups: Vec<layout::Group>,
+    pub(super) layouts: nexterm_session::settings::Store<layout::Layouts>,
+    pub(super) layout_error: Option<String>,
+    pub(super) primary: bool,
+    pending_layout: Option<layout::Layout>,
     root_focus: FocusHandle,
     resume_search: bool,
     quitting: bool,
 }
 
 impl Workspace {
-    pub fn new(runtime: Handle, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let directory = ProjectDirs::from("", "", "Nexterm").map(|p| p.config_dir().to_owned());
+    fn config_directory() -> Option<PathBuf> {
         #[cfg(feature = "ui-smoke")]
-        let directory = crate::smoke::test_directory().or(directory);
+        if let Some(root) = crate::smoke::test_directory() {
+            return Some(root);
+        }
+        ProjectDirs::from("", "", "Nexterm").map(|p| p.config_dir().to_owned())
+    }
+
+    pub fn new(
+        runtime: Handle,
+        primary: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut view = Self {
             runtime,
-            directory,
+            directory: Self::config_directory(),
             profiles: Profiles::new(window, cx),
             preferences: Default::default(),
             preference_error: None,
@@ -69,7 +86,11 @@ impl Workspace {
             navigation_id: 0,
             queue_return: Pane::Profiles,
             queue: Default::default(),
-            next_tab: 1,
+            groups: Vec::new(),
+            layouts: Default::default(),
+            layout_error: None,
+            primary,
+            pending_layout: None,
             root_focus: cx.focus_handle(),
             resume_search: false,
             quitting: false,
@@ -95,7 +116,9 @@ impl Workspace {
                 .unwrap_or(true)
         });
         #[cfg(feature = "ui-smoke")]
-        crate::smoke::start(window, cx);
+        if primary {
+            crate::smoke::start(window, cx);
+        }
         view
     }
 
@@ -121,6 +144,7 @@ impl Workspace {
 
     fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.navigation_id += 1;
+        self.hide_siblings(window, cx);
         match self.pane {
             Pane::Terminal => {
                 if let Some(tab) = self.active(cx) {
@@ -166,6 +190,7 @@ impl Workspace {
             Pane::Profiles => self.focus_editor(window, cx),
             Pane::Queue => self.root_focus.focus(window, cx),
         }
+        self.update_panes(window, cx);
         // Replace the old tab's focus tree and native input handler together.
         window.refresh();
         cx.notify();
@@ -180,6 +205,9 @@ impl Workspace {
         }
         self.leave(window, cx);
         self.selected = Some(id);
+        if let Some(g) = self.groups.iter_mut().find(|g| g.tree.contains(id)) {
+            g.active = id;
+        }
         self.pane = Pane::Terminal;
         self.restore(window, cx);
     }
@@ -271,25 +299,9 @@ impl Workspace {
         if self.blocked() {
             return;
         }
-        let id = TabId(self.next_tab);
-        self.next_tab += 1;
-        let runtime = self.runtime.clone();
-        let style = self.preferences.data.resolve(&login.target.profile);
-        let tab = cx.new(|cx| Tab::new(id, runtime, login.target, window, cx));
-        tab.update(cx, |tab, cx| tab.apply_style(style, cx));
-        cx.subscribe_in(&tab, window, Self::lifecycle).detach();
-        // A PTY frame normally only invalidates the terminal. Rebuild the tab
-        // strip on metadata changes, and the queue while it is visible.
-        let mut badge = tab.read(cx).badge();
-        cx.observe(&tab, move |ui, tab, cx| {
-            let current = tab.read(cx).badge();
-            if current != badge || ui.pane == Pane::Queue || ui.confirmation.is_some() {
-                badge = current;
-                cx.notify();
-            }
-        })
-        .detach();
-        self.tabs.push(tab.clone());
+        let tab = self.create_pane(login.target, window, cx);
+        let id = tab.read(cx).id;
+        self.groups.push(layout::Group::new(id));
         self.select_tab(id, window, cx);
         tab.update(cx, |t, cx| t.start_login(login.secret, false, window, cx));
         cx.notify();
@@ -339,18 +351,14 @@ impl Workspace {
         self.tabs
             .remove(index)
             .update(cx, |t, cx| t.set_foreground(false, window, cx));
-        if selected {
-            self.selected = self
-                .tabs
-                .get(index)
-                .or_else(|| self.tabs.last())
-                .map(|t| t.read(cx).id);
-        }
+        self.remove_from_tree(id);
         if self.tabs.is_empty() && self.quitting {
             self.save_filter(cx);
             window.remove_window();
         } else if self.tabs.is_empty() || (selected && self.pane == Pane::Terminal) {
             self.restore(window, cx);
+        } else {
+            self.update_panes(window, cx);
         }
         cx.notify();
     }
@@ -442,6 +450,9 @@ impl Render for Workspace {
                     w.remove_window();
                 }
             }))
+            .on_drop(
+                cx.listener(|ui, drag: &windows::TabDrag, w, cx| ui.drop_group(drag, None, w, cx)),
+            )
             .capture_key_down(cx.listener(Self::shortcut))
             .capture_key_up(cx.listener(Self::decision_key_up))
             .on_key_down(cx.listener(Self::profile_key))
@@ -450,7 +461,7 @@ impl Render for Workspace {
         let body = match self.pane {
             Pane::Profiles => body.child(self.profiles_view(window, cx)),
             Pane::Queue => body.child(self.queue_view(window, cx)),
-            Pane::Terminal => body.children(self.active(cx).cloned()),
+            Pane::Terminal => body.child(self.pane_tree(window, cx)),
         };
         root.child(body)
             .when_some(self.tool.as_ref(), |s, tool| {

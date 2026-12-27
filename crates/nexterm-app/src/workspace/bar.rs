@@ -54,22 +54,22 @@ fn adjacent(index: usize, count: usize, backwards: bool) -> usize {
 }
 
 impl Workspace {
-    fn selected_index(&self, cx: &App) -> usize {
-        self.tabs
+    fn selected_index(&self, _cx: &App) -> usize {
+        self.groups
             .iter()
-            .position(|t| Some(t.read(cx).id) == self.selected)
+            .position(|g| Some(g.active) == self.selected)
             .unwrap_or_default()
     }
 
     fn select_index(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(t) = self.tabs.get(index) {
-            self.select_tab(t.read(cx).id, w, cx);
+        if let Some(g) = self.groups.get(index) {
+            self.select_tab(g.active, w, cx);
         }
     }
 
     fn cycle(&mut self, backwards: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.select_index(
-            adjacent(self.selected_index(cx), self.tabs.len(), backwards),
+            adjacent(self.selected_index(cx), self.groups.len(), backwards),
             w,
             cx,
         );
@@ -132,6 +132,22 @@ impl Workspace {
             self.queue_key(e, w, cx);
         } else if e.prefer_character_input || m.alt {
             return;
+        } else if command && m.shift && name == "n" && !e.is_held {
+            self.new_window(None, w, cx);
+        } else if command && m.shift && name == "b" {
+            self.open_layout_tools(w, cx);
+        } else if self.pane == Pane::Terminal
+            && command
+            && m.shift
+            && !e.is_held
+            && matches!(name, "d" | "e" | "m" | "[" | "]")
+        {
+            match name {
+                "d" => self.duplicate(Some(super::layout::Axis::Across), w, cx),
+                "e" => self.duplicate(Some(super::layout::Axis::Down), w, cx),
+                "m" => self.zoom_pane(w, cx),
+                _ => self.next_pane(name == "[", w, cx),
+            }
         } else if command && !m.shift && name == "," {
             self.open_settings(w, cx);
         } else if m.control && !m.platform && name == "tab" {
@@ -184,7 +200,18 @@ impl Workspace {
         let selected = Some(id) == self.selected && self.pane == Pane::Terminal;
         let badge = tab.badge();
         let profile = &tab.target.profile;
-        let number = format!("#{}", id.0);
+        let group = &self.groups[position];
+        let count = group.tree.ids().len();
+        let number = if count > 1 {
+            format!("#{} ×{}", id.0, count)
+        } else {
+            format!("#{}", id.0)
+        };
+        let title = if group.title.is_empty() {
+            &profile.name
+        } else {
+            &group.title
+        };
         let mut tip = format!(
             "{number}   {}\n{}   ·   {}",
             profile.name,
@@ -241,6 +268,26 @@ impl Workspace {
                 |s| s.text_color(rgb(SUBTLE)).hover(|s| s.bg(rgb(HOVER))),
             )
             .tooltip(hint(tip))
+            .on_drag(
+                super::windows::TabDrag {
+                    id,
+                    source: w.window_handle(),
+                    title: title.clone(),
+                },
+                |value, _, _, cx| cx.new(|_| value.clone()),
+            )
+            .on_drop(
+                cx.listener(move |ui, drag: &super::windows::TabDrag, w, cx| {
+                    ui.drop_group(drag, Some(id), w, cx)
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |ui, _, w, cx| {
+                    ui.select_tab(id, w, cx);
+                    ui.open_layout_tools(w, cx);
+                }),
+            )
             .child(
                 row()
                     .w(px(14.))
@@ -252,7 +299,11 @@ impl Workspace {
                 div()
                     .flex_shrink_0()
                     .text_size(px(metrics::META))
-                    .text_color(rgb(if selected { ACCENT } else { MUTED }))
+                    .text_color(rgb(group.tint.unwrap_or(if selected {
+                        ACCENT
+                    } else {
+                        MUTED
+                    })))
                     .child(number),
             )
             .child(
@@ -265,7 +316,7 @@ impl Workspace {
                     } else {
                         FontWeight::MEDIUM
                     })
-                    .child(profile.name.clone()),
+                    .child(title.clone()),
             )
             .when_some(percent, |s, n| {
                 s.child(
@@ -291,14 +342,14 @@ impl Workspace {
                     .tooltip(hint(shortcut::CLOSE_TAB))
                     .on_click(cx.listener(move |ui, _, w, cx| {
                         cx.stop_propagation();
-                        ui.request_close(Some(id), w, cx);
+                        ui.close_group(id, w, cx);
                     })),
             )
             .on_mouse_down(
                 MouseButton::Middle,
                 cx.listener(move |ui, _, w, cx| {
                     cx.stop_propagation();
-                    ui.request_close(Some(id), w, cx);
+                    ui.close_group(id, w, cx);
                 }),
             )
             .on_click(cx.listener(move |ui, _, w, cx| ui.select_tab(id, w, cx)))
@@ -331,9 +382,9 @@ impl Workspace {
             - profiles_width
             - queue_width
             - 2. * padding
-            - 2. * metrics::COMPACT;
-        let range = page(self.tabs.len(), self.selected_index(cx), available);
-        let overflow = range.len() < self.tabs.len();
+            - 3. * metrics::COMPACT;
+        let range = page(self.groups.len(), self.selected_index(cx), available);
+        let overflow = range.len() < self.groups.len();
         let width = ((available - if overflow { 2. * metrics::COMPACT } else { 0. })
             / range.len().max(1) as f32)
             .min(metrics::TAB_MAX);
@@ -343,7 +394,7 @@ impl Workspace {
                     "tab-prev",
                     "back",
                     "上一组标签".to_owned(),
-                    range.start.checked_sub(1).unwrap_or(self.tabs.len() - 1),
+                    range.start.checked_sub(1).unwrap_or(self.groups.len() - 1),
                     0..range.start,
                 )
             } else {
@@ -351,13 +402,13 @@ impl Workspace {
                     "tab-next",
                     "arrow",
                     "下一组标签".to_owned(),
-                    range.end % self.tabs.len(),
-                    range.end..self.tabs.len(),
+                    range.end % self.groups.len(),
+                    range.end..self.groups.len(),
                 )
             };
             let mut warn = false;
             for index in outside {
-                let t = self.tabs[index].read(cx);
+                let t = self.tab(self.groups[index].active, cx).unwrap().read(cx);
                 if let Some(reason) = t.badge().attention {
                     warn = true;
                     tip.push_str(&format!("\n#{} · {reason}", t.id.0));
@@ -373,12 +424,20 @@ impl Workspace {
                 })
                 .on_click(cx.listener(move |ui, _, w, cx| ui.select_index(page, w, cx)))
         };
-        let mut group = row().flex_1().min_w_0().h_full();
+        let mut group = row().flex_1().min_w_0().h_full().on_drop(cx.listener(
+            |ui, drag: &super::windows::TabDrag, w, cx| ui.drop_group(drag, None, w, cx),
+        ));
         if overflow {
             group = group.child(pager(true));
         }
         for i in range.clone() {
-            group = group.child(self.tab_button(self.tabs[i].read(cx), i, width, w, cx));
+            group = group.child(self.tab_button(
+                self.tab(self.groups[i].active, cx).unwrap().read(cx),
+                i,
+                width,
+                w,
+                cx,
+            ));
         }
         if overflow {
             group = group.child(pager(false));
@@ -427,6 +486,7 @@ impl Workspace {
                         .on_click(cx.listener(|ui, _, w, cx| ui.show_profiles(w, cx))),
                 ),
             )
+            .child(self.layout_button(cx))
             .child(self.tools_button(cx))
             .child(
                 navigation(

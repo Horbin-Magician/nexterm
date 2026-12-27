@@ -359,9 +359,11 @@ impl Tab {
             )
         };
         col()
-            .w(px(metrics::files_width(
-                window.viewport_size().width.into(),
-            )))
+            .w(px(self
+                .files_width
+                .map(f32::from)
+                .unwrap_or_else(|| metrics::files_width(window.viewport_size().width.into()))
+                .min(f32::from(window.viewport_size().width) * 0.7)))
             .map(smoke_target!(Region("sftp")))
             .flex_shrink_0()
             .bg(rgb(PANEL))

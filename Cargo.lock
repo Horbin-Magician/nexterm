@@ -3552,6 +3552,8 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "nexterm-session",
+ "serde",
+ "tempfile",
  "tokio",
  "unicode-segmentation",
  "url",

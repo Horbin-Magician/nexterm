@@ -371,7 +371,7 @@ impl Tab {
         }
         let visible = self.foreground && self.page == Page::Terminal;
         if let Some(session) = &self.session {
-            session.set_visible(visible);
+            session.set_visible(visible || self.sibling_visible);
         }
         let active = visible
             && self.phase == Phase::Live

@@ -13,7 +13,7 @@ mod terminal_view;
 mod ui;
 mod workspace;
 
-use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
+use gpui::{App, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 use workspace::Workspace;
 
 gpui::actions!(nexterm, [FocusWorkspaceTools, QuitNexterm]);
@@ -43,7 +43,7 @@ fn main() -> anyhow::Result<()> {
                 }
             })
             .detach();
-            let bounds = Bounds::centered(None, size(px(1120.), px(700.)), cx);
+            let bounds = Workspace::initial_bounds(cx);
             let options = WindowOptions {
                 titlebar: Some(TitlebarOptions {
                     title: Some("Nexterm".into()),
@@ -67,7 +67,7 @@ fn main() -> anyhow::Result<()> {
             };
             let activate = options.focus;
             let task = cx.open_window(options, move |window, cx| {
-                cx.new(|cx| Workspace::new(handle, window, cx))
+                cx.new(|cx| Workspace::new(handle, true, window, cx))
             });
             cx.spawn(async move |cx| {
                 if let Err(error) = task.await {

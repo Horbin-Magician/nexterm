@@ -68,6 +68,11 @@ pub(crate) enum TabEvent {
 pub(crate) struct Tab {
     pub id: TabId,
     pub foreground: bool,
+    pub(crate) sibling_visible: bool,
+    pub(crate) split: bool,
+    pub(crate) files_width: Option<u16>,
+    owner: AnyWindowHandle,
+    pub(crate) observers: Option<(Subscription, Subscription)>,
     runtime: Handle,
     pub target: Target,
     pub page: Page,
@@ -116,6 +121,11 @@ impl Tab {
             runtime,
             target,
             foreground: false,
+            sibling_visible: false,
+            split: false,
+            files_width: None,
+            owner: window.window_handle(),
+            observers: None,
             page: Page::Terminal,
             retry_secret: Field::new(cx, 1, "", "", true),
             retry_error: None,
@@ -139,6 +149,17 @@ impl Tab {
             surface: Surface::default(),
             files: Explorer::default(),
             message: None,
+        }
+    }
+
+    pub(crate) fn move_to_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.owner != window.window_handle() {
+            self.owner = window.window_handle();
+            self._listeners = [
+                cx.observe_window_activation(window, Self::terminal_activity),
+                cx.on_focus(&self.focus, window, Self::terminal_activity),
+                cx.on_blur(&self.focus, window, Self::terminal_activity),
+            ];
         }
     }
 
@@ -265,29 +286,32 @@ impl Tab {
         self.pending_host = None;
         self.message = None;
         self.clear_retry(cx);
-        session.set_visible(self.foreground);
+        session.set_visible(self.foreground || self.sibling_visible);
         self.session = Some(session);
         if self.foreground {
             self.focus.focus(window, cx);
         }
-        self.task = Some(cx.spawn_in(window, async move |view, cx| {
-            while let Some(event) = updates.next().await {
-                let keep = view.update_in(cx, |this, window, cx| {
-                    this.route_event(generation, event, window, cx)
+        // Resolve the current window on every delivery. Moving the pane never
+        // transfers the network task to a different entity or changes its generation.
+        self.task = Some(cx.spawn(async move |view, cx| {
+            loop {
+                let event = updates
+                    .next()
+                    .await
+                    .unwrap_or_else(|| Event::Closed(Err(anyhow::anyhow!("会话事件通道已关闭"))));
+                let Ok(owner) = view.read_with(cx, |tab, _| tab.owner) else {
+                    return;
+                };
+                let keep = owner.update(cx, |_, window, cx| {
+                    view.update(cx, |this, cx| {
+                        this.route_event(generation, event, window, cx)
+                    })
+                    .unwrap_or(false)
                 });
                 if !matches!(keep, Ok(true)) {
                     return;
                 }
             }
-            // A producer failure must not leave a permanently closing tab.
-            let _ = view.update_in(cx, |this, window, cx| {
-                this.route_event(
-                    generation,
-                    Event::Closed(Err(anyhow::anyhow!("SSH 事件通道已关闭"))),
-                    window,
-                    cx,
-                )
-            });
         }));
         cx.notify();
     }
@@ -393,7 +417,7 @@ impl Tab {
                 let hidden = if attempt.retry {
                     self.files.hidden
                 } else {
-                    self.surface.prefer_terminal_only(window)
+                    self.split || self.surface.prefer_terminal_only(window)
                 };
                 self.files.connected(attempt.retry);
                 self.files.hidden = hidden && !self.files.needs_decision();
@@ -429,7 +453,7 @@ impl Tab {
                 } else {
                     self.check_paste_mode(frame.mode, cx);
                     self.frame = Some(frame);
-                    if !self.foreground || self.page != Page::Terminal {
+                    if !(self.foreground || self.sibling_visible) || self.page != Page::Terminal {
                         // An in-flight frame can cross a visibility change.
                         return;
                     }
