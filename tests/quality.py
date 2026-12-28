@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 import time
 
-from m0 import CARGO, PROJECT, fixture, require_probe
+from m0 import CARGO, PROJECT, fixture, probe_compiler, require_probe
 from soak import measure
 
 
@@ -118,7 +118,7 @@ def prepare(prebuilt=False):
     focus = "background" if "NEXTERM_SMOKE_BACKGROUND" in os.environ else "foreground"
     meta = (f"{revision} dirty={dirty} release ui-smoke\n{platform.platform()} {platform.machine()}\n"
             f"binary sha256 {sha256(binary.read_bytes()).hexdigest()}\n"
-            f"requested window mode {focus}\n")
+            f"requested window mode {focus}\n{probe_compiler()}\n")
     (output / "build.txt").write_text(meta, encoding="utf-8")
     print(output, meta, flush=True)
     return binary, output

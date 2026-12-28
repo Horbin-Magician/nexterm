@@ -43,7 +43,7 @@ def metadata(binary):
         platform.platform() + " " + platform.machine(),
         "logical CPUs " + str(os.cpu_count()),
         "binary sha256 " + hashlib.sha256(binary.read_bytes()).hexdigest(),
-        command("rustc", "-V"),
+        m0.probe_compiler(),
         "Python " + platform.python_version(),
     ]
     try:

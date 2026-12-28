@@ -3775,7 +3775,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
- "mach2",
+ "libc",
  "nexterm-i18n",
  "nexterm-session",
  "percent-encoding",

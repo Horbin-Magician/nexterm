@@ -20,7 +20,12 @@ class Window:
     def call(self, *args):
         if self.proc.poll() is not None:
             raise RuntimeError("Nexterm exited early")
-        return subprocess.check_output([self.binary, str(self.proc.pid), *args], text=True, timeout=30)
+        result = subprocess.run([self.binary, str(self.proc.pid), *args], text=True,
+                                stdout=subprocess.PIPE, timeout=30)
+        if result.returncode and args[0].startswith("picker-"):
+            print(result.stdout, flush=True)
+        result.check_returncode()
+        return result.stdout
 
     def key(self, name):
         self.call(name)

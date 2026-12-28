@@ -22,6 +22,16 @@ CARGO = shutil.which("cargo") or str(
 )
 
 
+def probe_compiler():
+    """The compiler on a separate CI desktop may differ from the builder."""
+    if filename := os.getenv("NEXTERM_PROBE_COMPILER_FILE"):
+        return "builder " + (PROJECT / filename).read_text(encoding="utf-8").strip()
+    try:
+        return "runner " + subprocess.check_output(["rustc", "-V"], cwd=PROJECT, text=True).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "runner rustc unavailable"
+
+
 def require_probe(target: Path):
     """Prebuilt test jobs must not run a normal desktop against user data."""
     app = target / "release" / ("nexterm.exe" if os.name == "nt" else "nexterm")

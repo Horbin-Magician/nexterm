@@ -188,32 +188,55 @@ fn trace_positions(
     Ok((count, max_gap))
 }
 
-// This timer is only used by the test input generator. With an 8 ms
-// sleep, event intervals frequently exceeded 70 ms on the virtual Mac.
-// Use an absolute Mach deadline there without changing thread priority.
+// Isolate this clock to the test input generator. Both thread::sleep
+// and mach_wait_until often coalesced 8 ms ticks into 70 ms waits on
+// the hosted Mac. Request a low-leeway timer without spinning or changing
+// the priority of any thread. Keep one queue per 30 s trace.
 #[cfg(target_os = "macos")]
-fn wait_for_wheel(target: Instant) {
-    use mach2::mach_time::{mach_absolute_time, mach_timebase_info, mach_wait_until};
-    let mut scale = mach_timebase_info::default();
-    // SAFETY: scale is an initialized, writable timebase structure.
-    assert_eq!(unsafe { mach_timebase_info(&mut scale) }, 0);
-    assert!(scale.numer != 0 && scale.denom != 0);
-    let delay = target.saturating_duration_since(Instant::now());
-    if delay.is_zero() {
-        return;
-    }
-    let ticks = (delay.as_nanos() * u128::from(scale.denom)).div_ceil(u128::from(scale.numer));
-    // SAFETY: the argument is an absolute time in the same clock domain.
-    let status = unsafe {
-        let end = mach_absolute_time().saturating_add(u64::try_from(ticks).unwrap());
-        mach_wait_until(end)
+fn wheel_timer() -> std::io::Result<impl Fn(Instant) -> std::io::Result<()>> {
+    use std::{
+        io,
+        os::fd::{AsRawFd, FromRawFd, OwnedFd},
+        ptr,
     };
-    assert_eq!(status, 0, "wheel timer interrupted");
-}
-
-#[cfg(not(target_os = "macos"))]
-fn wait_for_wheel(target: Instant) {
-    std::thread::sleep(target.saturating_duration_since(Instant::now()));
+    // SAFETY: kqueue takes no arguments and returns a new descriptor or -1.
+    let fd = unsafe { libc::kqueue() };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the fresh descriptor has no other owner.
+    let queue = unsafe { OwnedFd::from_raw_fd(fd) };
+    Ok(move |target: Instant| {
+        loop {
+            let delay = target.saturating_duration_since(Instant::now());
+            if delay.is_zero() {
+                return Ok(());
+            }
+            let tick = libc::kevent64_s {
+                ident: 1,
+                filter: libc::EVFILT_TIMER,
+                flags: libc::EV_ADD | libc::EV_ONESHOT,
+                fflags: libc::NOTE_NSECONDS | libc::NOTE_CRITICAL,
+                data: i64::try_from(delay.as_nanos()).expect("8 ms tick"),
+                udata: 0,
+                ext: [0; 2],
+            };
+            let mut event = tick;
+            // SAFETY: queue lives across the call. The input and output each
+            // point to one distinct event. A null timeout waits for the timer.
+            let result = unsafe {
+                libc::kevent64(queue.as_raw_fd(), &tick, 1, &mut event, 1, 0, ptr::null())
+            };
+            if result < 0 {
+                let error = io::Error::last_os_error();
+                if error.kind() != io::ErrorKind::Interrupted {
+                    return Err(error);
+                }
+            } else if result == 1 && event.flags & libc::EV_ERROR != 0 {
+                return Err(io::Error::from_raw_os_error(event.data as i32));
+            }
+        }
+    })
 }
 
 // Measure actual distinct painted scroll positions. Do not count queued
@@ -234,6 +257,13 @@ async fn scrolling(ui: &Desk, tab: &Ui, cx: &mut Cx, out: &Path) -> Result<Strin
     // Keep the input clock independent of the foreground executor and
     // compositor. One waiting tick at most, never replay a delayed burst.
     let (tx, mut rx) = tokio::sync::mpsc::channel::<Instant>(1);
+    #[cfg(target_os = "macos")]
+    let wait_for_wheel = wheel_timer()?;
+    #[cfg(not(target_os = "macos"))]
+    let wait_for_wheel = |target: Instant| {
+        std::thread::sleep(target.saturating_duration_since(Instant::now()));
+        Ok::<_, std::io::Error>(())
+    };
     let active_start = cx.update(|w, _| w.is_window_active())?;
     fs::write(out.join("scroll-start"), [])?;
     let begin = Instant::now();
@@ -245,7 +275,7 @@ async fn scrolling(ui: &Desk, tab: &Ui, cx: &mut Cx, out: &Path) -> Result<Strin
         let period = Duration::from_millis(8);
         let mut produced = 0;
         loop {
-            wait_for_wheel(next);
+            wait_for_wheel(next)?;
             let at = Instant::now();
             next += period;
             if next <= at {
@@ -257,7 +287,7 @@ async fn scrolling(ui: &Desk, tab: &Ui, cx: &mut Cx, out: &Path) -> Result<Strin
             produced += 1;
             let _ = tx.try_send(at);
         }
-        produced
+        Ok::<_, std::io::Error>(produced)
     });
     while let Some(tick) = rx.recv().await {
         let sent = Instant::now();
@@ -267,7 +297,7 @@ async fn scrolling(ui: &Desk, tab: &Ui, cx: &mut Cx, out: &Path) -> Result<Strin
         super::terminal::wheel(cx, point, 1., gpui::Modifiers::default())?;
         events.push((tick, sent));
     }
-    let produced = source.await?;
+    let produced = source.await??;
     let active_end = cx.update(|w, _| w.is_window_active())?;
     let trace = tab.update_in(cx, |t, _, _| t.surface.scroll_trace.take().unwrap())?;
     let delivered = events.len();

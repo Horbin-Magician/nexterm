@@ -87,7 +87,10 @@ jobs:
       # job consumes only the normal build saved before this.
       - name: Build instrumented desktop and local PTY fixture
         if: env.DESKTOP_METRICS == 'true'
-        run: cargo build --release --locked --features ui-smoke --bin nexterm --example key_echo
+        shell: bash
+        run: |
+          cargo build --release --locked --features ui-smoke --bin nexterm --example key_echo
+          rustc -V > target/release/probe-compiler.txt
       - name: Store test-only executables
         if: env.DESKTOP_METRICS == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -98,6 +101,7 @@ jobs:
             target/release/nexterm
             target/release/examples/key_echo.exe
             target/release/examples/key_echo
+            target/release/probe-compiler.txt
           if-no-files-found: error
           retention-days: 1
 
@@ -117,6 +121,7 @@ jobs:
       PYTHONUTF8: "1"
       PYTHONUNBUFFERED: "1"
       NEXTERM_SMOKE_BACKGROUND: "1"
+      NEXTERM_PROBE_COMPILER_FILE: target/release/probe-compiler.txt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
