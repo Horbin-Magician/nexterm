@@ -1,7 +1,6 @@
 """Use Nexterm's toolbar and AppKit file panels on a disposable Mac."""
 import os
 from pathlib import Path
-import subprocess
 import time
 
 import window_check
@@ -31,8 +30,8 @@ def exercise(window, root, wait, events):
         for action in actions:
             window.key(action)
 
-    def picker(action):
-        result = window.call("picker-" + action).strip()
+    def picker(action, *paths):
+        result = window.call("picker-" + action, *map(str, paths)).strip()
         if result:
             print(result, flush=True)
         time.sleep(.28)
@@ -90,22 +89,18 @@ def exercise(window, root, wait, events):
     keys("escape", "toolbar", "tab", "space")
     opened()
     # Never click Upload until the OS itself reports just our fixture files.
-    try:
-        picker("downloads")
-        time.sleep(.7)
-        picker("all")
-        picker("copy")
-        selection = window.call("selection", *map(str, paths)).strip()
-        if selection != "verified":
-            raise RuntimeError(f"unexpected file selection in NSOpenPanel: {selection}")
-        picker("upload")
-        closed()
-        wait("Multi-select upload", lambda: all((remote / p.name).is_file() for p in paths))
-        assert set(remote.iterdir()) == before | {remote / p.name for p in paths}
-        for path in paths:
-            assert (remote / path.name).read_bytes() == path.read_bytes()
-            path.unlink()
-        print("PASS AppKit multi-select, empty file and UTF-8 binary names", flush=True)
-    finally:
-        subprocess.run(["/usr/bin/pbcopy"], input=b"", check=True, timeout=10)
+    picker("downloads")
+    time.sleep(.7)
+    picker("all")
+    allowed = set(paths) | {downloads / ".localized", downloads / ".DS_Store"}
+    if not set(downloads.iterdir()) <= allowed or not all(p.is_file() and not p.is_symlink() for p in paths):
+        raise RuntimeError("unexpected files in the disposable Downloads directory")
+    picker("upload", *paths)
+    closed()
+    wait("Multi-select upload", lambda: all((remote / p.name).is_file() for p in paths))
+    assert set(remote.iterdir()) == before | {remote / p.name for p in paths}
+    for path in paths:
+        assert (remote / path.name).read_bytes() == path.read_bytes()
+        path.unlink()
+    print("PASS AppKit multi-select, empty file and UTF-8 binary names", flush=True)
     keys("escape")

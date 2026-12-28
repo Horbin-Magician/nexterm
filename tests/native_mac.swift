@@ -83,7 +83,7 @@ if action == "panel" || picker {
         print(status, "clients=\(count)", "active=\(app.isActive)", shape.joined(separator: ","))
         exit(0)
     }
-    guard status == "open", ["save", "cancel", "upload", "downloads", "all", "copy"].contains(action)
+    guard status == "open", ["save", "cancel", "upload", "downloads", "all"].contains(action)
         else { stop("No file panel for this action") }
 
     // The system can host the picker in a different process. Traverse only
@@ -97,10 +97,14 @@ if action == "panel" || picker {
     var roles: [String: Int] = [:]
     var matches: [AXUIElement] = []
     var hosts = Set<pid_t>()
+    var lists: [AXUIElement] = []
     while let element = pending.popLast(), seen.count < 600 {
         guard seen.insert(CFHash(element)).inserted else { continue }
         let role = attribute(element, "AXRole") as? String ?? "-"
         roles[role, default: 0] += 1
+        if ["AXList", "AXTable", "AXOutline", "AXColumn", "AXBrowser"].contains(role) {
+            lists.append(element)
+        }
         var owner: pid_t = 0
         if AXUIElementGetPid(element, &owner) == .success && owner > 0 && owner != pid,
            let host = NSRunningApplication(processIdentifier: owner),
@@ -116,6 +120,73 @@ if action == "panel" || picker {
     }
     print("Picker", action, "roles", roles, "buttons", matches.count, "hosts", hosts.count)
     guard matches.count <= 1, hosts.count <= 1 else { stop("Ambiguous picker target") }
+    if action == "upload" {
+        // Cmd+C in an Open panel need not provide file URLs. Read back
+        // the actual selection from its file list before pressing Upload.
+        let paths = CommandLine.arguments.dropFirst(3).map { URL(fileURLWithPath: $0).standardizedFileURL }
+        let downloads = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
+        let names = Set(paths.map { $0.lastPathComponent })
+        guard names == Set(["0.txt", "中 文.bin", "a b.dat"]), paths.count == names.count,
+              paths.allSatisfy({ $0.deletingLastPathComponent().path == downloads.path })
+            else { stop("Invalid disposable file set") }
+
+        func findFiles(_ node: AXUIElement, depth: Int = 0) -> Set<String> {
+            var found = Set<String>()
+            for key in ["AXURL", "AXFilename", "AXValue", "AXTitle", "AXDescription"] {
+                guard let value = attribute(node, key) else { continue }
+                if let url = value as? URL, paths.contains(url.standardizedFileURL) {
+                    found.insert(url.lastPathComponent)
+                }
+                guard let text = value as? String else { continue }
+                for path in paths where text == path.lastPathComponent || text == path.path
+                    || text == path.deletingPathExtension().lastPathComponent || text == path.absoluteString {
+                    found.insert(path.lastPathComponent)
+                }
+            }
+            if depth < 4, let children = attribute(node, "AXChildren") as? [AXUIElement] {
+                for child in children { found.formUnion(findFiles(child, depth: depth + 1)) }
+            }
+            return found
+        }
+
+        func selectionMatches() -> Bool {
+            for container in lists {
+                let role = attribute(container, "AXRole") as? String ?? "-"
+                for (key, selected) in [("AXChildren", "AXSelectedChildren"), ("AXRows", "AXSelectedRows")] {
+                    guard let rows = attribute(container, key) as? [AXUIElement], !rows.isEmpty else {
+                        continue
+                    }
+                    let files = rows.filter { findFiles($0).count == 1 }
+                    print(role, key, "rows", rows.count, "fixture matches", files.count)
+                    func exact(_ items: [AXUIElement]) -> Bool {
+                        let hits = items.map { findFiles($0) }
+                        return hits.count == paths.count && hits.allSatisfy { $0.count == 1 }
+                            && Set(hits.flatMap { $0 }) == names
+                    }
+                    guard exact(files) else { continue }
+                    func verified() -> Bool {
+                        if let values = attribute(container, selected) as? [AXUIElement] {
+                            return exact(values)
+                        }
+                        return exact(rows.filter { attribute($0, "AXSelected") as? Bool == true })
+                    }
+                    if verified() { return true }
+                    let result = AXUIElementSetAttributeValue(container, selected as CFString, files as CFArray)
+                    print("Set", selected, result.rawValue)
+                    Thread.sleep(forTimeInterval: 0.3)
+                    if verified() { return true }
+                    for file in files {
+                        _ = AXUIElementSetAttributeValue(file, "AXSelected" as CFString, kCFBooleanTrue)
+                    }
+                    Thread.sleep(forTimeInterval: 0.3)
+                    if verified() { return true }
+                }
+            }
+            return false
+        }
+        guard selectionMatches() else { stop("NSOpenPanel did not confirm the exact three files") }
+        print("Verified three selected files")
+    }
     if let button = matches.first {
         let result = AXUIElementPerformAction(button, "AXPress" as CFString)
         guard result == .success else { stop("AXPress failed: \(result.rawValue)") }
@@ -125,21 +196,6 @@ if action == "panel" || picker {
     if let host = hosts.first { recipient = host }
 
 }
-if action == "selection" {
-    // Only return a match for the complete set of known, disposable files.
-    let board = NSPasteboard.general
-    let selected = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
-        as? [URL] ?? []
-    let expected = Set(CommandLine.arguments.dropFirst(3))
-    guard !expected.isEmpty, selected.count == expected.count,
-          Set(selected.map({ $0.standardizedFileURL.path })) == expected else {
-        print("unexpected-\(selected.count)")
-        exit(0)
-    }
-    print("verified")
-    exit(0)
-}
-
 let deadline = Date().addingTimeInterval(20)
 while clients().isEmpty && Date() < deadline {
     Thread.sleep(forTimeInterval: 0.15)
