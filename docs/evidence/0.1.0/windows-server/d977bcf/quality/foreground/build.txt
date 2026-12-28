@@ -1,0 +1,4 @@
+d977bcfe8262cce56a56b727189264adda70b58a dirty=False release ui-smoke
+Windows-2025Server-10.0.26100-SP0 AMD64
+binary sha256 616b402654454adc897ed836067486c35579bf35987d054eabbebd3a78392a60
+requested window mode foreground

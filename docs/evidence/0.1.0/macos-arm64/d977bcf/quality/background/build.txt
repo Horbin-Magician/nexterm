@@ -1,0 +1,4 @@
+d977bcfe8262cce56a56b727189264adda70b58a dirty=False release ui-smoke
+macOS-15.8.3-arm64-arm-64bit-Mach-O arm64
+binary sha256 04ee1d3ab68025d10ae326d42deebcc2952c32592d5981254cdaee58fd878566
+requested window mode background

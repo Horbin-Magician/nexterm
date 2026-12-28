@@ -92,3 +92,24 @@ Mac 空历史组第 10 轮的增量小于 0d59485，首末两组中位值的变�
 两台均未达到 60 FPS。Mac 生成的输入每秒约 23 次，切至前台未消除这个限制。测试线程原定每 8 ms 产生一次输入，延误后不会补发。上述测试不能测出高刷新率屏幕的滚动上限。两端各两轮输出都读回了以 119999 结束的连续序列。
 
 [Windows 32/32](windows-server/99335cd/results.tsv) 和 [Mac 32/32](macos-arm64/99335cd/results.tsv)。[Windows](windows-server/99335cd/q08/summary.txt) 和 [Mac](macos-arm64/99335cd/q08/summary.txt) 10 GiB 相对 1 GiB 常驻内存峰值变化分别为 −2.590、+6.156 MiB。两端三份摘要相同。[Windows 1 GiB](windows-server/99335cd/q08/1GiB/file-large.txt) 下载期间的回环回显 P95 达到 175.6 ms，最大 618.0 ms。[同机 10 GiB](windows-server/99335cd/q08/10GiB/file-large.txt) 为 50.8 ms。Windows 源文件和服务端使用稀疏文件。[Mac 1 GiB](macos-arm64/99335cd/q08/1GiB/file-large.txt) 和 [10 GiB](macos-arm64/99335cd/q08/10GiB/file-large.txt) 使用普通文件，服务端限速 64 MiB/s。Q04 的双上传回环回显 P95 为 [Windows 34.1 ms](windows-server/99335cd/m4/tabs-bench.txt)、[Mac 30.4 ms](macos-arm64/99335cd/m4/tabs-bench.txt)，物理局域网待验。
+
+## d977bcf 的逐步扩容复测
+
+[Windows Server](https://github.com/Horbin-Magician/nexterm/actions/runs/52184928781/job/161378170342) 和 [Mac](https://github.com/Horbin-Magician/nexterm/actions/runs/52184928781/job/161378170258) 各运行两组 72 轮，间隔 20 秒。每组约 24 分钟。预热与各轮都核对 5 个会话、20 个活动任务、重连代次、传输归属和 2 MiB 样本的 SHA-256。四组关闭后会话和后台任务全部回到零。
+
+| 平台与起始状态 | 历史行数 | 第 9 到 10 轮 RSS 差值 | 第 64 到 65 轮 RSS 差值 | 首末各六轮 RSS 中位值（字节） | 变化 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Windows 空](windows-server/d977bcf/q09/cold/) | 0 → 126 | −4,210,688 | +1,310,720 | 47,304,704 / 20,862,976 | −55.897% |
+| [Windows 预填](windows-server/d977bcf/q09/warm/) | 163 → 307 | −3,502,080 | +32,768 | 48,912,384 / 19,734,528 | −59.653% |
+| [Mac 空](macos-arm64/d977bcf/q09/cold/) | 0 → 126 | +212,992 | +835,584 | 94,363,648 / 98,074,624 | +3.933% |
+| [Mac 预填](macos-arm64/d977bcf/q09/warm/) | 163 → 307 | +32,768 | 0 | 97,452,032 / 102,154,240 | +4.825% |
+
+与 f869cba 对照，四个持续连接窗格的历史行数一致。空历史组第 10 轮出现 2 行历史，Mac 该轮内存增幅从 7,651,328 降到 212,992 字节。第 65 轮有 112 行历史，达到预留 128 行的 7/8，开始向 256 行扩容。Mac 两组首末中位值增幅均小于 10%。Windows 工作集在运行中显著收缩，数据可能受系统回收物理页影响。详见[历史增长策略与独立对照](windows-x64/addf6e3/README.md)。这些短时测试均不满足 Q09 的 72 小时要求。
+
+[Windows 窗口回归](windows-server/d977bcf/results.tsv)和 [Mac 窗口回归](macos-arm64/d977bcf/results.tsv)各 32/32。1 和 10 GiB 的三端摘要一致，峰值差分别为 [−8.727 MiB](windows-server/d977bcf/q08/summary.txt)、[+4.516 MiB](macos-arm64/d977bcf/q08/summary.txt)。[Windows 10 GiB 下载](windows-server/d977bcf/q08/10GiB/file-large.txt)时回显 P95 为 115.9 ms。上述窗口作业与 ZIP 系统对话框测试分开计数。
+
+在仓库根目录运行以下命令可用[离线复核工具](../../../tests/soak_report.py)检查这两份空历史样本。预填样本使用相邻的 `warm` 目录。完整 72 小时检查再加 `--require-full`。
+
+```sh
+python tests/soak_report.py docs/evidence/0.1.0/windows-server/d977bcf/q09/cold docs/evidence/0.1.0/macos-arm64/d977bcf/q09/cold
+```

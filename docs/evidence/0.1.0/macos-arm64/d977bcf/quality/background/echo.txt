@@ -1,0 +1,1 @@
+Q03 native PTY echo n=100 p50=1.022ms p95=1.335ms max=6.972ms pass=true active_start=false active_end=false
