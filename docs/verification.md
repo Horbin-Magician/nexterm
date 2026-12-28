@@ -130,7 +130,7 @@ python tests/soak.py
 ```
 
 - [质量测量](../tests/quality.py)输出到 `target/quality`。[桌面回归](../tests/desktop.py)输出到 `target/desktop`，可分别指定 `--only m5 m6` 或 `--large --sparse`。后者让源文件和测试服务器使用稀疏文件，客户端仍完整下载，需另备至少 12 GiB 空闲空间。
-- [稳定性](../tests/soak.py)默认每 3,600 秒一轮，共 72 轮，含预热和结束清理，输出到 `target/q09`。缩短间隔或轮数均记录为诊断。请关闭自动睡眠，电源接通，另外记录机器是否锁屏或承受其他负载。
+- [稳定性](../tests/soak.py)默认每 3,600 秒一轮，共 72 轮，含预热和结束清理，输出到 `target/q09`。缩短间隔或轮数均记录为诊断。请关闭自动睡眠，电源接通，另外记录机器是否锁屏或承受其他负载。用 `python tests/soak_report.py <采样目录>` 可离线复核逐轮文件摘要、会话和窗格状态、时间、任务基线与内存中位值。`--require-full` 拒绝短时、加速或缺少窗格明细的样本，不会拼接各次运行。
 - [Linux 来宾](../tests/linux_guest.py)需要 QEMU。首次运行 `python tests/m2.py --linux --fullscreen --release --fetch` 下载并校验夹具。然后运行 `python tests/m3.py --linux --release`、`python tests/m4.py --linux --release`、`python tests/m10.py`、`python tests/m10.py --minimal`。本机测试网络只绑定回环。
 - [工作流](../.github/workflows/ci.yml)将桌面测试程序与分发包分开。启用桌面测量可采集两平台样本。分发前在各自平台启动产物，解压检查版本、许可文本和资源，汇合后再核对提交、文件名、字节数和 SHA-256。
 

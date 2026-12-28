@@ -16,6 +16,7 @@ import time
 
 from m0 import CARGO, PROJECT, fixture, require_probe
 from m4 import prepare
+from soak_report import verify
 
 
 def rss(pid, handle):
@@ -104,19 +105,22 @@ async def cycle(root, output, proc, args):
     notes.append("Initial scrollback on persistent panes: " +
                  ("180 fixture lines per pane" if args.warm_history else "none requested"))
     notes.append(f"Measured duration {times[-1]-times[0]:.1f} s, interval {args.interval} s, warmup 0")
-    growth = None
     if args.cycles >= 12:
         low = statistics.median(samples[1:7])
         high = statistics.median(samples[-6:])
         growth = 100 * (high / low - 1)
         notes.append(f"First six and last six RSS medians {low:.0f}, {high:.0f} bytes, {growth:+.3f}%")
-    if args.debug or args.cycles < 72 or args.interval != 3600:
+    diagnostic = args.debug or args.cycles < 72 or args.interval != 3600
+    if diagnostic:
         notes.append("Shorter diagnostic run only. Does not meet the Q09 72-hour duration.")
-    else:
-        assert all(abs(b-a-3600) < 120 for a, b in zip(times, times[1:]))
-        assert growth is not None and growth <= 10, notes
+    # Save the actual result before evaluating limits. A missed hour or a
+    # failed memory threshold must leave a usable summary for diagnosis.
     (output / "summary.txt").write_text("\n".join(notes) + "\n", encoding="utf-8")
-    print("\n".join(notes))
+    print("\n".join(notes), flush=True)
+    result = verify(output)
+    if not diagnostic and result["status"] != "PASS":
+        raise RuntimeError("missing measurements for the full 72-hour Q09 run")
+    print("Q09", result["status"], flush=True)
 
 
 async def check(args):
