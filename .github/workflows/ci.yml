@@ -9,6 +9,10 @@ on:
         type: boolean
         description: Run native desktop workflows and measurements on the hosted runners
         default: false
+      macos_guest:
+        type: boolean
+        description: Test the Mac desktop with a diskless, loopback-only Linux OpenSSH guest
+        default: false
 
 permissions:
   contents: read
@@ -29,6 +33,11 @@ jobs:
         ${{ (github.event_name == 'workflow_dispatch' && inputs.desktop_metrics) ||
           (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') &&
           contains(github.event.head_commit.message, '[desktop-metrics]')) }}
+      MACOS_GUEST: >-
+        ${{ matrix.os == 'macos-15' &&
+          ((github.event_name == 'workflow_dispatch' && inputs.macos_guest) ||
+            (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') &&
+            contains(github.event.head_commit.message, '[desktop-guest]'))) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,7 +95,7 @@ jobs:
       # Keep both the binary and artifact names separate. The package
       # job consumes only the normal build saved before this.
       - name: Build instrumented desktop and local PTY fixture
-        if: env.DESKTOP_METRICS == 'true'
+        if: env.DESKTOP_METRICS == 'true' || env.MACOS_GUEST == 'true'
         shell: bash
         run: |
           cargo build --release --locked --features ui-smoke --bin nexterm --example key_echo
@@ -104,6 +113,36 @@ jobs:
             target/release/probe-compiler.txt
           if-no-files-found: error
           retention-days: 1
+      - name: Test the Mac terminal, SFTP and operations with isolated OpenSSH guests
+        if: env.MACOS_GUEST == 'true' && runner.environment == 'github-hosted'
+        timeout-minutes: 30
+        shell: bash
+        env:
+          NEXTERM_SMOKE_BACKGROUND: "1"
+          NEXTERM_PROBE_COMPILER_FILE: target/release/probe-compiler.txt
+          PYTHONUNBUFFERED: "1"
+        run: |
+          if ! command -v qemu-system-x86_64; then brew install qemu; fi
+          qemu-system-x86_64 --version
+          failed=0
+          python tests/m2.py --linux --release --fullscreen --fetch || failed=1
+          python tests/m3.py --linux --release --fetch || failed=1
+          python tests/m4.py --linux --release --fetch || failed=1
+          python tests/m10.py --shells --fetch || failed=1
+          python tests/m10.py --minimal --fetch || failed=1
+          python tests/quality.py --prebuilt --fetch linux || failed=1
+          exit "$failed"
+      - name: Preserve the Mac OpenSSH measurements
+        if: "!cancelled() && env.MACOS_GUEST == 'true' && runner.environment == 'github-hosted'"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-openssh
+          path: |
+            target/quality/*/build.txt
+            target/quality/*/linux.txt
+            target/quality/*/linux.tsv
+          if-no-files-found: warn
+          retention-days: 14
 
   desktop:
     if: >-
