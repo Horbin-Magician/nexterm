@@ -1,0 +1,51 @@
+https://github.com/Horbin-Magician/nexterm/actions/runs/52197755391/job/161412155624
+rustc 1.101.0 (4fe83d837 2026-12-22)
+test vault::tests::disposable_native_credential_lifecycle ... ok
+test vault::tests::shared_reference_replace_stale_remove_and_cleanup ... ok
+
+running 43 tests
+test a_stale_editor_paste_is_not_delivered_to_the_shell ... ok
+test abrupt_network_loss_never_reports_success ... ok
+test bad_credentials_never_open_channels_or_leak_into_errors ... ok
+test cancel_download_and_protect_a_late_local_file ... ok
+test authentication_and_host_key_lifecycle ... ok
+test closing_during_host_confirmation_does_not_trust_or_authenticate ... ok
+test changing_sources_do_not_publish_a_mixed_version ... ok
+test closing_a_live_session_cleans_up_the_upload ... ok
+test disabled_subsystem_keeps_shell ... ok
+test denied_proxy_is_not_a_direct_connection_and_timeout_is_recoverable ... ok
+test concurrent_creation_and_permission_denial_protect_the_target ... ok
+test edit_known_hosts_cannot_overwrite_a_later_choice ... ok
+test hidden_terminal_advances_without_publishing_intermediate_grids ... ok
+test disk_full_cleanup_is_scoped_and_manual_retry_gets_a_new_ticket ... ok
+test isolated_agent_authenticates_and_declining_or_missing_identity_stops ... ok
+test exiting_the_shell_preserves_an_active_transfer ... ok
+test fifty_independent_shells_release_their_transports ... ok
+test keep_both_preserves_existing_names_and_reports_the_selected_paths ... ok
+test jump_and_ipv6_authenticate_each_hop_independently ... ok
+test manager::directory_preview_uses_lstat_and_refuses_later_changes ... ok
+test lost_rename_with_no_published_file_still_requires_review ... ok
+test manager::management_paths_and_non_recursive_delete_behind_confirmation ... ok
+test mfa_visible_then_hidden_cancel_and_invalid_response ... ok
+test manager::management_versioned_text_saves_and_conflicts ... ok
+test missing_key_stops_before_connecting_to_the_server ... ok
+test no_clobber_cancel_cleanup_and_zero_bytes ... ok
+test missing_rename_ack_requires_reconciliation_even_if_the_file_arrived ... ok
+test manager::management_directory_roundtrip_and_cancel ... ok
+test operations::imported_profiles_require_individual_trust_before_authentication ... ok
+test operations::batch_approval_fail_fast_parallelism_and_private_audit ... ok
+test refresh_reopens_an_expired_file_channel_without_reauthenticating ... ok
+test operations::batch_queued_cancellation_running_stop_timeout_and_loss_are_distinct ... ok
+test repeated_connect_close_releases_both_channels ... ok
+test replaced_remote_staging_file_is_neither_renamed_nor_removed ... ok
+test route::two_gateways_behind_each_proxy_isolate_pty_files_and_middle_hop_trust ... ok
+test same_connection_round_trip ... ok
+test interrupted_checked_transfers_need_manual_same_peer_continuation ... ok
+test slow_navigation_is_coalesced_and_transfer_progress_stays_routed ... ok
+test pause_check_resume_and_reject_changed_content ... ok
+test tunnel::tunnel_dynamic_connect_and_listener_guards ... ok
+test tunnel::tunnel_backoff_releases_port_and_changed_trust_stops_restore ... ok
+test tunnel::tunnel_local_and_remote_transfer_on_independent_connections ... ok
+test slow_authentication_times_out_and_a_fresh_login_still_works ... ok
+Q07 50 sessions, 49 survived reset, tasks 0 -> 100 -> 0, elapsed 1.075139s
+test result: ok. 43 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 36.15s
