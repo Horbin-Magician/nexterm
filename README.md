@@ -9,6 +9,8 @@
 | Windows x64 | [MSI，当前用户](https://github.com/Horbin-Magician/nexterm/releases/download/v0.1.0/Nexterm-0.1.0-windows-x64.msi) | [ZIP](https://github.com/Horbin-Magician/nexterm/releases/download/v0.1.0/Nexterm-0.1.0-windows-x64.zip) |
 | macOS arm64 | [DMG，Apple 芯片](https://github.com/Horbin-Magician/nexterm/releases/download/v0.1.0/Nexterm-0.1.0-macos-arm64.dmg) | [应用 ZIP](https://github.com/Horbin-Magician/nexterm/releases/download/v0.1.0/Nexterm-0.1.0-macos-arm64.zip) |
 
+**本次发布在 Windows 上测试。macOS 仅构建和打包，未运行最终客户端。**
+
 下载后请对照 [SHA256SUMS](https://github.com/Horbin-Magician/nexterm/releases/download/v0.1.0/SHA256SUMS) 核验文件。Windows 包未签名。macOS 应用使用临时签名，未经 Apple 公证。系统可能阻止运行。试用建议先用测试账号和非敏感文件。
 
 **紧凑双栏**把终端放在左侧，右侧是可收起的远程文件面板。每个标签有固定编号，切换时后台连接和传输继续运行。打开[传输队列](docs/images/design/attention.png)，可以按主机与标签确认文件归属，回到原标签处理冲突，或单独取消、重试任务。
@@ -38,7 +40,7 @@ cargo run --locked
 ```
 
 - **Windows x64** 使用稳定版 Rust MSVC、Visual Studio 的 C++ 桌面开发工具和 Windows SDK。若 PowerShell 找不到 Cargo，先执行 `$env:Path = "$HOME\.cargo\bin;$env:Path"`。运行 `cargo build --release --locked` 后可直接双击 `target\release\nexterm.exe`。
-- **macOS arm64** 使用稳定版 Rust、完整 Xcode 和 Metal 编译工具。[双平台 CI](.github/workflows/ci.yml) 已验证原生构建和打包窗口。Retina 与系统输入法仍待实机验证。平台依赖见 [GPUI Windows](https://gpui.rs/docs/platforms/windows/) 和 [GPUI macOS](https://gpui.rs/docs/platforms/macos/)。
+- **macOS arm64** 使用稳定版 Rust、完整 Xcode 和 Metal 编译工具。[发布流程](.github/workflows/ci.yml)生成 Apple 芯片 Mac 的 DMG 和应用 ZIP。Retina 与系统输入法仍待实机验证。平台依赖见 [GPUI Windows](https://gpui.rs/docs/platforms/windows/) 和 [GPUI macOS](https://gpui.rs/docs/platforms/macos/)。
 - **没有现成服务器**时可以运行[五标签演示](docs/m4.md#本地演示)、[文件传输演示](docs/m3.md#本地演示)或[会话演示](docs/m1.md#本地演示)。也可以用[本机 Linux 演示](docs/m2.md#本机演示)练习 Vim、less、top，需 QEMU 和已校验的测试资源。正常使用客户端无需安装演示依赖。
 
 ## 保存和连接

@@ -2,11 +2,13 @@
 
 [下载与安装](releases/v0.1.0.md) · [实机复测](desktop-check.md) · [运行指南](../CONTRIBUTING.md) · [验收用例](roadmap.md) · [性能标准](requirements.md#非功能需求与测量)
 
-这是首个双平台试用版。Windows x64 和 macOS arm64 已构建并启动分发包。M5–M11 共 44 条用例的步骤、预期和实测见下方分章。**单项通过只适用于记录的环境**。原生输入、真机显示、物理局域网与连续 72 小时运行还需要独立复核。
+**0.1.0 最终版的客户端测试仅在 Windows x64 上运行。macOS arm64 只构建和打包，未对最终应用做运行或安装测试。** 下文保留早期开发提交在 macOS 及 Linux 来宾上的历史记录。
+
+M5–M11 共 44 条用例的步骤、预期和实测见下方分章。**单项通过只适用于记录的环境**。原生输入、真机显示、物理局域网与连续 72 小时运行还需要独立复核。
 
 ## 如何读这份记录
 
-- [分发程序](../packaging/build.py)使用 `cargo build --workspace --release --locked`，内含版本信息，禁止带测试入口的程序打包。安装验证检查原生可见窗口、进程退出、资源和安装前后的配置。
+- [分发程序](../packaging/build.py)使用 `cargo build --workspace --release --locked`，内含版本信息，禁止带测试入口的程序打包。Windows 安装验证检查原生可见窗口、进程退出、资源和安装前后的配置。
 - [窗口测试](../tests/desktop.py)使用另一次 Release 构建，启用 `ui-smoke`。测试驱动真实的 GPUI、PTY、SSH 和 SFTP，使用临时配置和两组隔离的测试身份。发送事件到绘制回调的耗时不含显示器延迟。部分系统交互由固定输入替代。
 - [协议测试](../crates/nexterm-session/tests/loopback.rs)使用独立的 AsyncSSH 服务。失联、超时、拒绝、替换密钥和延迟响应均由本机夹具控制。另有通过虚拟网卡连接的 Linux OpenSSH 来宾。两项测试均不使用个人主机和个人密钥。
 - [原始数据](evidence/0.1.0/)按系统和采样时的提交归档。初测、失败和修复后的数据分别保留。复测使用同一脚本时，主机负载、系统缓存和后台任务仍会影响耗时。
@@ -143,7 +145,7 @@ python tests/soak.py
 - [质量测量](../tests/quality.py)输出到 `target/quality`。[桌面回归](../tests/desktop.py)输出到 `target/desktop`，可分别指定 `--only m5 m6` 或 `--large --sparse`。后者让源文件和测试服务器使用稀疏文件，客户端仍完整下载，需另备至少 12 GiB 空闲空间。
 - [稳定性](../tests/soak.py)默认每 3,600 秒一轮，共 72 轮，含预热和结束清理，输出到 `target/q09`。缩短间隔或轮数均记录为诊断。请关闭自动睡眠，电源接通，另外记录机器是否锁屏或承受其他负载。用 `python tests/soak_report.py <采样目录>` 可离线复核逐轮文件摘要、会话和窗格状态、时间、任务基线与内存中位值。`--require-full` 拒绝短时、加速或缺少窗格明细的样本，不会拼接各次运行。
 - [Linux 来宾](../tests/linux_guest.py)需要 QEMU。首次运行 `python tests/m2.py --linux --fullscreen --release --fetch` 下载并校验夹具。然后运行 `python tests/m3.py --linux --release`、`python tests/m4.py --linux --release`、`python tests/m10.py`、`python tests/m10.py --minimal`。本机测试网络只绑定回环。
-- [工作流](../.github/workflows/ci.yml)将桌面测试程序与分发包分开。启用桌面测量可采集两平台样本。分发前在各自平台启动产物，解压检查版本、许可文本和资源，汇合后再核对提交、文件名、字节数和 SHA-256。
+- [工作流](../.github/workflows/ci.yml)将桌面测试程序与分发包分开。Windows 执行桌面测量及发行 ZIP 和 MSI 检查。Mac 使用 `--macos-package-only` 生成应用、ZIP 和 DMG。汇总作业在 Windows 上静态检查两套清单和 ZIP 内容，核对提交、文件名、字节数和 SHA-256。
 
 ## 依赖与发布边界
 

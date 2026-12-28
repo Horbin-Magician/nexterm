@@ -2,7 +2,7 @@
 
 [产品需求](requirements.md) · [项目概览](../README.md) · [架构设计](architecture.md) · [M0 验证](m0.md) · [M1 验证](m1.md) · [M2 验证](m2.md) · [M3 验证](m3.md) · [M4 验证](m4.md)
 
-**v0.1.0 试用版**覆盖 M0–M4 基础流程及 M5–M11 功能。阅读[平台验收矩阵](verification.md)了解实测环境、未达目标及待验项。首次安装、迁移、应用更新与回退见 [M11](m11.md)，发布范围与限制见[发行说明](releases/v0.1.0.md)。
+**v0.1.0 试用版**覆盖 M0–M4 基础流程及 M5–M11 功能。本次发布在 Windows 上运行客户端测试，macOS 仅构建和打包。后文保留原始验收标准及早期提交的跨平台记录。阅读[平台验收矩阵](verification.md)了解实测环境、未达目标及待验项。首次安装、迁移、应用更新与回退见 [M11](m11.md)，发布范围与限制见[发行说明](releases/v0.1.0.md)。
 
 [终端](m5.md) · [工作空间](m6.md) · [连接与认证](m7.md) · [文件管理](m8.md) · [命令](m9.md) · [运维](m10.md) · [安装与恢复](m11.md)
 
@@ -35,7 +35,7 @@ v0.1 的目标是在 Windows 和 macOS 上保存主机、登录 SSH、交互操�
 
 ## 2. M0 工程任务和验收
 
-Windows x64 和 macOS arm64 均已执行原生构建、GPUI 窗口与隔离协议测试。测试使用 AsyncSSH 和受限测试 Shell。Windows 另在独立 Linux 来宾中验证了 OpenSSH。两端仍要补充实体主机、系统输入法和原生文件选择器的手工验收。
+早期开发提交在 Windows x64 和 macOS arm64 上执行过原生构建、GPUI 窗口与隔离协议测试。测试使用 AsyncSSH 和受限测试 Shell。Windows 另在独立 Linux 来宾中验证了 OpenSSH。两端仍要补充实体主机、系统输入法和原生文件选择器的手工验收。
 
 | 天 | 工程任务 | 当天的验收证据 |
 | --- | --- | --- |
@@ -111,13 +111,13 @@ Windows x64 已跑通两种[终端验证](m2.md)。AsyncSSH 提供可控回显�
 
 对应 D01 与 Q04。在 M0–M4 基础上，0.1.0 加入 [M5–M11](#后续开发计划)。[双平台工作流](../.github/workflows/ci.yml)在推送时构建和校验包，仅对发布标签创建 GitHub Release。每个版本保留分平台记录。
 
-- [x] 在 Windows 和 macOS 上检查格式、Clippy、单元测试与构建。协议测试使用临时服务和测试密钥，不读取个人的 SSH 配置。
+- [x] 在 Windows 上检查格式、Clippy、单元测试、协议、安装和窗口操作，macOS 只构建和打包。协议测试使用临时服务和测试密钥，不读取个人的 SSH 配置。
 - [ ] 在 CI 之外安排真机输入法测试。
 - [x] 分别产出 Windows x64 ZIP / MSI、macOS arm64 应用 ZIP / DMG 和校验值，记录最早实测系统版本。公开二进制分发前评估 [Windows 签名](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options)和 [macOS 签名与公证](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)，发布页明确实际签名状态。
 - [x] 采用 [MIT](../LICENSE)，生成双平台第三方声明，检查依赖通告和日志脱敏。补齐[源码构建与贡献指南](../CONTRIBUTING.md)、[操作说明](m11.md)、[已知限制](releases/v0.1.0.md)和[安全反馈](../SECURITY.md)。
 - [ ] 在无 Rust 工具链、无个人 SSH 配置的两台干净机器上分别解压启动。完成下节六组用例，记录版本、包摘要、系统版本、验证结果和未解决问题。任一平台缺少真机验证时保留待验状态。
 
-两个平台使用同一组基础命令。协议集成测试由 [M0 测试脚本](../tests/m0.py) 单独运行。图形桌面环境另跑 [M1 跨进程窗口测试](../tests/m1.py)、[M2 终端测试](../tests/m2.py)、[M3 文件传输测试](../tests/m3.py) 和 [M4 多标签测试](../tests/m4.py)。
+以下为 Windows 基础检查。Mac 执行最后一条构建命令后，使用[打包脚本](../CONTRIBUTING.md#生成发布产物)生成应用 ZIP 和 DMG。协议集成测试由 [M0 测试脚本](../tests/m0.py) 单独运行。图形桌面环境另跑 [M1 跨进程窗口测试](../tests/m1.py)、[M2 终端测试](../tests/m2.py)、[M3 文件传输测试](../tests/m3.py) 和 [M4 多标签测试](../tests/m4.py)。
 
 ```sh
 cargo fmt --all -- --check
