@@ -1,0 +1,12 @@
+https://github.com/Horbin-Magician/nexterm/actions/runs/52202661562/job/161437527460
+Nexterm 0.1.0 2e21d875f29fcb144b8a5db4cbc38ff6b84b27859b7f16bf2fc028a902af0b87
+PASS installed MSI executable, Start menu shortcut and optional SSH registration
+Client 1024.0x700.0 at 1.0x
+SSH PTY on login 83x26, after first command 83x26
+SFTP directory download
+Downloaded SHA-256 4ff32115fc6ce9961a1ba3165c2a35d95f3cbabab48b2a5c8eab0023d442ae29
+SFTP directory upload
+Uploaded SHA-256 4ff32115fc6ce9961a1ba3165c2a35d95f3cbabab48b2a5c8eab0023d442ae29
+SSH closed
+PASS native input, one login, SFTP round trip, clean exit, profiles preserved
+PASS MSI removal preserved profiles, host trust, language and SSH defaults

@@ -1,0 +1,15 @@
+https://github.com/Horbin-Magician/nexterm/actions/runs/52202661562/job/161437527536
+Nexterm 0.1.0 2e21d875f29fcb144b8a5db4cbc38ff6b84b27859b7f16bf2fc028a902af0b87
+Client 1024.0x700.0 at 1.0x
+Window left the foreground
+Original window restored
+PASS Windows tray callback restored the original hidden window
+SSH PTY on login 83x26, after first command 83x26
+SFTP directory download
+Downloaded SHA-256 3c4cbb44df9c398d5655dcfa006434c6a73e28f543f7ea94819a19ea825a5721
+SFTP directory upload
+Uploaded SHA-256 3c4cbb44df9c398d5655dcfa006434c6a73e28f543f7ea94819a19ea825a5721
+PASS registered Nexterm as the Windows notification sender
+PASS Windows notification history: two unique transfer notices with generic text
+SSH closed
+PASS native input, one login, SFTP round trip, clean exit, profiles preserved

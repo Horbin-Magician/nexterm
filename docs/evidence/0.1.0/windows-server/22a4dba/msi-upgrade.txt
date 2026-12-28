@@ -1,0 +1,4 @@
+https://github.com/Horbin-Magician/nexterm/actions/runs/52202661562/job/161436938674
+PASS: interrupted MSI restored baseline product, files, window and profile
+PASS: published MSI upgrades the synthetic baseline and opens the existing profile
+PASS: downgrade blocked, current files, window and profile retained

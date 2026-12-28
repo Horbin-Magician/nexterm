@@ -1,0 +1,5 @@
+22a4dbacd597cac1c8bf6ab988b1fc7d5b06e2f8 dirty=False release ui-smoke
+Windows-11-10.0.26300-SP0 AMD64
+binary sha256 a7c74c50c2bc7c1656cdb86e66b780e0cc14d274239e5b3d8a79c49e6eeaa765
+requested window mode background
+runner rustc 1.101.0 (4fe83d837 2026-12-22)
