@@ -47,6 +47,17 @@ d977bcf 的 [Windows 链接](https://github.com/Horbin-Magician/nexterm/actions/
 
 [5e8d10f 的分发包与系统测试](evidence/0.1.0/5e8d10f/README.md)列出每个工作流和产物摘要。Windows 与 Mac 均能通过系统入口打开 SSH 地址，登录、目录往返和退出正常。Windows 的另存与多选上传通过。Mac 已能识别独立文件面板，向主进程发送 Escape 后未能确认面板关闭。
 
+### 原生文件对话框与 SSH 链接
+
+[cbebbf2 的 10 个作业](https://github.com/Horbin-Magician/nexterm/actions/runs/52193643041)均通过。另行下载汇总产物 `18010860417`，共 53,924,603 字节，SHA-256 为 `98e5b2968a1d079d7c288fc8b3bc556b81f513f459a886b86dfefea1f55c6db5`。按该提交的版本和锁文件核对 7 个文件，两个 ZIP 内的可执行文件摘要分别与下列窗口记录一致。此处是候选样本。安装时请使用[正式发行包的校验值](releases/v0.1.0.md#下载与安装)。
+
+| 窗口日志 | 对话框结果 | 地址入口 |
+| --- | --- | --- |
+| [Windows Server](evidence/0.1.0/windows-server/cbebbf2/zip-dialogs.txt) | 取消保存、按建议名保存、指定路径另存、取消上传及多选上传通过 | [命令行 URI](evidence/0.1.0/windows-server/cbebbf2/zip-links.txt)打开未保存表单，能取消或放弃，拒绝带命令参数的地址 |
+| [macOS](evidence/0.1.0/macos-arm64/cbebbf2/zip-dialogs.txt) | 取消保存、按中文建议名保存、取消上传及多选上传通过 | [系统 URL 事件](evidence/0.1.0/macos-arm64/cbebbf2/zip-links.txt)打开第二窗口，预填主机正确 |
+
+[Mac 测试](../tests/native_mac.swift)只读取受测进程的窗口与文件面板，在系统返回选中清单后才确认。两端在取消保存时均无服务端读取，取消上传时远端目录不变。多选后只新增 0、32,768 和 65,536 字节的三个文件，名称含中文和空格，内容逐字节一致。全部四个作业还检查了单次登录、跨进程中文剪贴板、双向目录传输及退出清理。系统默认 SSH 关联、访达和资源管理器定位留给实机复核。
+
 ### 安装中断与恢复
 
 7e771da 的 [Windows 测试](https://github.com/Horbin-Magician/nexterm/actions/runs/52157382582/job/161290696141)用[一次性 MSI](../packaging/msi.py)模拟旧产品。安装包版本 0.0.1，使用同一客户端程序和特有的说明文件，只存在于托管作业的临时目录。先分别从 ZIP 和 MSI 启动，再安装模拟旧产品。让测试升级事务在执行更改后、最终确认前返回 1603。检查日志确实到达指定步骤，旧产品注册、说明文件和原配置恢复，窗口仍可启动。再用正常 MSI 升级，核对文件和版本，重开窗口并卸载。四次开窗均为 1024 × 700。没有上一正式版可验证跨版本客户端兼容性。

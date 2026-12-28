@@ -1,0 +1,14 @@
+https://github.com/Horbin-Magician/nexterm/actions/runs/52193643041/job/161405558701
+Nexterm 0.1.0 ba3da89f4053bd54af3de0d2e238a12efc98da7b01bbeee25229e85d95c564e9
+Client 1024.0x700.0 at 1.0x
+SSH PTY on login 83x26, after first command 83x26
+PASS native clipboard: UTF-8 paste, manual Enter, exact echo, plain text copy
+SFTP directory download
+Downloaded SHA-256 ae5bcf2b07e66b7b8fab53aa6e6a9701023ffdac2ca2ffda08e31df529944ed7
+SFTP directory upload
+Uploaded SHA-256 ae5bcf2b07e66b7b8fab53aa6e6a9701023ffdac2ca2ffda08e31df529944ed7
+SSH closed
+Client 1024.0x700.0 at 1.0x
+Client 1024.0x700.0 at 1.0x
+PASS --uri opens an unsaved draft, cancellation, discard and invalid query rejection
+PASS native input, one login, SFTP round trip, clean exit, profiles preserved

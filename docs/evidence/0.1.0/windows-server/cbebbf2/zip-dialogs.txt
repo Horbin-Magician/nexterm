@@ -1,0 +1,24 @@
+https://github.com/Horbin-Magician/nexterm/actions/runs/52193643041/job/161405558697
+Nexterm 0.1.0 ba3da89f4053bd54af3de0d2e238a12efc98da7b01bbeee25229e85d95c564e9
+Client 1024.0x700.0 at 1.0x
+SSH PTY on login 83x26, after first command 83x26
+PASS native clipboard: UTF-8 paste, manual Enter, exact echo, plain text copy
+Observed native file dialog
+File dialog closed
+Observed native file dialog
+File dialog closed
+Suggested name downloaded
+Observed native file dialog
+File dialog closed
+Observed native file dialog
+File dialog closed
+Observed native file dialog
+File dialog closed
+Multi-select upload
+PASS native cancel, save, multi-select, empty file and UTF-8 binary names
+SFTP directory download
+Downloaded SHA-256 0c1f3583bc6fb97564e29a5bfa8392bb8cd777e33c43aea695401592bc4d7a66
+SFTP directory upload
+Uploaded SHA-256 0c1f3583bc6fb97564e29a5bfa8392bb8cd777e33c43aea695401592bc4d7a66
+SSH closed
+PASS native input, one login, SFTP round trip, clean exit, profiles preserved

@@ -1,0 +1,12 @@
+https://github.com/Horbin-Magician/nexterm/actions/runs/52193643041/job/161405558733
+Nexterm 0.1.0 d7ffa52a311443b3f122369b68cb6501a35f3e5cd6e2609aa0e7ee881fa4c4a5
+Nexterm client 1024.0x656.0, Core Graphics permission: true
+SSH PTY on login 110x24, after first command 110x24
+PASS native clipboard: UTF-8 paste, manual Enter, exact echo, plain text copy
+SFTP directory download
+Downloaded SHA-256 03583ce9b4264d06564c076f834599ab9949bfc69ef9c562ac7d3439e1bc711c
+SFTP directory upload
+Uploaded SHA-256 03583ce9b4264d06564c076f834599ab9949bfc69ef9c562ac7d3439e1bc711c
+SSH closed
+PASS macOS URL event opened a separate form with the expected host
+PASS native input, one login, SFTP round trip, clean exit, profiles preserved
