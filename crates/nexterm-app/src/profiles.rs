@@ -13,7 +13,7 @@ use nexterm_session::profile::{Change, ListState, Method, Profile, ProfileBook, 
 
 use crate::{
     field::{Edited, Field},
-    workspace::Workspace,
+    workspace::{Workspace, lock},
 };
 
 // Called only after validation failed. Isolate the host with valid companion
@@ -215,6 +215,9 @@ pub(super) struct Profiles {
     pub decision: crate::ui::DecisionFocus,
     return_focus: Option<FocusHandle>,
     pub busy: bool,
+    pub(super) choosing_identity: bool,
+    #[cfg(feature = "ui-smoke")]
+    pub(super) test_identity: Option<tokio::sync::oneshot::Receiver<Option<PathBuf>>>,
     pub load_error: Option<String>,
     pub error: Option<Issue>,
     pub controls: Controls,
@@ -242,6 +245,9 @@ impl Profiles {
             decision: Default::default(),
             return_focus: None,
             busy: false,
+            choosing_identity: false,
+            #[cfg(feature = "ui-smoke")]
+            test_identity: None,
             load_error: None,
             error: None,
             notice: None,
@@ -733,28 +739,59 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn choose_identity(&mut self, cx: &mut Context<Self>) {
-        if self.profiles.busy
+    pub(super) fn choose_identity(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.blocked()
+            || !self.in_profiles()
+            || self.profiles.busy
+            || self.profiles.choosing_identity
             || self.profiles.pending.is_some()
             || self.profiles.editor.method != Method::Key
         {
             return;
         }
-        let id = self.profiles.editor.id;
-        let generation = self.navigation_id;
+        let Some(epoch) = lock::unlocked_epoch(cx) else {
+            return;
+        };
+        #[cfg(feature = "ui-smoke")]
+        if let Some(pick) = self.profiles.test_identity.take() {
+            self.wait_for_identity(window, cx, epoch, async move {
+                pick.await.context("test key picker closed")
+            });
+            return;
+        }
         let pick = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
             multiple: false,
             prompt: Some(i18n::t("选择私钥").into()),
         });
-        cx.spawn(async move |this, cx| {
-            let result = pick
+        self.wait_for_identity(window, cx, epoch, async move {
+            Ok(pick
                 .await
-                .context(i18n::t("未能打开选择器"))
-                .and_then(|r| r);
-            let _ = this.update(cx, |ui, cx| {
+                .context(i18n::t("未能打开选择器"))??
+                .and_then(|paths| paths.into_iter().next()))
+        });
+    }
+
+    fn wait_for_identity(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        epoch: u64,
+        pick: impl Future<Output = Result<Option<PathBuf>>> + 'static,
+    ) {
+        let id = self.profiles.editor.id;
+        let generation = self.navigation_id;
+        let focus = self.profiles.controls.handle(Area::Identity).clone();
+        focus.focus(window, cx);
+        self.profiles.choosing_identity = true;
+        cx.spawn_in(window, async move |this, cx| {
+            let result = pick.await;
+            let _ = this.update_in(cx, |ui, w, cx| {
+                ui.profiles.choosing_identity = false;
                 if ui.navigation_id != generation
+                    || ui.blocked()
+                    || lock::unlocked_epoch(cx) != Some(epoch)
                     || !ui.in_profiles()
                     || ui.profiles.pending.is_some()
                     || ui.profiles.busy
@@ -763,9 +800,14 @@ impl Workspace {
                 {
                     return;
                 }
+                // A native dialog can take keyboard focus. Restore the trigger
+                // on cancel too, but never displace a different focused field.
+                if w.focused(cx).is_none() {
+                    focus.focus(w, cx);
+                }
                 match result {
-                    Ok(Some(paths)) => {
-                        ui.profiles.editor.identity = paths.into_iter().next();
+                    Ok(Some(path)) => {
+                        ui.profiles.editor.identity = Some(path);
                         ui.profiles.reveal(Slot::Identity);
                         ui.profiles
                             .editor

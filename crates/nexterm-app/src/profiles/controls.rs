@@ -369,7 +369,7 @@ impl Workspace {
             }
             Area::Identity => {
                 if run && p.editor.method == Method::Key && !p.busy {
-                    self.choose_identity(cx);
+                    self.choose_identity(w, cx);
                 }
             }
             Area::Actions => {

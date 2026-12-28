@@ -80,12 +80,14 @@ def exercise(root):
         with os.fdopen(fd, "wb") as key:
             key.write(old.read_bytes())
         with client(app, args, root) as (window, wait):
-            for action in ("tab", "tab", "space"):
-                window.key(action)
-            choose(window, wait, None)
-            if trace(root) or config.read_bytes() != original:
-                raise AssertionError("cancelling the key picker changed the profile or connected")
-            print("PASS key picker cancellation", flush=True)
+            window.key("tab")
+            window.key("tab")
+            for n in range(3 if WIN else 1):
+                window.key("space")
+                choose(window, wait, None)
+                if trace(root) or config.read_bytes() != original:
+                    raise AssertionError("cancelling the key picker changed the profile or connected")
+                print(f"PASS key picker cancellation {n + 1}", flush=True)
             window.key("space")
             choose(window, wait, selected)
             window.key("tab")

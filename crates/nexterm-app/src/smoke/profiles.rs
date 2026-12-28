@@ -58,6 +58,44 @@ fn navigate(ui: &Desk, cx: &mut Cx, action: Navigation) -> Result<()> {
     Ok(())
 }
 
+async fn identity_picker(ui: &Desk, cx: &mut Cx, root: &Path) -> Result<()> {
+    let key = root.join("client_key");
+    ui.update_in(cx, |d, w, cx| {
+        d.profiles.controls.handle(Area::Identity).focus(w, cx);
+        d.profiles
+            .editor
+            .secret
+            .update(cx, |f, cx| f.set("disposable", cx));
+    })?;
+    settle(cx).await;
+    for chosen in [None, None, Some(key.clone())] {
+        let cancelled = chosen.is_none();
+        let (send, recv) = tokio::sync::oneshot::channel();
+        ui.update_in(cx, |d, _, _| d.profiles.test_identity = Some(recv))?;
+        press(cx, "space").await?;
+        ensure!(
+            ui.update_in(cx, |d, w, cx| {
+                // Simulate focus loss while a native panel owns keyboard input.
+                w.blur(cx);
+                d.profiles.choosing_identity && d.profiles.test_identity.is_none()
+            })?,
+            "Space did not reopen the identity picker"
+        );
+        ensure!(send.send(chosen).is_ok());
+        until_root(ui, cx, "key picker", |d| !d.profiles.choosing_identity).await?;
+        ensure!(
+            ui.update_in(cx, |d, w, cx| {
+                let p = &d.profiles;
+                p.controls.handle(Area::Identity).is_focused(w)
+                    && p.editor.identity.as_ref() == Some(&key)
+                    && p.editor.secret.read(cx).text() == if cancelled { "disposable" } else { "" }
+            })?,
+            "key picker lost focus, changed the path or mishandled the passphrase"
+        );
+    }
+    Ok(())
+}
+
 async fn setup(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path, demo: bool) -> Result<()> {
     let form = login_form(ui, cx, root).await?;
     ensure!(
@@ -413,6 +451,7 @@ async fn test_password(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Resul
     let key_id = find_profile(ui, cx, "构建节点")?;
     navigate(ui, cx, Navigation::Select(key_id))?;
     capture(cx, out, "compact-key.png").await?;
+    identity_picker(ui, cx, root).await?;
     navigate(ui, cx, Navigation::Select(selected))?;
     cx.update(|window, _| window.resize(size(px(1120.), px(700.))))?;
     text(cx, &secret).await?;

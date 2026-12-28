@@ -13,11 +13,14 @@ class Dialogs:
         if not window_check.hosted() or os.name != "nt":
             raise RuntimeError("file dialogs require a disposable Windows runner")
         self.proc = window.proc
+        self.main = window.hwnd
         self.api = api = window.api
         self.visitor = ctypes.WINFUNCTYPE(win.BOOL, win.HWND, win.LPARAM)
         api.EnumChildWindows.argtypes = [win.HWND, self.visitor, win.LPARAM]
         api.GetClassNameW.argtypes = [win.HWND, win.LPWSTR, ctypes.c_int]
         api.GetDlgCtrlID.argtypes = [win.HWND]
+        api.IsWindow.argtypes = [win.HWND]
+        api.IsWindowEnabled.argtypes = [win.HWND]
         api.GetParent.argtypes = [win.HWND]
         api.GetParent.restype = win.HWND
         api.SendMessageTimeoutW.argtypes = [win.HWND, win.UINT, win.WPARAM, win.LPARAM,
@@ -74,21 +77,27 @@ class Dialogs:
 
         wait("Observed native file dialog", opened)
         dlg, = found
-        time.sleep(.6)
-        if not paths and not use_suggestion:
-            self.post(dlg, 0x10)  # WM_CLOSE, cancel without choosing anything
-        else:
+        # The shell shows the top-level window before its controls are
+        # necessarily ready. Use the real Cancel button, just like OK.
+        edits, confirms, cancels = [], [], []
+
+        def ready():
             children = self.children(dlg)
-            edits = [h for h in children if self.kind(h) == "Edit"
-                     and self.kind(self.api.GetParent(h)) == "ComboBox"]
-            buttons = [h for h in children if self.kind(h) == "Button" and self.api.GetDlgCtrlID(h) == 1]
-            if len(edits) != 1 or len(buttons) != 1:
-                roles = [(self.kind(h), self.api.GetDlgCtrlID(h)) for h in children]
-                raise RuntimeError(f"expected one file name input and OK button, got {roles}")
+            edits[:] = [h for h in children if self.kind(h) == "Edit"
+                        and self.kind(self.api.GetParent(h)) == "ComboBox"]
+            buttons = [h for h in children if self.kind(h) == "Button"]
+            confirms[:] = [h for h in buttons if self.api.GetDlgCtrlID(h) == 1]
+            cancels[:] = [h for h in buttons if self.api.GetDlgCtrlID(h) == 2]
+            return (len(edits) == len(confirms) == len(cancels) == 1
+                    and self.api.IsWindowEnabled(cancels[0]) and self.api.IsWindowEnabled(edits[0]))
+
+        wait("Native dialog ready", ready)
+        if not paths and not use_suggestion:
+            self.post(cancels[0], 0xF5)  # BM_CLICK, IDCANCEL
+        else:
             field, = edits
             if use_suggestion:
-                if self.filename(field) not in ("欢迎.txt", "欢迎"):
-                    raise AssertionError("unexpected suggested file name")
+                wait("Suggested name available", lambda: self.filename(field) in ("欢迎.txt", "欢迎"))
             else:
                 value = str(paths[0]) if len(paths) == 1 else " ".join(f'"{p}"' for p in paths)
                 # EM_REPLACESEL sends the edit notification too. Changing the
@@ -96,17 +105,16 @@ class Dialogs:
                 data = ctypes.create_unicode_buffer(value)
                 self.message(field, 0xB1, 0, -1)  # EM_SETSEL, select all
                 self.message(field, 0xC2, 1, ctypes.addressof(data))
+                wait("File name accepted", lambda: self.filename(field) == value)
                 time.sleep(.35)
-                found_value = self.filename(field)
-                if found_value != value:
-                    limit = self.message(field, 0xD5, 0, 0)  # EM_GETLIMITTEXT
-                    raise RuntimeError(
-                        f"file name input mismatch: wanted {len(value)}, got {len(found_value)}, "
-                        f"limit {limit}, prefix={value.startswith(found_value)}"
-                    )
-            self.post(buttons[0], 0xF5)  # BM_CLICK
-        wait("File dialog closed", lambda: not self.owned(dlg))
-        time.sleep(.6)
+            wait("File selection enabled", lambda: self.api.IsWindowEnabled(confirms[0]))
+            self.post(confirms[0], 0xF5)  # BM_CLICK
+        # GPUI runs the modal dialog on a second thread. A dialog can be
+        # hidden before Windows has re-enabled the original owner.
+        wait("File dialog closed", lambda: not self.api.IsWindow(dlg)
+             and self.owned(self.main) and self.api.IsWindowEnabled(self.main))
+        self.message(self.main, 0, 0, 0)  # WM_NULL, responsive owner
+        time.sleep(.35)
 
 
 def exercise(window, root, wait, events):

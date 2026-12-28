@@ -243,7 +243,7 @@ impl Workspace {
                     .when(!p.busy, |s| {
                         s.cursor_pointer()
                             .hover(|s| s.bg(rgb(HOVER)))
-                            .on_click(cx.listener(|d, _, _, cx| d.choose_identity(cx)))
+                            .on_click(cx.listener(|d, _, w, cx| d.choose_identity(w, cx)))
                     })
                     .when_some(path.clone(), |s, path| s.tooltip(hint(path)))
                     .child(icon("folder", SUBTLE, metrics::ICON))

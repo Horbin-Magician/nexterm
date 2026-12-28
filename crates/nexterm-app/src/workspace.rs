@@ -188,7 +188,7 @@ impl Workspace {
         }
     }
 
-    fn blocked(&self) -> bool {
+    pub(crate) fn blocked(&self) -> bool {
         self.locked || self.confirmation.is_some() || self.quitting || self.tool.is_some()
     }
 

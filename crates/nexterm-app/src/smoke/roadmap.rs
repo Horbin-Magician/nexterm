@@ -870,9 +870,29 @@ pub(super) async fn lock(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Res
                 .is_some_and(|f| f.text().contains("reply=deadline-restored"))
     })
     .await?;
+    // A private-key dialog may outlive a lock in another window. A
+    // delayed result must not change the editor after the app unlocks.
+    let (send, recv) = oneshot::channel();
+    let original = ui.update_in(cx, |d, w, cx| {
+        d.show_profiles(w, cx);
+        d.profiles.editor.method = nexterm_session::profile::Method::Key;
+        d.profiles.test_identity = Some(recv);
+        d.choose_identity(w, cx);
+        d.profiles.editor.identity.clone()
+    })?;
+    ensure!(ui.read_with(cx, |d, _| d.profiles.choosing_identity)?);
+    ui.read_with(cx, |d, cx| d.simulate_idle(cx))?;
+    until_root(ui, cx, "lock with identity panel", |d| d.locked).await?;
+    ensure!(all(cx, true)?);
+    text(cx, pass).await?;
+    press(cx, "enter").await?;
+    until_root(ui, cx, "unlock with identity panel", |d| !d.locked).await?;
+    ensure!(send.send(Some(root.join("different.key"))).is_ok());
+    until_root(ui, cx, "stale identity", |d| !d.profiles.choosing_identity).await?;
+    ensure!(ui.read_with(cx, |d, _| d.profiles.editor.identity == original)?);
     fs::write(
         root.join("m7-lock.passed"),
-        "Manual and idle lock across two windows, delayed picker returns ignored during and after lock, fresh upload, wrong passphrase, no PTY input while locked, original session retained, first key after idle deadline blocked",
+        "Manual and idle lock across two windows, delayed picker returns ignored during and after lock, fresh upload, wrong passphrase, no PTY input while locked, original session retained, first key after idle deadline blocked, delayed key selection discarded",
     )?;
     Ok(())
 }
