@@ -1,0 +1,20 @@
+{
+  "name": "Nexterm",
+  "version": "0.1.0",
+  "platform": "macos-arm64",
+  "commit": "5e8d10fa520a0ed62945b06337f9fc8460aa95b9",
+  "built_on": "macOS-15.8.3-arm64-arm-64bit-Mach-O",
+  "signature": "ad-hoc",
+  "notarized": false,
+  "lockfile_sha256": "fead276727d09eafd393e7264b028582e8cac595cb7f1dc6ec71f21d29c58133",
+  "files": {
+    "Nexterm-0.1.0-macos-arm64.zip": {
+      "sha256": "0ebafe22fc55b1c119f4d3bbcbc4fe30210c7d7a1b3fc008d9d1c003d94b5c2b",
+      "size": 13366556
+    },
+    "Nexterm-0.1.0-macos-arm64.dmg": {
+      "sha256": "3274cdc8809d501819488ce05c9366d24b7e3d0b0ab6eb5ab68014152363c60f",
+      "size": 14705641
+    }
+  }
+}

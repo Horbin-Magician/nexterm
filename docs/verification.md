@@ -45,6 +45,8 @@ d977bcf 的 [Windows 链接](https://github.com/Horbin-Magician/nexterm/actions/
 
 同次 [Mac 文件选择作业](https://github.com/Horbin-Magician/nexterm/actions/runs/52184928781/job/161378833586)由一个窗口变为两个，未发现模态标记，等待面板超时。测试没有将此轮记为通过。GPUI 用异步方法显示 [AppKit 文件面板](https://developer.apple.com/documentation/appkit/nssavepanel)。后续检查额外识别受测进程的独立窗口，结合取消前后的服务端读写、保存件内容和上传清单判断结果。
 
+[5e8d10f 的分发包与系统测试](evidence/0.1.0/5e8d10f/README.md)列出每个工作流和产物摘要。Windows 与 Mac 均能通过系统入口打开 SSH 地址，登录、目录往返和退出正常。Windows 的另存与多选上传通过。Mac 已能识别独立文件面板，向主进程发送 Escape 后未能确认面板关闭。
+
 ### 安装中断与恢复
 
 7e771da 的 [Windows 测试](https://github.com/Horbin-Magician/nexterm/actions/runs/52157382582/job/161290696141)用[一次性 MSI](../packaging/msi.py)模拟旧产品。安装包版本 0.0.1，使用同一客户端程序和特有的说明文件，只存在于托管作业的临时目录。先分别从 ZIP 和 MSI 启动，再安装模拟旧产品。让测试升级事务在执行更改后、最终确认前返回 1603。检查日志确实到达指定步骤，旧产品注册、说明文件和原配置恢复，窗口仍可启动。再用正常 MSI 升级，核对文件和版本，重开窗口并卸载。四次开窗均为 1024 × 700。没有上一正式版可验证跨版本客户端兼容性。
@@ -79,6 +81,10 @@ d977bcf 的 [Windows 链接](https://github.com/Horbin-Magician/nexterm/actions/
 | [M11-01–08](m11.md#验证记录) | `m11-backup`、`m11-link`、`m11-recover`、`m11-tray`、`m11-language`，另测版本和摘要校验、中断、迁移、异常退出与安装 | 首次发布无前一正式版本。原生托盘、系统入口、完整升级与 Q09 待验 |
 
 ## 性能样本
+
+[Windows 11 的 85d0ac4](evidence/0.1.0/windows-x64/85d0ac4/README.md)和[同版 Rust 源码的两台托管机](evidence/0.1.0/5e8d10f/README.md#桌面与性能)各通过 32 组桌面和 43 项协议测试。Windows 11 在 60 Hz 屏上一次测得 60.00 FPS，托管机均未达到 60 FPS。三台机器的 1 GiB 与 10 GiB 双向传输均通过三端摘要和内存检查。Windows Server 两次[下载期间的回显 P95](evidence/0.1.0/5e8d10f/README.md#大文件传输期间的回环回显)为 160.6、128.3 ms。相应上传为 35.6、35.4 ms。物理局域网尚未实测。
+
+### 初测
 
 以[标准](requirements.md#非功能需求与测量)为准。下表按 **Windows 11 开发机**、**Windows Server 托管机**、**macOS 托管机**区分。初测时分别为 60 Hz / 200%、虚拟显示 / 100%、虚拟显示 / 1 倍。系统版本、处理器、内存、窗口和二进制摘要见各份记录。
 
