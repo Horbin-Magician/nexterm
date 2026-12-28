@@ -110,6 +110,17 @@ async def interrupt_and_recover(binary, root, output):
     assert b"review=1" in report and b"Interrupted" in report and b"SafeMode" in report
     assert all(v not in report for v in ((root / "secret").read_bytes(), b"127.0.0.1", b"sample.bin",
                                          b"m9-all", b"client_key", b"demo", b"hello", b"ssh-ed25519"))
+    # Preserve only this fixture's redacted export. Reject any extra text
+    # before writing to the directory collected by CI, even under python -O.
+    if not re.fullmatch(
+        rb"Nexterm [0-9]+\.[0-9]+\.[0-9]+\n"
+        rb"OS=(?:windows|macos) arch=(?:x86_64|aarch64)\n"
+        rb"interrupted=1 review=1 tracking=true\nunix_time  event\n"
+        rb"[0-9]+  Startup\n[0-9]+  Interrupted\n[0-9]+  SafeMode\n",
+        report,
+    ):
+        raise ValueError("unexpected fields or events in recovery report")
+    (output / "diagnostic.txt").write_bytes(report)
     print("PASS M11 forced exit during SFTP rename and broadcast review, safe launch, exact redacted "
           "report, offline split, no replay, explicit safe mode")
 

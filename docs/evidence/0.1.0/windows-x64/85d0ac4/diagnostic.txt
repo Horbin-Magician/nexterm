@@ -1,0 +1,7 @@
+Nexterm 0.1.0
+OS=windows arch=x86_64
+interrupted=1 review=1 tracking=true
+unix_time  event
+1798417883  Startup
+1798417883  Interrupted
+1798417883  SafeMode
