@@ -1,4 +1,5 @@
 """Build native installers and portable packages from the same release binary."""
+import argparse
 import hashlib
 import json
 import os
@@ -138,7 +139,7 @@ def windows(tmp, binary):
     return [archive, installer]
 
 
-def mac(tmp, binary):
+def mac(tmp, binary, *, package_only=False):
     if subprocess.check_output(["lipo", "-archs", binary], text=True).strip() != "arm64":
         raise ValueError("expected arm64 binary")
     staging = tmp / "dmg-source"
@@ -172,17 +173,20 @@ def mac(tmp, binary):
     run("codesign", "--verify", "--strict", "--verbose=2", app)
     archive = DIST / f"{BASE}.zip"
     run("ditto", "-c", "-k", "--keepParent", app, archive)
-    run("ditto", "-x", "-k", archive, tmp / "test")
-    extracted = tmp / "test/Nexterm.app"
-    run("codesign", "--verify", "--strict", extracted)
-    version(extracted / executable)
-    if sha(extracted / executable) != sha(app / executable):
-        raise ValueError("ZIP executable differs from the signed app")
-    verify_resources(resources, extracted / "Contents/Resources")
-    window_check.exercise(extracted / executable)
+    if not package_only:
+        run("ditto", "-x", "-k", archive, tmp / "test")
+        extracted = tmp / "test/Nexterm.app"
+        run("codesign", "--verify", "--strict", extracted)
+        version(extracted / executable)
+        if sha(extracted / executable) != sha(app / executable):
+            raise ValueError("ZIP executable differs from the signed app")
+        verify_resources(resources, extracted / "Contents/Resources")
+        window_check.exercise(extracted / executable)
     (staging / "Applications").symlink_to("/Applications")
     dmg = DIST / f"{BASE}.dmg"
     run("hdiutil", "create", "-ov", "-volname", "Nexterm", "-srcfolder", staging, "-format", "UDZO", dmg)
+    if package_only:
+        return [archive, dmg]
     disk_image("verify", dmg)
     # A new, empty mount point. Never hide the reference app under
     # the mounted image or compare a file to itself.
@@ -212,6 +216,12 @@ def mac(tmp, binary):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--macos-package-only", action="store_true",
+                        help="create the macOS artifacts without running the client or mounting the DMG")
+    args = parser.parse_args()
+    if WIN and args.macos_package_only:
+        parser.error("--macos-package-only is only supported on macOS")
     if (WIN and platform.machine().lower() not in ("amd64", "x86_64")) or (
             not WIN and (sys.platform != "darwin" or platform.machine() != "arm64")):
         raise RuntimeError("Build on native Windows x64 or macOS arm64")
@@ -221,11 +231,18 @@ def main():
         raise RuntimeError("checkout differs from workflow revision")
     binary = Path(os.getenv("CARGO_TARGET_DIR", ROOT / "target")).resolve() / "release"
     binary /= "nexterm.exe" if WIN else "nexterm"
-    version(binary)
-    window_check.initialize()
+    if args.macos_package_only:
+        # Do not execute even --version in package-only mode. Only accept
+        # the ordinary release artifact from the uninstrumented build job.
+        if b" (ui-smoke)" in binary.read_bytes():
+            raise ValueError("instrumented executables must not be packaged")
+    else:
+        version(binary)
+        window_check.initialize()
     DIST.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="nexterm-package-") as directory:
-        artifacts = (windows if WIN else mac)(Path(directory), binary)
+        tmp = Path(directory)
+        artifacts = windows(tmp, binary) if WIN else mac(tmp, binary, package_only=args.macos_package_only)
     report = metadata()
     report["files"] = {p.name: {"sha256": sha(p), "size": p.stat().st_size} for p in artifacts}
     content = json.dumps(report, indent=2) + "\n"
