@@ -40,12 +40,16 @@ class Window:
             raise ValueError("unexpected client size")
         print(f"Client {self.width}x{self.height} at {self.scale}x", flush=True)
 
-    def post(self, message, data=0, param=0):
+    def owned(self, hwnd):
         pid = wintypes.DWORD()
-        self.api.GetWindowThreadProcessId(self.hwnd, ctypes.byref(pid))
-        if pid.value != self.proc.pid or self.proc.poll() is not None:
+        self.api.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return pid.value == self.proc.pid and self.proc.poll() is None
+
+    def post(self, message, data=0, param=0, *, target=None):
+        hwnd = self.hwnd if target is None else target
+        if not self.owned(hwnd):
             raise RuntimeError("test window no longer belongs to Nexterm")
-        if not self.api.PostMessageW(self.hwnd, message, data, param):
+        if not self.api.PostMessageW(hwnd, message, data, param):
             raise ctypes.WinError(ctypes.get_last_error())
 
     def key(self, name):
@@ -78,11 +82,68 @@ class Window:
         self.post(0x205 if right else 0x202, 0, at)
         time.sleep(.45)
 
-    def files(self):
+    def command(self, name):
         # English tab strip: 6 px padding, transfer queue, 3 compact icons.
         self.click(self.width - 214, 19)
-        self.text("File manager")
+        self.text(name)
         self.key("enter")
+
+    def files(self):
+        self.command("File manager")
+
+    def tray(self, wait):
+        """Test the callback registered by our own copy of tray-icon 0.29.
+
+        No mouse movement or input to Explorer. A desktop without a shell
+        must leave the app minimized and accessible rather than hide it.
+        """
+        from window_check import hosted
+        if not hosted():
+            raise RuntimeError("tray check needs an isolated Windows runner")
+        api = self.api
+        api.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        api.IsIconic.argtypes = [wintypes.HWND]
+        api.ShowWindowAsync.argtypes = [wintypes.HWND, ctypes.c_int]
+        matches = []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def callback(hwnd, _):
+            if self.owned(hwnd):
+                name = ctypes.create_unicode_buffer(128)
+                if api.GetClassNameW(hwnd, name, len(name)) and name.value == "tray_icon_app":
+                    matches.append(hwnd)
+            return True
+
+        if not api.EnumWindows(callback, 0) or len(matches) != 1:
+            raise RuntimeError("expected one tray callback window belonging to the packaged executable")
+
+        def state():
+            if not self.owned(self.hwnd):
+                raise RuntimeError("lost the original Nexterm window")
+            if not api.IsWindowVisible(self.hwnd):
+                return "hidden"
+            return "minimized" if api.IsIconic(self.hwnd) else "shown"
+
+        if state() != "shown":
+            raise RuntimeError("main window unavailable before hiding")
+        self.command("Hide window")
+        wait("Window left the foreground", lambda: state() != "shown")
+        minimized = state() == "minimized"
+        if minimized:
+            if not self.owned(self.hwnd) or not api.ShowWindowAsync(self.hwnd, 4):  # SW_SHOWNOACTIVATE
+                raise RuntimeError("failed to restore minimized window")
+        else:
+            # tray-icon's Windows handler reads the button from lParam.
+            # The hidden callback HWND uniquely identifies our test icon.
+            for event in (0x201, 0x202):  # WM_LBUTTONDOWN, WM_LBUTTONUP
+                self.post(6002, 0, event, target=matches[0])  # WM_USER_TRAYICON
+        wait("Original window restored", lambda: state() == "shown")
+        if minimized:
+            print("PASS unavailable tray minimizes and restores", flush=True)
+            print("::notice::SKIP icon callback without an active notification area")
+        else:
+            print("PASS Windows tray callback restored the original hidden window", flush=True)
+        time.sleep(.8)
 
     def preview(self, upload):
         self.click(self.width * (.25 if upload else .7), 214)

@@ -120,38 +120,65 @@ pub(crate) fn install(cx: &mut App) {
     .detach();
 }
 pub(crate) fn request(command: Command, cx: &App) {
-    if matches!(command, Command::Hide) && !available(cx) && !cfg!(target_os = "macos") {
-        return;
-    }
     if let Some(state) = cx.try_global::<Desktop>() {
         let _ = state.sender.try_send(command);
     }
 }
 
 #[cfg(windows)]
-fn visibility(w: &Window, show: bool) {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNA, ShowWindowAsync};
-    let Ok(raw) = HasWindowHandle::window_handle(w) else {
-        return;
-    };
-    if let RawWindowHandle::Win32(handle) = raw.as_raw() {
-        // SAFETY: GPUI lends its own live HWND for this foreground call.
-        // Never cast an external integer or hold it across a callback.
-        unsafe {
-            ShowWindowAsync(
-                handle.hwnd.get() as _,
-                if show { SW_SHOWNA } else { SW_HIDE },
-            );
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Presentation {
+    Show,
+    Hide,
+    Minimize,
+}
+
+#[cfg(windows)]
+impl Presentation {
+    pub(crate) fn hide(icon: Option<&TrayIcon>) -> Self {
+        // tray-icon keeps its callback window alive after a failed NIM_ADD
+        // so it can retry when Explorer restarts. Confirm registration with
+        // NIM_MODIFY before removing the user's last taskbar entry.
+        if icon.is_some_and(|icon| icon.set_tooltip(Some("Nexterm")).is_ok()) {
+            Self::Hide
+        } else {
+            Self::Minimize
+        }
+    }
+
+    pub(crate) fn apply(self, w: &Window) {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            IsIconic, SW_HIDE, SW_SHOWMINNOACTIVE, SW_SHOWNA, SW_SHOWNOACTIVATE, ShowWindowAsync,
+        };
+        let Ok(raw) = HasWindowHandle::window_handle(w) else {
+            return;
+        };
+        if let RawWindowHandle::Win32(handle) = raw.as_raw() {
+            // SAFETY: GPUI lends its own live HWND for this foreground call.
+            // Never cast an external integer or hold it across a callback.
+            unsafe {
+                let hwnd = handle.hwnd.get() as _;
+                let mode = match self {
+                    Self::Show if IsIconic(hwnd) != 0 => SW_SHOWNOACTIVATE,
+                    Self::Show => SW_SHOWNA,
+                    Self::Hide => SW_HIDE,
+                    Self::Minimize => SW_SHOWMINNOACTIVE,
+                };
+                ShowWindowAsync(hwnd, mode);
+            }
         }
     }
 }
 
 fn dispatch(command: Command, cx: &mut App) {
     let show = !matches!(command, Command::Hide);
-    if !show && !available(cx) && !cfg!(target_os = "macos") {
-        return;
-    }
+    #[cfg(windows)]
+    let presentation = if show {
+        Presentation::Show
+    } else {
+        Presentation::hide(cx.global::<Desktop>().icon.as_ref())
+    };
     #[cfg(target_os = "macos")]
     if !show {
         cx.hide();
@@ -172,7 +199,7 @@ fn dispatch(command: Command, cx: &mut App) {
     {
         let _ = h.update(cx, |d, w, cx| {
             #[cfg(windows)]
-            visibility(w, show);
+            presentation.apply(w);
             if show && focus {
                 w.activate_window()
             }
@@ -184,15 +211,23 @@ fn dispatch(command: Command, cx: &mut App) {
 }
 
 #[cfg(all(feature = "ui-smoke", windows))]
-pub(crate) fn visible(w: &Window) -> bool {
+pub(crate) fn presentation(w: &Window) -> Option<Presentation> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
     if let Ok(handle) = HasWindowHandle::window_handle(w)
         && let RawWindowHandle::Win32(raw) = handle.as_raw()
     {
-        // SAFETY: same foreground borrow as visibility().
-        return unsafe {
-            windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(raw.hwnd.get() as _) != 0
-        };
+        // SAFETY: same foreground borrow as Presentation::apply.
+        unsafe {
+            let hwnd = raw.hwnd.get() as _;
+            return Some(if IsWindowVisible(hwnd) == 0 {
+                Presentation::Hide
+            } else if IsIconic(hwnd) != 0 {
+                Presentation::Minimize
+            } else {
+                Presentation::Show
+            });
+        }
     }
-    false
+    None
 }

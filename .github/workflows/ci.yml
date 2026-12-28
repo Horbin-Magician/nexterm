@@ -303,7 +303,7 @@ jobs:
       fail-fast: false
       matrix:
         # Isolate clipboard and modal window state between the extra tests.
-        checks: ${{ fromJSON(contains(github.event.head_commit.message, '[native-dialogs]') && '["links","dialogs","identity"]' || '["standard"]') }}
+        checks: ${{ fromJSON(contains(github.event.head_commit.message, '[native-dialogs]') && '["links","dialogs","identity","tray"]' || '["standard"]') }}
     runs-on: windows-2025
     timeout-minutes: 8
     env:
@@ -332,6 +332,7 @@ jobs:
           python tests/native_window.py --packaged
           ${{ matrix.checks == 'links' && '--clipboard --links' || '' }}
           ${{ matrix.checks == 'dialogs' && '--clipboard --dialogs' || '' }}
+          ${{ matrix.checks == 'tray' && '--tray' || '' }}
 
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')

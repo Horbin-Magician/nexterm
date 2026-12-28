@@ -1833,14 +1833,18 @@ pub(super) async fn tray(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Res
     use super::until_root;
     use crate::desktop::{self, Command};
     #[cfg(windows)]
-    async fn visibility(ui: &Desk, cx: &mut Cx, expected: bool) -> Result<()> {
+    use desktop::Presentation;
+    #[cfg(windows)]
+    async fn visibility(ui: &Desk, cx: &mut Cx, expected: &[Presentation]) -> Result<Presentation> {
         for _ in 0..64 {
-            if ui.update_in(cx, |_, w, _| desktop::visible(w))? == expected {
-                return Ok(());
+            if let Some(actual) = ui.update_in(cx, |_, w, _| desktop::presentation(w))?
+                && expected.contains(&actual)
+            {
+                return Ok(actual);
             }
             settle(cx).await;
         }
-        anyhow::bail!("window visibility failed: {expected}")
+        anyhow::bail!("window visibility failed: {expected:?}")
     }
     ensure!(
         ui.read_with(cx, |_, cx| desktop::available(cx))?,
@@ -1864,7 +1868,7 @@ pub(super) async fn tray(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Res
     text(cx, "隐藏窗口").await?;
     press(cx, "enter").await?;
     #[cfg(windows)]
-    visibility(ui, cx, false).await?;
+    let hidden = visibility(ui, cx, &[Presentation::Hide, Presentation::Minimize]).await?;
     tab.update_in(cx, |t, _, _| {
         t.send(nexterm_session::Input::Text("echo m1-only-once\r".into()))
     })?;
@@ -1876,7 +1880,16 @@ pub(super) async fn tray(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Res
     .await?;
     ui.read_with(cx, |_, cx| desktop::request(Command::Show, cx))?;
     #[cfg(windows)]
-    visibility(ui, cx, true).await?;
+    {
+        visibility(ui, cx, &[Presentation::Show]).await?;
+        // Exercise the fallback without modifying Explorer or the real icon.
+        let fallback = Presentation::hide(None);
+        ensure!(fallback == Presentation::Minimize);
+        ui.update_in(cx, |_, w, _| fallback.apply(w))?;
+        visibility(ui, cx, &[Presentation::Minimize]).await?;
+        ui.read_with(cx, |_, cx| desktop::request(Command::Show, cx))?;
+        visibility(ui, cx, &[Presentation::Show]).await?;
+    }
     until(tab, cx, "retained", |t| {
         t.phase == Phase::Live
             && t.frame
@@ -1893,10 +1906,13 @@ pub(super) async fn tray(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Res
     text(cx, "exit").await?;
     press(cx, "enter").await?;
     until(tab, cx, "exit", |t| t.phase == Phase::Closed).await?;
-    fs::write(
-        root.join("m11-tray.passed"),
-        "M11 native tray, hide, active transport, restore and guarded quit",
-    )?;
+    #[cfg(windows)]
+    let report = format!(
+        "M11 Windows tray {hidden:?}, active transport, restore, unavailable tray minimizes, guarded quit"
+    );
+    #[cfg(not(windows))]
+    let report = "M11 native tray, hide, active transport, restore and guarded quit";
+    fs::write(root.join("m11-tray.passed"), report)?;
     Ok(())
 }
 
