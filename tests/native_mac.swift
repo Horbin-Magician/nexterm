@@ -83,7 +83,7 @@ if action == "panel" || picker {
         print(status, "clients=\(count)", "active=\(app.isActive)", shape.joined(separator: ","))
         exit(0)
     }
-    guard status == "open", ["save", "cancel", "upload", "downloads", "all"].contains(action)
+    guard status == "open", ["save", "cancel", "upload", "identity", "downloads", "all"].contains(action)
         else { stop("No file panel for this action") }
 
     // The system can host the picker in a different process. Traverse only
@@ -91,6 +91,7 @@ if action == "panel" || picker {
     let titles: [String: Set<String>] = [
         "cancel": ["Cancel", "取消"], "save": ["Save", "保存"],
         "upload": ["Upload", "上传", "Open", "打开"],
+        "identity": ["Choose private key", "选择私钥", "Open", "打开"],
     ]
     var pending = list
     var seen = Set<CFHashCode>()
@@ -120,13 +121,14 @@ if action == "panel" || picker {
     }
     print("Picker", action, "roles", roles, "buttons", matches.count, "hosts", hosts.count)
     guard matches.count <= 1, hosts.count <= 1 else { stop("Ambiguous picker target") }
-    if action == "upload" {
+    if action == "upload" || action == "identity" {
         // Cmd+C in an Open panel need not provide file URLs. Read back
-        // the actual selection from its file list before pressing Upload.
+        // the actual selection from its file list before accepting.
         let paths = CommandLine.arguments.dropFirst(3).map { URL(fileURLWithPath: $0).standardizedFileURL }
         let downloads = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
         let names = Set(paths.map { $0.lastPathComponent })
-        guard names == Set(["0.txt", "中 文.bin", "a b.dat"]), paths.count == names.count,
+        let expected = action == "identity" ? Set(["测试 身份.key"]) : Set(["0.txt", "中 文.bin", "a b.dat"])
+        guard names == expected, paths.count == names.count,
               paths.allSatisfy({ $0.deletingLastPathComponent().path == downloads.path })
             else { stop("Invalid disposable file set") }
 
@@ -184,8 +186,8 @@ if action == "panel" || picker {
             }
             return false
         }
-        guard selectionMatches() else { stop("NSOpenPanel did not confirm the exact three files") }
-        print("Verified three selected files")
+        guard selectionMatches() else { stop("NSOpenPanel did not confirm the exact file selection") }
+        print("Verified", names.count, "selected files")
     }
     if let button = matches.first {
         let result = AXUIElementPerformAction(button, "AXPress" as CFString)
@@ -227,7 +229,7 @@ func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
 }
 
 switch action {
-case "enter", "save", "upload": key(36)
+case "enter", "save", "upload", "identity": key(36)
 case "escape", "cancel": key(53)
 case "files": key(5, [.maskCommand, .maskShift])
 case "all": key(0, [.maskCommand])
