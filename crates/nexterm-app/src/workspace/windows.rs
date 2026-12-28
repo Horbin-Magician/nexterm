@@ -202,14 +202,8 @@ impl Workspace {
                 #[cfg(feature = "ui-smoke")]
                 let focus = focus && !crate::smoke::background_run();
                 let options = WindowOptions {
-                    titlebar: Some(TitlebarOptions {
-                        title: Some("Nexterm".into()),
-                        ..Default::default()
-                    }),
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    window_min_size: Some(size(px(760.), px(550.))),
                     focus,
-                    ..Default::default()
+                    ..crate::window_options(bounds)
                 };
                 cx.open_window(options, move |w, cx| {
                     cx.new(|cx| {

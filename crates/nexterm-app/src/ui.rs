@@ -42,6 +42,9 @@ impl AssetSource for Icons {
             "settings" => {
                 "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M12 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M10 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0"
             }
+            "window-min" => "M4 12h16",
+            "window-max" => "M4 4h16v16H4z",
+            "window-restore" => "M4 8h12v12H4zM8 8V4h12v12h-4",
             "plus" => "M5 12h14M12 5v14",
             "save" => "M5 3h11l5 5v11q0 2-2 2H5q-2 0-2-2V5q0-2 2-2zM8 3v6h8V3M7 21v-8h10v8",
             "trash" => "M3 6h18M9 6V3h6v3M5 6l1 14q0 1 2 1h8q2 0 2-1l1-14M10 10v7M14 10v7",

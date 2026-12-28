@@ -155,10 +155,14 @@ def exercise(app, root, packaged, dialogs, clipboard, links, tray):
             print("PASS ZIP, session selection without login, clean exit")
             print("::notice::SKIP native SSH and transfer. No permission to post input events.")
             return
+        if WIN:
+            window.check_caption()
         window.key("enter")
         wait("SSH authenticated, PTY and SFTP opened",
              lambda: {"shell", "authenticated", "sftp"}.issubset(trace(root)))
         time.sleep(.75)
+        if WIN:
+            window.check_caption()
         if tray:
             window.tray(wait)
         window.text("echo m1-only-once")

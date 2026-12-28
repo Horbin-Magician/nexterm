@@ -60,7 +60,7 @@ impl Workspace {
             .h(px(56.))
             .justify_between()
             .when_else(
-                self.tabs.is_empty(),
+                !cfg!(windows) && self.tabs.is_empty(),
                 |s| s.child(brand()),
                 |s| {
                     s.child(

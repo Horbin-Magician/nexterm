@@ -528,7 +528,13 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.locked {
-            return self.locked_view(window, cx);
+            let locked = self.locked_view(window, cx);
+            #[cfg(windows)]
+            let locked = col()
+                .size_full()
+                .child(bar::caption(window))
+                .child(div().flex_1().min_h_0().child(locked));
+            return locked;
         }
         let root = col()
             .relative()
@@ -560,6 +566,8 @@ impl Render for Workspace {
             .capture_key_up(cx.listener(Self::decision_key_up))
             .on_key_down(cx.listener(Self::profile_key))
             .when(!self.tabs.is_empty(), |s| s.child(self.tab_bar(window, cx)));
+        #[cfg(windows)]
+        let root = root.when(self.tabs.is_empty(), |s| s.child(bar::caption(window)));
         let body = div().flex_1().min_h_0().min_w_0().overflow_hidden();
         let body = match self.pane {
             Pane::Profiles => body.child(self.profiles_view(window, cx)),

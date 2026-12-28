@@ -40,6 +40,27 @@ class Window:
             raise ValueError("unexpected client size")
         print(f"Client {self.width}x{self.height} at {self.scale}x", flush=True)
 
+    def check_caption(self):
+        """Check Win32 hit tests without moving the desktop pointer."""
+        api = self.api
+        api.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+        api.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        # HTCAPTION, HTMINBUTTON, HTMAXBUTTON, HTCLOSE, HTTOP
+        for offset, y, expected in [(400, 20, 2), (115, 20, 8), (69, 20, 9),
+                                    (23, 20, 20), (400, 1, 12)]:
+            pt = wintypes.POINT(round((self.width - offset) * self.scale), round(y * self.scale))
+            self.post(0x200, 0, pt.x | pt.y << 16)
+            if not api.ClientToScreen(self.hwnd, ctypes.byref(pt)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            screen = (pt.x & 0xffff) | (pt.y & 0xffff) << 16
+            for _ in range(20):
+                time.sleep(.05)
+                actual = api.SendMessageW(self.hwnd, 0x84, 0, screen)
+                if actual == expected:
+                    break
+            else:
+                raise AssertionError(f"WM_NCHITTEST at {offset=}, {y=}: {actual} != {expected}")
+
     def owned(self, hwnd):
         pid = wintypes.DWORD()
         self.api.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
@@ -83,8 +104,8 @@ class Window:
         time.sleep(.45)
 
     def command(self, name):
-        # English tab strip: 6 px padding, transfer queue, 3 compact icons.
-        self.click(self.width - 214, 19)
+        # Allow for the caption buttons before the English queue and toolbar.
+        self.click(self.width - 3 * 46 - 214, 19)
         self.text(name)
         self.key("enter")
 

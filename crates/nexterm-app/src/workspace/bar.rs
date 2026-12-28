@@ -32,6 +32,61 @@ impl Tab {
     }
 }
 
+#[cfg(windows)]
+const CAPTION_BUTTON: f32 = 46.;
+#[cfg(windows)]
+const DRAG_MIN: f32 = 48.;
+
+// Native hit tests preserve snap layouts, double-click and WM_CLOSE.
+#[cfg(windows)]
+fn controls(w: &Window) -> Div {
+    let button = |area, glyph, hover| {
+        row()
+            .w(px(CAPTION_BUTTON))
+            .h_full()
+            .justify_center()
+            .window_control_area(area)
+            .hover(move |s| s.bg(rgb(hover)))
+            .child(icon(glyph, TEXT, 16.))
+    };
+    let zoom = if w.is_maximized() {
+        "window-restore"
+    } else {
+        "window-max"
+    };
+    row()
+        .flex_shrink_0()
+        .h_full()
+        .child(button(WindowControlArea::Min, "window-min", HOVER))
+        .child(button(WindowControlArea::Max, zoom, HOVER))
+        .child(button(WindowControlArea::Close, "close", 0xc42b1c))
+}
+
+fn strip() -> Div {
+    row()
+        .w_full()
+        .flex_shrink_0()
+        .h(px(metrics::TABS))
+        .bg(rgb(PANEL))
+        .border_b_1()
+        .border_color(rgb(RULE))
+}
+
+#[cfg(windows)]
+pub(super) fn caption(w: &Window) -> Div {
+    strip()
+        .child(
+            row()
+                .flex_1()
+                .h_full()
+                .pl(px(12.))
+                .window_control_area(WindowControlArea::Drag)
+                .text_color(rgb(TEXT))
+                .child(brand()),
+        )
+        .child(controls(w))
+}
+
 // The available width has already excluded the measured session, new-tab
 // and queue buttons. Pagination controls consume space only on overflow.
 fn page(count: usize, index: usize, available: f32) -> std::ops::Range<usize> {
@@ -395,6 +450,8 @@ impl Workspace {
             - queue_width
             - 2. * padding
             - 4. * metrics::COMPACT;
+        #[cfg(windows)]
+        let available = available - 3. * CAPTION_BUTTON - DRAG_MIN;
         let range = page(self.groups.len(), self.selected_index(cx), available);
         let overflow = range.len() < self.groups.len();
         let width = ((available - if overflow { 2. * metrics::COMPACT } else { 0. })
@@ -470,15 +527,24 @@ impl Workspace {
                         .child(status::underline())
                 })
         };
-        row()
-            .w_full()
-            .flex_shrink_0()
-            .h(px(metrics::TABS))
+        let group = group.child(
+            Button::icon("new-tab", "plus")
+                .build()
+                .map(smoke_target!(Button("new-tab")))
+                .tooltip(hint(i18n::t(shortcut::NEW_TAB)))
+                .on_click(cx.listener(|ui, _, w, cx| ui.show_profiles(w, cx))),
+        );
+        #[cfg(windows)]
+        let group = group.child(
+            div()
+                .flex_1()
+                .min_w(px(DRAG_MIN))
+                .h_full()
+                .window_control_area(WindowControlArea::Drag),
+        );
+        let bar = strip()
             .map(smoke_target!(Region("tab-strip")))
-            .px(px(padding))
-            .bg(rgb(PANEL))
-            .border_b_1()
-            .border_color(rgb(RULE))
+            .pl(px(padding))
             .child(
                 navigation(
                     "profiles",
@@ -489,15 +555,7 @@ impl Workspace {
                 )
                 .on_click(cx.listener(|ui, _, w, cx| ui.show_profiles(w, cx))),
             )
-            .child(
-                group.child(
-                    Button::icon("new-tab", "plus")
-                        .build()
-                        .map(smoke_target!(Button("new-tab")))
-                        .tooltip(hint(i18n::t(shortcut::NEW_TAB)))
-                        .on_click(cx.listener(|ui, _, w, cx| ui.show_profiles(w, cx))),
-                ),
-            )
+            .child(group)
             .child(self.command_button(false, cx))
             .child(self.layout_button(false, cx))
             .child(self.tools_button(false, cx))
@@ -529,7 +587,12 @@ impl Workspace {
                 })
                 .when(attention, |s| s.child(icon("alert", AMBER, 14.)))
                 .on_click(cx.listener(|ui, _, w, cx| ui.toggle_queue(w, cx))),
-            )
+            );
+        #[cfg(windows)]
+        let bar = bar.child(controls(w).ml(px(padding)));
+        #[cfg(not(windows))]
+        let bar = bar.pr(px(padding));
+        bar
     }
 }
 

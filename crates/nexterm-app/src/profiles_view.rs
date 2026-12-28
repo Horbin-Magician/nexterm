@@ -17,7 +17,7 @@ impl Workspace {
         let view = window.viewport_size();
         let compact = view.height
             < px(624.
-                + if self.tabs.is_empty() {
+                + if !cfg!(windows) && self.tabs.is_empty() {
                     0.
                 } else {
                     metrics::TABS

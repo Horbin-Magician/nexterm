@@ -18,7 +18,9 @@ mod terminal_view;
 mod ui;
 mod workspace;
 
-use gpui::{App, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
+use gpui::{
+    App, Bounds, Pixels, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size,
+};
 use workspace::Workspace;
 
 gpui::actions!(
@@ -115,6 +117,19 @@ fn install_menus(cx: &mut App) {
     }
 }
 
+fn window_options(bounds: Bounds<Pixels>) -> WindowOptions {
+    WindowOptions {
+        titlebar: Some(TitlebarOptions {
+            appears_transparent: cfg!(windows),
+            title: Some("Nexterm".into()),
+            ..Default::default()
+        }),
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_min_size: Some(size(px(760.), px(550.))),
+        ..Default::default()
+    }
+}
+
 fn open(
     cx: &mut App,
     handle: tokio::runtime::Handle,
@@ -122,15 +137,7 @@ fn open(
     request: Option<launch::Request>,
 ) {
     let bounds = Workspace::initial_bounds(cx);
-    let options = WindowOptions {
-        titlebar: Some(TitlebarOptions {
-            title: Some("Nexterm".into()),
-            ..Default::default()
-        }),
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        window_min_size: Some(size(px(760.), px(550.))),
-        ..Default::default()
-    };
+    let options = window_options(bounds);
     // Native UI regression captures must not take keyboard input
     // away from the desktop while the scripted events are running.
     #[cfg(feature = "ui-smoke")]
