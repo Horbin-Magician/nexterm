@@ -115,6 +115,9 @@ def exercise(app, root, packaged, dialogs, clipboard, links, tray):
     else:
         from native_mac import Window
     cfg, args, profiles, target, digest = prepare(root, packaged)
+    if tray:
+        with (cfg / "notifications.toml").open("x", encoding="utf-8") as general:
+            general.write("schema_version = 1\n[settings]\ntransfers = true\n")
     env = window_check.app_environment()
     if not packaged:
         env["NEXTERM_SMOKE_BACKGROUND"] = "1"
@@ -207,6 +210,9 @@ def exercise(app, root, packaged, dialogs, clipboard, links, tray):
         time.sleep(.8)
         window.key("escape")
         window.key("escape")
+        if tray:
+            import native_win
+            native_win.notifications()
         window.text("exit")
         window.key("enter")
         wait("SSH closed", lambda: "disconnected" in trace(root))

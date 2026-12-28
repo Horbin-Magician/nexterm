@@ -65,20 +65,22 @@ def test_upgrade(tmp, source, version, installer, destination, verify):
             raise ValueError("installed binary changed during upgrade")
         window_check.preserved()
 
-    def change(action, path, *args):
+    def change(action, path, *args, check=True):
         return subprocess.run(["msiexec.exe", action, path, "/qn", "/norestart", *args],
-                              check=path != failed, timeout=180).returncode
+                              check=check, timeout=180).returncode
+
+    def expect_blocked(package, log, message):
+        result = change("/i", package, "/l*v", log, check=False)
+        data = log.read_bytes()
+        text = data.decode("utf-16" if data.startswith(b"\xff\xfe") else "mbcs", errors="replace")
+        if result != 1603 or message not in text:
+            raise RuntimeError(f"MSI did not stop at the expected checkpoint ({result}, {log.name})")
 
     change("/i", baseline)
     installed = baseline
     try:
         current(FIXTURE_VERSION, older)
-        log = tmp / "interrupted.log"
-        result = change("/i", failed, "/l*v", log)
-        data = log.read_bytes()
-        text = data.decode("utf-16" if data.startswith(b"\xff\xfe") else "mbcs", errors="replace")
-        if result != 1603 or "Nexterm test rollback checkpoint" not in text:
-            raise RuntimeError(f"interruption did not reach the rollback checkpoint ({result})")
+        expect_blocked(failed, tmp / "interrupted.log", "Nexterm test rollback checkpoint")
         current(FIXTURE_VERSION, older)
         window_check.exercise(destination)
         print("PASS: interrupted MSI restored baseline product, files, window and profile", flush=True)
@@ -87,6 +89,10 @@ def test_upgrade(tmp, source, version, installer, destination, verify):
         current(version, source)
         window_check.exercise(destination)
         print("PASS: published MSI upgrades the synthetic baseline and opens the existing profile", flush=True)
+        expect_blocked(baseline, tmp / "downgrade.log", "A newer version is already installed.")
+        current(version, source)
+        window_check.exercise(destination)
+        print("PASS: downgrade blocked, current files, window and profile retained", flush=True)
     finally:
         change("/x", installed)
     if destination.exists():

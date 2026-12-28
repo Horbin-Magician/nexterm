@@ -303,7 +303,7 @@ jobs:
       fail-fast: false
       matrix:
         # Isolate clipboard and modal window state between the extra tests.
-        checks: ${{ fromJSON(contains(github.event.head_commit.message, '[native-dialogs]') && '["links","dialogs","identity","tray"]' || '["standard"]') }}
+        checks: ${{ fromJSON(contains(github.event.head_commit.message, '[native-dialogs]') && '["links","dialogs","identity","tray","installer"]' || '["standard","installer"]') }}
     runs-on: windows-2025
     timeout-minutes: 8
     env:
@@ -326,8 +326,11 @@ jobs:
       - name: Verify SSH identity selection and restart with the saved key path
         if: matrix.checks == 'identity'
         run: python tests/native_identity.py
+      - name: Install the MSI, verify the shortcut, log in, transfer and uninstall
+        if: matrix.checks == 'installer'
+        run: python tests/native_installer.py
       - name: Verify ZIP and drive its own window through the OS
-        if: matrix.checks != 'identity'
+        if: matrix.checks != 'identity' && matrix.checks != 'installer'
         run: >-
           python tests/native_window.py --packaged
           ${{ matrix.checks == 'links' && '--clipboard --links' || '' }}

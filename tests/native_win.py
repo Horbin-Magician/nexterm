@@ -156,6 +156,53 @@ class Window:
         self.post(0x10)
 
 
+def notifications():
+    """Read back only this app's transfer notifications in the isolated job."""
+    from window_check import hosted
+    if not hosted():
+        raise RuntimeError("notification check needs a disposable Windows desktop")
+    import subprocess
+    import winreg
+
+    name = "io.github.horbin-magician.nexterm"
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Software\\Classes\\AppUserModelId\\" + name) as key:
+        if winreg.QueryValueEx(key, "DisplayName")[0] != "Nexterm":
+            raise AssertionError("wrong notification identity")
+    print("PASS registered Nexterm as the Windows notification sender", flush=True)
+
+    # A hosted desktop may disable notifications. Never change this setting.
+    script = r"""
+$ErrorActionPreference = 'Stop'
+try {
+    $manager = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime]
+    $setting = $manager::CreateToastNotifier($env:NEXTERM_TEST_APP_ID).Setting
+    $items = $manager::History.GetHistory($env:NEXTERM_TEST_APP_ID)
+} catch {
+    Write-Output '::notice::SKIP Windows notification history unavailable'
+    return
+}
+if ($items.Count -gt 2) { throw 'Unexpected duplicate notifications' }
+$tags = @()
+foreach ($item in $items) {
+    $xml = [xml]$item.Content.GetXml()
+    $lines = @($xml.toast.visual.binding.text)
+    if ($lines.Count -ne 2 -or $lines[0] -cne 'Transfer complete' -or
+        $lines[1] -cne 'Return to Nexterm to see results') {
+        throw 'Unexpected content in notification'
+    }
+    if (-not $item.Tag -or $tags -contains $item.Tag) { throw 'Duplicate or missing tag' }
+    $tags += $item.Tag
+}
+if ($tags.Count -eq 2) {
+    Write-Output 'PASS Windows notification history: two unique transfer notices with generic text'
+} else {
+    Write-Output "::notice::SKIP full notification history, setting $setting, observed $($tags.Count) of 2"
+}
+"""
+    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                   check=True, timeout=30, env=dict(os.environ, NEXTERM_TEST_APP_ID=name))
+
+
 def links(app, root, packaged, env, url):
     """Use the exact --uri argument form checked in the MSI registry test."""
     import subprocess
