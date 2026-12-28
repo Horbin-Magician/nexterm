@@ -487,6 +487,8 @@ pub(super) async fn linux(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Re
     run(ui, cx, root, out, true, false).await?;
     let tab = &active(ui, cx)?;
     files::directory(tab, cx, "/home/demo").await?;
+    // Use the same pane layout for the idle and both transfer samples.
+    super::show_files(tab, cx).await?;
     let expected = fs::read_to_string(root.join("expected"))?;
     let mut data = String::from("phase\tindex\tmilliseconds\n");
     let mut summary =

@@ -123,7 +123,7 @@ pub fn start(window: &Window, cx: &mut Context<Workspace>) {
     cx.spawn_in(window, async move |ui, cx| {
         if std::env::var_os("NEXTERM_SMOKE_COMPACT").is_some()
             && background_run()
-            && !mode.starts_with("--quality-")
+            && (!mode.starts_with("--quality-") || mode == "--quality-linux")
             && !mode.ends_with("-restore")
         {
             let _ = cx.update(|w, _| w.resize(size(px(1024.), px(653.))));

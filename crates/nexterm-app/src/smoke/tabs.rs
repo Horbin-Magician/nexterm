@@ -929,6 +929,7 @@ async fn linux(desk: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<Stri
     let a = open(desk, cx, root, "开发机", true).await?;
     approve(&a, cx, root).await?;
     ready(&a, cx).await?;
+    super::show_files(&a, cx).await?;
     shell(
         &a,
         cx,
@@ -938,6 +939,7 @@ async fn linux(desk: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<Stri
     .await?;
     let b = open(desk, cx, root, "开发机", true).await?;
     ready(&b, cx).await?;
+    super::show_files(&b, cx).await?;
     shell(&b, cx, "export M4=beta; echo test=$M4", "test=beta").await?;
     enter_path(cx, "/tmp").await?;
     directory(&b, cx, "/tmp").await?;
