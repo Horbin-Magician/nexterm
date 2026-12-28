@@ -847,9 +847,32 @@ pub(super) async fn lock(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Res
                 .is_some_and(|f| f.text().contains("reply=same-tab"))
     })
     .await?;
+    // Exercise activity in the same foreground turn as the idle deadline,
+    // before the background timer can refresh either window.
+    let shortcut = gpui::Keystroke::parse(if mac { "cmd-shift-p" } else { "ctrl-shift-p" })?;
+    ui.read_with(cx, |d, cx| d.simulate_idle(cx))?;
+    let blocked = cx.update(|w, cx| {
+        w.dispatch_keystroke(shortcut, cx);
+        crate::workspace::lock::active(cx)
+    })?;
+    ensure!(blocked, "input extended an expired idle deadline");
+    until_root(ui, cx, "lock on input", |d| d.locked).await?;
+    ensure!(all(cx, true)?);
+    text(cx, pass).await?;
+    press(cx, "enter").await?;
+    until_root(ui, cx, "unlock after deadline", |d| !d.locked).await?;
+    text(cx, "echo deadline-restored").await?;
+    press(cx, "enter").await?;
+    until(tab, cx, "same session after deadline", |t| {
+        t.generation == 1
+            && t.frame
+                .as_ref()
+                .is_some_and(|f| f.text().contains("reply=deadline-restored"))
+    })
+    .await?;
     fs::write(
         root.join("m7-lock.passed"),
-        "Manual and idle lock across two windows, delayed picker returns ignored during and after lock, fresh upload, wrong passphrase, no PTY input while locked, original session retained",
+        "Manual and idle lock across two windows, delayed picker returns ignored during and after lock, fresh upload, wrong passphrase, no PTY input while locked, original session retained, first key after idle deadline blocked",
     )?;
     Ok(())
 }
@@ -1829,23 +1852,25 @@ pub(super) async fn updater(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> 
     Ok(())
 }
 
+#[cfg(windows)]
+use crate::desktop::Presentation;
+
+#[cfg(windows)]
+async fn visibility(ui: &Desk, cx: &mut Cx, expected: &[Presentation]) -> Result<Presentation> {
+    for _ in 0..64 {
+        if let Some(actual) = ui.update_in(cx, |_, w, _| crate::desktop::presentation(w))?
+            && expected.contains(&actual)
+        {
+            return Ok(actual);
+        }
+        settle(cx).await;
+    }
+    anyhow::bail!("window visibility failed: {expected:?}")
+}
+
 pub(super) async fn tray(ui: &Desk, cx: &mut Cx, root: &Path, out: &Path) -> Result<()> {
     use super::until_root;
     use crate::desktop::{self, Command};
-    #[cfg(windows)]
-    use desktop::Presentation;
-    #[cfg(windows)]
-    async fn visibility(ui: &Desk, cx: &mut Cx, expected: &[Presentation]) -> Result<Presentation> {
-        for _ in 0..64 {
-            if let Some(actual) = ui.update_in(cx, |_, w, _| desktop::presentation(w))?
-                && expected.contains(&actual)
-            {
-                return Ok(actual);
-            }
-            settle(cx).await;
-        }
-        anyhow::bail!("window visibility failed: {expected:?}")
-    }
     ensure!(
         ui.read_with(cx, |_, cx| desktop::available(cx))?,
         "native tray unavailable"

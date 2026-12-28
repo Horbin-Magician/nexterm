@@ -49,6 +49,28 @@ struct Hub {
     warning: Option<String>,
 }
 impl Global for Hub {}
+
+const ROUTE_LIMIT: usize = 128;
+
+impl Hub {
+    fn remember(&mut self, tag: SharedString, id: TabId, generation: u64) -> Option<SharedString> {
+        self.routes.push_front((tag, id, generation));
+        if self.routes.len() > ROUTE_LIMIT {
+            return self.routes.pop_back().map(|(tag, _, _)| tag);
+        }
+        None
+    }
+}
+
+fn dismiss(tag: &str, cx: &App) {
+    #[cfg(feature = "ui-smoke")]
+    if crate::smoke::test_directory().is_some() {
+        return;
+    }
+    // GPUI retains a native toast until it is explicitly dismissed.
+    cx.dismiss_system_notification(tag).detach();
+}
+
 pub(crate) fn init(cx: &mut App) {
     cx.set_app_identity("io.github.horbin-magician.nexterm", "Nexterm");
     let mut hub = Hub::default();
@@ -69,9 +91,10 @@ fn respond(tag: &str, cx: &mut App) {
     let Some(i) = hub.routes.iter().position(|(t, _, _)| t.as_ref() == tag) else {
         return;
     };
-    let Some((_, id, generation)) = hub.routes.remove(i) else {
+    let Some((tag, id, generation)) = hub.routes.remove(i) else {
         return;
     };
+    dismiss(&tag, cx);
     if lock::active(cx) {
         return;
     }
@@ -94,6 +117,10 @@ fn respond(tag: &str, cx: &mut App) {
                 {
                     ui.select_tab(id, w, cx);
                 }
+                // Activating a window on Windows does not undo SW_HIDE.
+                // Restore only this login's window, never the whole desktop.
+                #[cfg(windows)]
+                crate::desktop::Presentation::Show.apply(w);
                 #[cfg(feature = "ui-smoke")]
                 if crate::smoke::background_run() {
                     return true;
@@ -124,9 +151,9 @@ pub(crate) fn post(id: TabId, generation: u64, notice: Notice, cx: &mut App) {
     let tag: SharedString = ProfileId::new_v4().simple().to_string()[..16]
         .to_owned()
         .into();
-    let hub = cx.global_mut::<Hub>();
-    hub.routes.push_front((tag.clone(), id, generation));
-    hub.routes.truncate(128);
+    if let Some(expired) = cx.global_mut::<Hub>().remember(tag.clone(), id, generation) {
+        dismiss(&expired, cx);
+    }
     #[cfg(feature = "ui-smoke")]
     if crate::smoke::test_directory().is_some() {
         return;
@@ -221,7 +248,20 @@ pub(crate) fn count(cx: &App) -> usize {
 }
 #[cfg(test)]
 mod tests {
-    use super::{Duration, Notice, Options};
+    use super::{Duration, Hub, Notice, Options, ROUTE_LIMIT, TabId};
+
+    #[test]
+    fn retire_native_notifications_in_posting_order() {
+        let mut hub = Hub::default();
+        for i in 0..(3 * ROUTE_LIMIT) {
+            let expired = hub.remember(i.to_string().into(), TabId(42), 7);
+            let expected = i.checked_sub(ROUTE_LIMIT).map(|n| n.to_string());
+            assert_eq!(expired.as_deref(), expected.as_deref());
+            assert!(hub.routes.len() <= ROUTE_LIMIT);
+        }
+        assert_eq!(hub.routes.len(), ROUTE_LIMIT);
+    }
+
     #[test]
     fn silent_defaults_and_explicit_thresholds() {
         let mut policy = Options::default();

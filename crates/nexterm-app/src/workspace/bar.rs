@@ -83,7 +83,7 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.tool.is_some() {
+        if !super::lock::allow_input(w, cx) || self.tool.is_some() {
             return;
         }
         if let Some(request) = &mut self.confirmation {
@@ -106,7 +106,9 @@ impl Workspace {
     }
 
     pub(super) fn shortcut(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
-        super::lock::touch(cx);
+        if !super::lock::allow_input(w, cx) {
+            return;
+        }
         let name = e.keystroke.key.as_str();
         let m = e.keystroke.modifiers;
         let mac = cfg!(target_os = "macos");

@@ -48,14 +48,31 @@ impl Guard {
                 .is_some_and(|limit| self.last.get().elapsed() >= limit)
     }
 }
-pub(super) fn touch(cx: &App) {
+// An input event can arrive before the next one-second idle timer tick.
+// Enforce the deadline before extending it or dispatching the event.
+pub(super) fn allow_input(w: &mut Window, cx: &mut App) -> bool {
     let state = cx.global::<Guard>();
-    if !state.locked && state.timeout.is_some() {
+    if state.locked || state.expired() {
+        if !state.locked {
+            cx.global_mut::<Guard>().locked = true;
+        }
+        cx.stop_propagation();
+        w.prevent_default();
+        return false;
+    }
+    if state.timeout.is_some() {
         state.last.set(Instant::now());
     }
+    true
 }
+
+pub(super) fn pointer_activity<E>(_: &E, w: &mut Window, cx: &mut App) {
+    allow_input(w, cx);
+}
+
 pub(crate) fn active(cx: &App) -> bool {
-    cx.try_global::<Guard>().is_some_and(|g| g.locked)
+    cx.try_global::<Guard>()
+        .is_some_and(|g| g.locked || g.expired())
 }
 
 // A native dialog can remain open while a different window locks and

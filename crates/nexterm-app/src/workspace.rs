@@ -553,9 +553,9 @@ impl Render for Workspace {
             .on_drop(
                 cx.listener(|ui, drag: &windows::TabDrag, w, cx| ui.drop_group(drag, None, w, cx)),
             )
-            .on_any_mouse_down(|_, _, cx| lock::touch(cx))
-            .on_mouse_move(|_, _, cx| lock::touch(cx))
-            .on_scroll(|_, _, cx| lock::touch(cx))
+            .capture_any_mouse_down(lock::pointer_activity)
+            .on_mouse_move(lock::pointer_activity)
+            .on_scroll(lock::pointer_activity)
             .capture_key_down(cx.listener(Self::shortcut))
             .capture_key_up(cx.listener(Self::decision_key_up))
             .on_key_down(cx.listener(Self::profile_key))
