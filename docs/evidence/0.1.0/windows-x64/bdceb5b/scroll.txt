@@ -1,1 +1,0 @@
-Q03 scroll frames=1800 seconds=30 fps=60.00 longest=19.92ms pass=true wheel_inputs=3750/3750

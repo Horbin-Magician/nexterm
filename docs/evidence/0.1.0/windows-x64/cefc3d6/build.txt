@@ -1,3 +1,0 @@
-cefc3d68c6fc267213dfd97d85f882d3a37fdeb7 dirty=False release ui-smoke
-Windows-11-10.0.26300-SP0 AMD64
-binary sha256 e753e77da133197b183bd753e6bca78ffbc3afdbb98decdeb33e928aeb602d00

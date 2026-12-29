@@ -1,2 +1,0 @@
-sample	commit	active_start	active_end	dispatched	accepted_gap_p95_ms	dispatch_wait_p95_ms	received	paints	reached	fps	longest_ms	receiver_p95_ms	paint_age_p95_ms	first_paint_p95_ms	one_core_pct
-20261227T213638Z	73cdbae8d9535dd3bb9d32c6bbe96f304e88cc84	false	false	3750	8.468	1.198	3670	1799	3748	59.967	19.74	2.015	9.635	16.927	15.62

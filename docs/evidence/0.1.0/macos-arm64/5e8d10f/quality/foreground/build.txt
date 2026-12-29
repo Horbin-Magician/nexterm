@@ -1,4 +1,0 @@
-5e8d10fa520a0ed62945b06337f9fc8460aa95b9 dirty=False release ui-smoke
-macOS-15.8.3-arm64-arm-64bit-Mach-O arm64
-binary sha256 8135c10a64fcd79a9afbdb28a6b5883247900fd077dd11d5fe974b094e971ef0
-requested window mode foreground

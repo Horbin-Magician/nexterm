@@ -1,1 +1,0 @@
-Q03 scroll frames=627 seconds=30 fps=20.90 longest=86.39ms pass=false wheel_inputs=660/660 received=659 longest_receive_gap=76.96ms active_start=true active_end=true

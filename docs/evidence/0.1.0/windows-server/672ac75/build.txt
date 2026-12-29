@@ -1,9 +1,0 @@
-672ac75f21ff0219cf74a28620b4d59d12fc5220 dirty=False release ui-smoke
-Windows-2025Server-10.0.26100-SP0 AMD64
-logical CPUs 4
-binary sha256 ca1fc02afd51d4523d5db3d4318f0f6bbe0cceadb9054d7764cae959b41e0d50
-rustc 1.100.1 (20ddd0171 2026-11-25)
-Python 3.14.11
-Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz
-17174360064
-{"CurrentHorizontalResolution":1024,"CurrentVerticalResolution":768,"CurrentRefreshRate":1}

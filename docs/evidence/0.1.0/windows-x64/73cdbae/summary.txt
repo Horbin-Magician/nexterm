@@ -1,2 +1,0 @@
-Q01 median=146.794ms max=588.024ms pass=True
-Q02 CPU=0.6667% peak_rss=65978368B pass=True

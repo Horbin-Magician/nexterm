@@ -2,7 +2,7 @@
 
 Windows 11 x64，Ryzen 7 8845HS，3840 × 2160、200%、60 Hz。采用两个不同提交的 Release 程序，开启 `ui-smoke`。每个版本分别跑三次，每次用全新进程，顺序为旧、新、新、旧、旧、新。每轮先在 60 秒内输入 12 万行 80 列文本，启动查找、取消和滚动，保留历史上限为 10 万。六次都保留了连续的 100,022 行，末行编号为 119999。
 
-[完整提交号、程序摘要与负载结果](probes.txt) · [逐轮指标](samples.tsv) · [每秒事件数、接收位置、不同绘制位置和最长间隔](seconds.tsv)
+[完整提交号、程序摘要与负载结果](https://github.com/Horbin-Magician/nexterm/blob/v0.1.0/docs/evidence/0.1.0/windows-x64/3f48511/probes.txt) · [逐轮指标](https://github.com/Horbin-Magician/nexterm/blob/v0.1.0/docs/evidence/0.1.0/windows-x64/3f48511/samples.tsv) · [每秒事件数、接收位置、不同绘制位置和最长间隔](https://github.com/Horbin-Magician/nexterm/blob/v0.1.0/docs/evidence/0.1.0/windows-x64/3f48511/seconds.tsv)
 
 | 三轮中位数 | bc274b9 | 3f48511 |
 | --- | ---: | ---: |

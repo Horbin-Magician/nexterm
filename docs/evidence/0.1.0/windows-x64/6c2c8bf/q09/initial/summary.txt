@@ -1,5 +1,0 @@
-Sessions:5 -> 0, Tokio tasks before/after: 0/0
-Initial scrollback on persistent panes: none requested
-Measured duration 199.1 s, interval 12 s, warmup 0
-First six and last six RSS medians 83322880, 77027328 bytes, -7.556%
-Shorter diagnostic run only. Does not meet the Q09 72-hour duration.

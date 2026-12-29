@@ -1,1 +1,0 @@
-wall_s=29.052 cpu_s=2.6900 one_core_pct=9.26

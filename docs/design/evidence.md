@@ -131,7 +131,7 @@ print(contrast("D5DCE8", "10141B"), contrast("435062", "10141B"))
 
 ## 性能证据的边界
 
-复算 [M4 原始 TSV](../evidence/windows-x64-m4-latency.tsv)，每组升序取第 50、95 和 100 项，单位 ms。与[记录](../evidence/windows-x64-m4-tabs.txt)的一位小数吻合。
+复算 [M4 原始 TSV](https://github.com/Horbin-Magician/nexterm/blob/v0.1.0/docs/evidence/windows-x64-m4-latency.tsv)，每组升序取第 50、95 和 100 项，单位 ms。与[记录](https://github.com/Horbin-Magician/nexterm/blob/v0.1.0/docs/evidence/windows-x64-m4-tabs.txt)的一位小数吻合。
 
 | 同机五标签回环 | 样本量 | P50 | P95 | 最大 |
 | --- | ---: | ---: | ---: | ---: |

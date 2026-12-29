@@ -4,9 +4,9 @@ Windows 11 x64，正式优化级别、启用 `ui-smoke`。在同一开发机用 
 
 | 提交与原始记录 | 变化 | 第 9 轮 | 第 10 轮 | 单次增量 | 首六轮 / 末六轮中位值 | 相对增幅 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| [672ac75](../672ac75/q09/initial/) | 原有实现 | 89,567,232 | 99,139,584 | 9,572,352 | 89,065,472 / 92,270,592 | +3.599% |
-| [9d6c20f](../9d6c20f/q09/initial/) | 仅缩小初始行缓存 | 92,151,808 | 101,785,600 | 9,633,792 | 91,658,240 / 101,918,720 | **+11.194%** |
-| [6c2c8bf](q09/initial/) | 加上认证期间预先测量行列数 | 76,681,216 | 76,951,552 | 270,336 | 83,322,880 / 77,027,328 | −7.556% |
+| [672ac75](https://github.com/Horbin-Magician/nexterm/tree/v0.1.0/docs/evidence/0.1.0/windows-x64/672ac75/q09/initial) | 原有实现 | 89,567,232 | 99,139,584 | 9,572,352 | 89,065,472 / 92,270,592 | +3.599% |
+| [9d6c20f](https://github.com/Horbin-Magician/nexterm/tree/v0.1.0/docs/evidence/0.1.0/windows-x64/9d6c20f/q09/initial) | 仅缩小初始行缓存 | 92,151,808 | 101,785,600 | 9,633,792 | 91,658,240 / 101,918,720 | **+11.194%** |
+| [6c2c8bf](https://github.com/Horbin-Magician/nexterm/tree/v0.1.0/docs/evidence/0.1.0/windows-x64/6c2c8bf/q09/initial) | 加上认证期间预先测量行列数 | 76,681,216 | 76,951,552 | 270,336 | 83,322,880 / 77,027,328 | −7.556% |
 
 每组第 10 轮，四个持续连接的窗格都首次从 0 行变为 2 行滚动历史，尺寸为 95 × 26。每轮采样均有 5 个活动会话、20 个运行时任务。每组关闭后均回到 0。对照 `samples.tsv` 和 `panes.tsv` 可见，第一、三组在其他轮次也有 RSS 大幅下降。开发机有其他测试同时运行，操作系统回收内存会影响中位值。不能把整段降幅都归因于代码修改。
 
@@ -16,7 +16,7 @@ Windows 11 x64，正式优化级别、启用 `ui-smoke`。在同一开发机用 
 
 单独预留没有消除这次跳升。首次登录时，服务端以 90 × 26 打开 PTY。客户端收到首屏后才改为 95 × 26，列宽变化触发重排，预留空间随之释放。6c2c8bf 在等待身份核验时用实际面板宽度、字体、内边距和状态栏测量可见窗格。连接任务在发出 PTY 请求前读取最新尺寸，未布局的后台窗格仍可先使用默认值。
 
-`python tests/m0.py --gui` 用临时 SSH 服务记录 Shell 启动时的行列数，在展开文件栏前与第一次绘制比较。修改前以 90 × 26 对 95 × 26 失败，修改后双方均为 [95 × 26](initial-pty.tsv)，改变窗口后通过 `stty size` 核对为 76 × 21。[网格对照测试](../../../../../crates/nexterm-terminal/tests/grid.rs)还逐次核对了设备应答、选区、宽字符和组合符、备用屏、历史淘汰和重排。
+`python tests/m0.py --gui` 用临时 SSH 服务记录 Shell 启动时的行列数，在展开文件栏前与第一次绘制比较。修改前以 90 × 26 对 95 × 26 失败，修改后双方均为 [95 × 26](https://github.com/Horbin-Magician/nexterm/blob/v0.1.0/docs/evidence/0.1.0/windows-x64/6c2c8bf/initial-pty.tsv)，改变窗口后通过 `stty size` 核对为 76 × 21。[网格对照测试](../../../../../crates/nexterm-terminal/tests/grid.rs)还逐次核对了设备应答、选区、宽字符和组合符、备用屏、历史淘汰和重排。
 
 ## 72 轮快速复测
 
@@ -24,7 +24,7 @@ Windows 11 x64，正式优化级别、启用 `ui-smoke`。在同一开发机用 
 
 | 初始状态 | 实测时长 | 持续连接的窗格历史行数 | 第 9 到 10 轮 RSS 增量 | 首末中位值（字节） | 变化 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [空历史](q09/cold/summary.txt) | 871.2 s | [0 → 126](q09/cold/panes.tsv) | 139,264 字节 | [90,060,800 / 77,508,608](q09/cold/samples.tsv) | −13.937% |
-| [各预填 180 行](q09/warm/summary.txt) | 870.4 s | [163 → 307](q09/warm/panes.tsv) | 282,624 字节 | [102,072,320 / 86,949,888](q09/warm/samples.tsv) | −14.815% |
+| [空历史](https://github.com/Horbin-Magician/nexterm/blob/v0.1.0/docs/evidence/0.1.0/windows-x64/6c2c8bf/q09/cold/summary.txt) | 871.2 s | [0 → 126](https://github.com/Horbin-Magician/nexterm/blob/v0.1.0/docs/evidence/0.1.0/windows-x64/6c2c8bf/q09/cold/panes.tsv) | 139,264 字节 | [90,060,800 / 77,508,608](https://github.com/Horbin-Magician/nexterm/blob/v0.1.0/docs/evidence/0.1.0/windows-x64/6c2c8bf/q09/cold/samples.tsv) | −13.937% |
+| [各预填 180 行](https://github.com/Horbin-Magician/nexterm/blob/v0.1.0/docs/evidence/0.1.0/windows-x64/6c2c8bf/q09/warm/summary.txt) | 870.4 s | [163 → 307](https://github.com/Horbin-Magician/nexterm/blob/v0.1.0/docs/evidence/0.1.0/windows-x64/6c2c8bf/q09/warm/panes.tsv) | 282,624 字节 | [102,072,320 / 86,949,888](https://github.com/Horbin-Magician/nexterm/blob/v0.1.0/docs/evidence/0.1.0/windows-x64/6c2c8bf/q09/warm/samples.tsv) | −14.815% |
 
 两组在本机大文件测试期间均有 RSS 下降。对照第 9 与第 10 轮，空历史组首次滚动时没有重现原先约 9.6 MB 的跳升。这两组覆盖了固定交互次数，不能代替两端各连续 72 小时的长稳试验。

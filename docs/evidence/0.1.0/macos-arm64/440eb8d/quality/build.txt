@@ -1,3 +1,0 @@
-440eb8deb7964a2fd7f642ed4a1b7b9705434451 dirty=False release ui-smoke
-macOS-15.8.3-arm64-arm-64bit-Mach-O arm64
-binary sha256 f4fe3bc24385ac16a41a53eced7ac75c0a18fe8bc070716bc582798bac9e8ce8

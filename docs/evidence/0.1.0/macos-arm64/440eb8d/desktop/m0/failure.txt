@@ -1,1 +1,0 @@
-Condition failed: `tab.files.hidden != files_visible` (true vs true)

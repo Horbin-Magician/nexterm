@@ -1,9 +1,0 @@
-Five tabs on two hosts, duplicates, keyboard/mouse switching, isolated focus and input, parallel FIFO, targeted cancellation/retry, guarded close, idle and busy reconnect without replay, rejected late events.
-Tokio tasks before login: 0, after 20 individual open/close cycles: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-SHA-256 host 1  c64b79e7a435d44f1f434c104cc6c3afb608a680c499535caec8cd06db5be4f6
-SHA-256 host 2  ffb2d48d446a6eb9a90781adb0d8351336e347c967d83c0a36ec085bc2e7b50e
-Server denied cleanup during close. The retained tab reported the exact staging file, survived Clear and required a second confirmation.
-Host 1 {'connection': 28, 'begin_auth': 28, 'authenticated': 27, 'shell': 27, 'sftp': 27, 'resized': 45, 'disconnected': 28}
-Host 2 {'connection': 2, 'begin_auth': 2, 'authenticated': 2, 'shell': 2, 'sftp': 2, 'resized': 2, 'disconnected': 2}
-Window close drained two active and two waiting transfers across both hosts.
-Search and group collapse restored in another process. No tabs reopened.

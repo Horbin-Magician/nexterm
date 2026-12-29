@@ -1,9 +1,0 @@
-f6ae92cd537db3f8cc052a2142cdb31241aa8c99 dirty=False release ui-smoke
-Windows-2025Server-10.0.26100-SP0 AMD64
-logical CPUs 4
-binary sha256 0c9083edb4c6c4a1c1c6f15f1dc66b8945d42ecb4596065bb4f598f162e225a9
-rustc 1.100.1 (20ddd0171 2026-11-25)
-Python 3.14.11
-AMD EPYC 7763 64-Core Processor
-17174360064
-{"CurrentHorizontalResolution":1024,"CurrentVerticalResolution":768,"CurrentRefreshRate":1}

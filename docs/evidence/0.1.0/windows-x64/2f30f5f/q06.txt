@@ -1,6 +1,0 @@
-Windows x64 Release ui-smoke
-Commit and binary SHA-256
-2f30f5fa74de6685cddcb7f1f158a8b958e08e1e 72d0537bd99f54dc0c5ab0181822990c1f294d2f182874fc4b4339245c0becd4
-PASS: profile search, 100 edits, P50 16.196, P95 21.222, max 24.758 ms
-PASS: tabs: n=100 P50 5.968, P95 11.726, max 18.152 ms
-queue: n=100 P50 5.265, P95 16.075, max 17.451 ms

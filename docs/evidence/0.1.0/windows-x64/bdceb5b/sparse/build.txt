@@ -1,9 +1,0 @@
-bdceb5bef2cb7c8e2946be43103bb660768257c0 release ui-smoke
-Windows-11-10.0.26300-SP0 AMD64
-logical CPUs 16
-binary sha256 0abd0aa32af81ecb29611c8d347d4579596fd575d3419fa4552607350ff25fa7
-rustc 1.101.0 (4fe83d837 2026-12-22)
-Python 3.14.6
-AMD Ryzen 7 8845HS w/ Radeon 780M Graphics
-29842345984
-[{"CurrentHorizontalResolution":null,"CurrentVerticalResolution":null,"CurrentRefreshRate":null},{"CurrentHorizontalResolution":3840,"CurrentVerticalResolution":2160,"CurrentRefreshRate":60}]

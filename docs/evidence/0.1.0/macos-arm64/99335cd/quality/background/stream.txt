@@ -1,1 +1,0 @@
-Q05 120000 rows x 80 columns in 60.00039s, checked 100020 consecutive rows through 119999, 110x22, history=100000, first search=116ms, refreshed in 60.752s

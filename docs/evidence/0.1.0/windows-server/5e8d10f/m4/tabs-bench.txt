@@ -1,2 +1,0 @@
-idle n=100 p50=18.7ms p95=33.1ms max=35.3ms
-two-uploads n=100 p50=18.8ms p95=33.6ms max=34.9ms

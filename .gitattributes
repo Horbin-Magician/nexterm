@@ -1,7 +1,5 @@
 # Record the same lockfile digest in each native package.
 Cargo.lock text eol=lf
-# Preserve the exact bytes exported by the recovery preview.
-docs/evidence/**/diagnostic.txt text eol=lf
 *.ico binary
 *.png binary
 # These scripts are embedded in SSH exec requests.
