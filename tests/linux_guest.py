@@ -49,7 +49,7 @@ def assets(cache: Path, fetch: bool, python=False, fullscreen=False, shells=Fals
                 raise ValueError(f"Unexpected Alpine asset: {name}. Check the pinned release.")
             path.write_bytes(payload)
         if not path.is_file() or sha256(path.read_bytes()).hexdigest() != digest:
-            raise ValueError(f"Missing or changed {path}. See docs/m2.md for Linux setup.")
+            raise ValueError(f"Missing or changed {path}. See CONTRIBUTING.md for Linux setup.")
         return path
 
     with ThreadPoolExecutor(4) as pool:

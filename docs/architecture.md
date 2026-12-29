@@ -1,6 +1,6 @@
 # Nexterm 架构设计
 
-[返回项目概览](../README.md) · [M0 验证](m0.md) · [M1 验证](m1.md) · [M2 验证](m2.md) · [M3 验证](m3.md) · [M4 验证](m4.md) · [实施与验收计划](roadmap.md)
+[返回项目概览](../README.md) · [界面设计规范](DESIGN.md)
 
 ## 1. 一次登录，两条通道
 
@@ -43,7 +43,7 @@ SSH 允许多条会话通道共用一条连接，每条通道只启动一种服�
 | 网络与传输 | [Tokio](https://docs.rs/tokio/latest/tokio/) + [russh](https://docs.rs/russh/latest/russh/client/index.html) + [russh-sftp](https://docs.rs/russh-sftp/latest/russh_sftp/client/struct.SftpSession.html) | 后台异步 I/O，可在已认证的连接上打开 SFTP 流，直接获取文件操作结果和进度 |
 | 配置 | directories、serde、toml、uuid、tempfile、zeroize | 定位用户目录，用 UUID 区分重名会话，校验文件并原子替换。系统凭据保存独立于配置 |
 | 本地终端与编码 | portable-pty、encoding_rs | 本地和 SSH 共用终端网格与输入处理。按会话增量转码 |
-| 备份与更新 | argon2、aes-gcm、reqwest、sha2 | [加密会话备份](m11.md#换机或分享一组会话)、限定来源的 HTTPS 更新及包校验 |
+| 备份与更新 | argon2、aes-gcm、reqwest、sha2 | [加密会话备份](installation.md#换机或分享一组会话)、限定来源的 HTTPS 更新及包校验 |
 
 关键依赖摘自根目录 [Cargo.toml](../Cargo.toml)。各 crate 只继承自己需要的依赖，具体解析结果见 [Cargo.lock](../Cargo.lock)。
 
@@ -60,7 +60,7 @@ toml = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
 ```
 
-Windows x64 与 macOS arm64 的工具链和窗口验证见[平台矩阵](verification.md)。`raw-string` 保留 SFTP 路径原始字节，遇到非 UTF-8 名称时跳过并显示数量，避免有损转换后选错文件。
+Windows x64 与 macOS arm64 的工具链见[贡献指南](../CONTRIBUTING.md)。`raw-string` 保留 SFTP 路径原始字节，遇到非 UTF-8 名称时跳过并显示数量，避免有损转换后选错文件。
 
 ## 4. 会话与线程边界
 
@@ -88,7 +88,7 @@ Windows x64 与 macOS arm64 的工具链和窗口验证见[平台矩阵](verific
 ## 5. 终端显示与输入
 
 1. 每个会话独占解析器和 `Term`。将收到的原始字节按序交给增量解析器，保留跨包 UTF-8 和转义序列。把 [PtyWrite 等终端事件](https://docs.rs/alacritty_terminal/latest/alacritty_terminal/event/enum.Event.html) 的必要协议应答写回原通道，默认禁止远端通过 OSC 52 读写本地剪贴板。
-2. 后台用 `watch` 合并可见帧，常规更新的最短间隔为 8 ms，通道退出前可以立即发布末帧。GPUI 的 `canvas` 裁剪到终端边界，同样式连续 ASCII 合并绘制。中文宽字符和组合字符按独立字格定位，避免字体回退造成后续列错位。保留完整可见区快照，[本机回显延迟](m2.md#回显延迟)已达到当前目标。
+2. 后台用 `watch` 合并可见帧，常规更新的最短间隔为 8 ms，通道退出前可以立即发布末帧。GPUI 的 `canvas` 裁剪到终端边界，同样式连续 ASCII 合并绘制。中文宽字符和组合字符按独立字格定位，避免字体回退造成后续列错位。保留完整可见区快照。
 3. 窗口、字体、缩放或文件面板宽度变化时，以可用区域和实测字格计算行列，至少 2 列、1 行。同步更新本地网格和远端 `window_change`。用远端 `stty size` 检查最后的尺寸。
 4. [EntityInputHandler](https://docs.rs/gpui/latest/gpui/trait.EntityInputHandler.html) 只向输入法暴露预编辑文本。`Composition` 在 UTF-16 和 Rust 字节边界之间转换，保持局部替换、选区和插入点一致。预编辑在本地绘制，最终提交一次。隐藏光标时仍保留插入点供候选窗定位。取消、失焦、切页和断开会清除预编辑。
 5. 终端历史默认保留 5,000 行，上限为 100,000 行。`ViewAction` 的坐标相对可见区，应用时转换成带历史偏移的网格锚点。`Input::Copy` 在同一队列中排在最后一次拖动之后，以 `oneshot` 取回文本。复制保留实际换行和组合字符，合并软折行并跳过隐藏内容。PTY 结束后 `Event::Scrollback` 把网格所有权交给窗口，离线回看与复制不依赖后台任务。
@@ -100,21 +100,21 @@ Windows x64 与 macOS arm64 的工具链和窗口验证见[平台矩阵](verific
 
 - **每个窗格独立调度**。`files/queue.rs` 在任务入队时分配窗口内唯一的 `JobId`。上传批次先整体检查路径和余量，再按顺序入队。每个连接同时运行一个单文件任务，最多等待 64 个，最多另存 128 条历史。跨连接传输通过[进程级 FIFO](../crates/nexterm-session/src/scheduler.rs)申请名额，默认 3，范围 1–16。某一窗格等待同名决策或核对时，只有它自己的后续任务暂停。
 - **全局队列只汇总和分派**。`workspace/queue.rs` 以 `(TabId, generation, JobId)` 路由点击。执行前核对原始标签、代次和任务。只有发给会话后才取得 `FileTicket`，避免用跨连接重复的协议请求号定位行。断线时把等待项改为已取消，重连不会重新提交。清除记录保留尚未解决的冲突和核对项。
-- **文件面板独立维护远程目录**。SFTP 子系统请求成功后，将 `channel.into_stream()` 交给 `SftpSession::new`。以远端 `canonicalize(".")` 作为起始目录，首版按常见 OpenSSH 的 POSIX 路径验收。默认手动导航。可为当前窗格启用 [Shell 事件](m8.md#目录联动)，按代次接收最新路径。远端路径单独建模，本地使用 `PathBuf`。下载前拒绝路径穿越、平台保留名和非法分隔符。目录传输使用[有界扫描与逐项结果](../crates/nexterm-session/src/manager/batch.rs)，跳过链接与特殊项。
+- **文件面板独立维护远程目录**。SFTP 子系统请求成功后，将 `channel.into_stream()` 交给 `SftpSession::new`。以远端 `canonicalize(".")` 作为起始目录，首版按常见 OpenSSH 的 POSIX 路径验收。默认手动导航。可为当前窗格启用 [Shell 事件](files.md#目录联动)，按代次接收最新路径。远端路径单独建模，本地使用 `PathBuf`。下载前拒绝路径穿越、平台保留名和非法分隔符。目录传输使用[有界扫描与逐项结果](../crates/nexterm-session/src/manager/batch.rs)，跳过链接与特殊项。
 - **目录和文件共用一个 SFTP 子系统**。目录循环用 `watch` 保留最新目的地，允许已发出的请求读完并关闭句柄，旧回复不会覆盖当前列表。文件循环用有界 `mpsc` 接收操作。两者仅在建立或重置子系统时持锁。请求失败后不会用过期的通道引用清除更新的连接。
 - **流水传输**。普通路径使用 64 KiB 缓冲区，具体包长和在途请求受协议库限制。第一次写入后发送进度，后续间隔至少 100 ms，结束事件立即送达。取消和进入最终提交竞争同一个原子状态，进入提交后等待实际结果。`Transferred` 是唯一的成功信号。
 - **目标同名时跳过或另存**。在目标目录内独占创建随机临时文件。远端使用 [CREATE 和 EXCLUDE](https://docs.rs/russh-sftp/latest/russh_sftp/protocol/struct.OpenFlags.html)，待写入、关闭和长度检查成功后，以不覆盖已有文件的操作提交。不能保证不覆盖时停止并提示，避免先删目标或调用会覆盖的 [posix_rename](https://docs.rs/russh-sftp/latest/russh_sftp/client/struct.SftpSession.html#method.posix_rename)。
-- **失败或取消后只清理本次创建且能核对的临时文件**。下载使用 `same-file` 比较原始文件句柄与临时路径，上传将 `FSTAT` 与关闭后的 `LSTAT` 属性比对。断线时不扫描或批量删除 `.part`。查阅[中断和恢复](m3.md#中断和恢复)了解手工核对流程与协议限制。普通重试从零开始。
+- **失败或取消后只清理本次创建且能核对的临时文件**。下载使用 `same-file` 比较原始文件句柄与临时路径，上传将 `FSTAT` 与关闭后的 `LSTAT` 属性比对。断线时不扫描或批量删除 `.part`。查阅[中断和恢复](files.md#中断和恢复)了解手工核对流程与协议限制。普通重试从零开始。
 - **明确区分重试与续传**。[可续传模式](../crates/nexterm-session/src/transfer/resume.rs)以 256 KiB 为校验块，记录对端、原文件信息、临时路径、已确认偏移、完整与前缀摘要。重连后重新验证，无用户确认不续写。提交结果不明保留待核对状态。
-- **远端文本编辑**。同目录临时文件回读校验，复核原件内容、权限和属主后，将原件移到备份，再对备份和目标进行核对，最后尝试发布临时文件。两次改名之间可能暴露短暂的路径空缺。详见[保存和冲突处理](m8.md#远端文本与冲突)。
+- **远端文本编辑**。同目录临时文件回读校验，复核原件内容、权限和属主后，将原件移到备份，再对备份和目标进行核对，最后尝试发布临时文件。两次改名之间可能暴露短暂的路径空缺。详见[保存和冲突处理](files.md#远端文本与冲突)。
 
 ## 7. 信任与开源发布
 
 - 使用 [russh 主机密钥回调](https://docs.rs/russh/latest/russh/client/trait.Handler.html#method.check_server_key) 和应用专用的 [known_hosts](https://docs.rs/russh/latest/russh/keys/known_hosts/index.html)。首次连接显示主机、端口、算法与 SHA-256 指纹，提示通过可信渠道核对。明确确认后才保存并认证。已记录的密钥不匹配时中止，保留旧记录，允许单独核验后更新。详见 [RFC 4251 主机密钥](https://www.rfc-editor.org/rfc/rfc4251#section-4.1)。
-- [会话文件](m1.md#会话文件)和 `known_hosts` 分开保存。`profiles.toml` 只允许版本号及规定的会话字段。写入进程持有独立的 `profiles.lock` 文件锁，同目录临时文件写完并同步后，再比较磁盘上的原文并替换。遇到版本不兼容、内容损坏或写入冲突，保持原文件并提示处理。
-- 密码和私钥口令默认仅供本次使用。主动绑定后，[系统凭据库](../crates/nexterm-session/src/vault.rs)保存秘密，配置只保存主机、账号、认证类型、路径和引用等信息。主机验证通过后才能提交用户认证。导入的会话使用新标识，必须重新确认目标、认证资料和指纹。[迁移与本机回退](m11.md#配置与迁移)保留版本与原文校验。
+- [会话文件](installation.md#配置与迁移)和 `known_hosts` 分开保存。`profiles.toml` 只允许版本号及规定的会话字段。写入进程持有独立的 `profiles.lock` 文件锁，同目录临时文件写完并同步后，再比较磁盘上的原文并替换。遇到版本不兼容、内容损坏或写入冲突，保持原文件并提示处理。
+- 密码和私钥口令默认仅供本次使用。主动绑定后，[系统凭据库](../crates/nexterm-session/src/vault.rs)保存秘密，配置只保存主机、账号、认证类型、路径和引用等信息。主机验证通过后才能提交用户认证。导入的会话使用新标识，必须重新确认目标、认证资料和指纹。[迁移与本机回退](installation.md#配置与迁移)保留版本与原文校验。
 - 应用锁在进程内生效。进入锁定后隐藏窗口内容、清除未提交输入、停止广播、抑制通知。已有传输与连接可继续。锁不会加密本机数据或保护其他进程。
-- [命令面板](m9.md)按当前窗口的目标实例和连接代次发送预览过的文本。多行文本依赖目标的括号粘贴模式。批量命令新开 exec 通道并分别记录退出状态。终端回显不作为批量成功凭证。网络中断后远端命令可能仍在运行。
-- [运维中心](m10.md)按连接发起显式监控和批量请求。Linux 进程操作复核启动身份并通过 pidfd 发送信号。独立隧道有自己的连接、状态、退避和停止令牌。暴露非回环监听和操作生产目标均需额外确认。
+- [命令面板](commands.md)按当前窗口的目标实例和连接代次发送预览过的文本。多行文本依赖目标的括号粘贴模式。批量命令新开 exec 通道并分别记录退出状态。终端回显不作为批量成功凭证。网络中断后远端命令可能仍在运行。
+- [运维中心](operations.md)按连接发起显式监控和批量请求。Linux 进程操作复核启动身份并通过 pidfd 发送信号。独立隧道有自己的连接、状态、退避和停止令牌。暴露非回环监听和操作生产目标均需额外确认。
 - 区分[运行诊断](../crates/nexterm-session/src/recovery.rs)、本机审计和用户主动启用的终端日志。诊断仅保留有限事件，审计按目标标识与动作记录结果。终端日志可能包含敏感回显，应按实际数据权限管理。进程标记在正常退出时清除，遗留标记触发安全启动，恢复只重建离线布局。
-- 项目采用 [MIT](../LICENSE)。[第三方声明](../packaging/notices.py)按平台、锁文件和实际依赖生成。更新仅查询指定仓库的正式发布，校验元数据、平台清单、校验文件和安装包字节。用户确认后才备份当前会话配置并交给系统打开。签名状况与限制见[安装指南](m11.md#选择安装包)。
+- 项目采用 [MIT](../LICENSE)。[第三方声明](../packaging/notices.py)按平台、锁文件和实际依赖生成。更新仅查询指定仓库的正式发布，校验元数据、平台清单、校验文件和安装包字节。用户确认后才备份当前会话配置并交给系统打开。签名状况与限制见[安装指南](installation.md#选择安装包)。

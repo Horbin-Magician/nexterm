@@ -1,6 +1,6 @@
 # 参与 Nexterm 开发
 
-[架构](docs/architecture.md) · [需求](docs/requirements.md) · [路线图](docs/roadmap.md) · [测试结果](docs/verification.md) · [安全问题](SECURITY.md)
+[架构](docs/architecture.md) · [界面设计](docs/DESIGN.md) · [安全问题](SECURITY.md)
 
 ## 本机准备
 
@@ -34,7 +34,7 @@ cargo build --workspace --release --locked
 ```
 
 - `tests/m0.py` 启动受控的 AsyncSSH 和文件服务，按测试分别创建主机和用户密钥。它单独运行依赖该服务的 `loopback` 测试。默认 Rust 测试输出中的忽略项应按用途分开执行。可将环境变量 `RUST_TEST_THREADS` 设为 `4` 限制并行量。
-- 需要图形桌面时运行 `python tests/desktop.py`，或用 `python tests/desktop.py --only m5 m6 m8-manage` 选择一组。`NEXTERM_SMOKE_COMPACT=1` 可复测 1024 × 653 窗口。界面基线另见[设计回归](docs/design/validation.md)。使用受控桌面，避免测试期间操作测试窗口。
+- 需要图形桌面时运行 `python tests/desktop.py`，或用 `python tests/desktop.py --only m5 m6 m8-manage` 选择一组。`NEXTERM_SMOKE_COMPACT=1` 可复测 1024 × 653 窗口。使用受控桌面，避免测试期间操作测试窗口。
 - `python tests/desktop.py --large` 加入 1 和 10 GiB 往返。普通数据约需 31 GiB 临时空间。可选 `--sparse` 降到约 12 GiB，仍会实际传输和校验全部字节。磁盘不足时检查 `results.tsv` 中的跳过记录。`--paced` 将测试服务限速到 64 MiB/s，默认不限速。
 - Windows 外部输入回归先用 `cargo build --locked --features ui-smoke --bin nexterm`，再运行 `python tests/native_window.py`。脚本仅向自己的窗口投递按键和点击，临时目录作为会话配置与下载起点。设置 `NEXTERM_SMOKE_COMPACT=1` 可以复测 1024 × 653 的客户区。发行 ZIP 的 `--packaged` 路径限 GitHub 托管的一次性桌面。
 - 分支推送时在最后一条提交信息里加 `[native-dialogs]`，除 MSI 检查外，四台独立的 Windows 托管桌面会分别从发行 ZIP 验证 SSH 链接、文件对话框、SSH 私钥选择和托盘恢复。前两组另用 `--clipboard` 检查跨进程粘贴中文、手动回车、单次回显和纯文本复制。测试不读取原剪贴板，结束时清空。
@@ -42,7 +42,8 @@ cargo build --workspace --release --locked
   - `--dialogs` 检查两种路径的另存、取消保存、取消上传和多选上传，核对空文件、空格和中文名称、二进制内容与目标清单。
   - `tests/native_identity.py` 取消一次私钥选择，再选择本轮生成的临时密钥。保存后移除初始路径对应的测试文件，重开程序并确认只登录一次。测试密钥只用于本轮的回环服务。
   - `--tray` 登录后通过命令面板隐藏主窗口，向本进程的托盘窗口发送左键回调，恢复后核对原连接和文件传输。没有通知区域时应能最小化和恢复，并明确标注跳过图标回调。测试不操作资源管理器或系统鼠标。仅此作业启用文件完成通知并检查 Nexterm 的发送者注册。通过 [Windows 通知历史](https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.toastnotificationhistory.gethistory)核对两条通用消息。系统不保留完整记录时，注明实际数量或无法读取。
-- 性能、稳定性和凭据库检查见[平台验证](docs/verification.md)。Windows Credential Manager 用例仅在隔离账户中执行。历史记录中的 macOS 钥匙串与 Linux 来宾测试不在当前工作流内。
+- Windows Credential Manager 用例仅在隔离账户中执行。
+- Linux 演示需要 QEMU 的 `qemu-system-x86_64` 和用户模式网络。运行 `python tests/m2.py --linux --fetch --demo` 下载并校验来宾资源。缓存位于 `target/m2/linux/`，校验失败时请核对 [SHA-256 清单](tests/linux-assets.sha256)。
 - 窗口脚本会重新构建启用 `ui-smoke` 的可执行文件。`--prebuilt` 只接受同版本的 Release 测试程序。`tests/quality.py` 还需要以相同参数构建 `--example key_echo`。发布前重新执行普通的 `cargo build --workspace --release --locked`。
 
 ## 提交改动
